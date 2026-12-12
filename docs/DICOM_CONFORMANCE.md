@@ -35,7 +35,7 @@ Insula reads files with or without a PS3.10 preamble and File Meta Information. 
 | Deflated Explicit VR Little Endian | 1.2.840.10008.1.2.1.99 | Yes |
 | Explicit VR Big Endian (retired) | 1.2.840.10008.1.2.2 | Yes |
 | RLE Lossless | 1.2.840.10008.1.2.5 | Yes |
-| JPEG Baseline (Process 1) | 1.2.840.10008.1.2.4.50 | Yes (8-bit, via Android's decoder) |
+| JPEG Baseline (Process 1) | 1.2.840.10008.1.2.4.50 | Yes (8-bit, via the platform's decoder: Android BitmapFactory or Java ImageIO) |
 | JPEG Extended (Process 2 & 4) | 1.2.840.10008.1.2.4.51 | No |
 | JPEG Lossless, Non-Hierarchical (Process 14) | 1.2.840.10008.1.2.4.57 | Yes |
 | JPEG Lossless, First-Order Prediction (Process 14, SV1) | 1.2.840.10008.1.2.4.70 | Yes |

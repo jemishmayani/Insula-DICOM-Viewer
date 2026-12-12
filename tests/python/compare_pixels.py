@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compares the app's decoded pixels (from DecodeDump) with pydicom's reference decoders.
 
-Lossless and uncompressed data must match exactly; lossy JPEG 2000 may differ by 2 levels.
+Lossless and uncompressed data must match exactly; lossy JPEG 2000 may differ by 2 levels and lossy (baseline)
+JPEG by 4, because conforming decoders round the inverse DCT and colour upsampling differently.
 Files the JVM can't decode because they need Android's BitmapFactory (JPEG baseline) are skipped.
 """
 import os
@@ -46,7 +47,7 @@ for line in open(results):
         diff = int(abs(ours - ref).max()) if len(ours) == len(ref) else 10**9
         tol = 0
     if str(ds.file_meta.TransferSyntaxUID) not in LOSSLESS:
-        tol = 2
+        tol = 4 if str(ds.file_meta.TransferSyntaxUID) in ("1.2.840.10008.1.2.4.50", "1.2.840.10008.1.2.4.51") else 2
     tested += 1
     ok = diff <= tol
     failed += not ok

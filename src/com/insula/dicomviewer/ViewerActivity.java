@@ -76,8 +76,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     StudyType.Shortcut activeShortcut;
     // The measurement whose result the bar shows; the bar follows it while it is edited.
     DicomView resultView;
-    DicomView.Ann resultAnn;
-    java.util.List<DicomView.Ann> resultList;
+    Ann resultAnn;
+    java.util.List<Ann> resultList;
     String resultRef = "";
     LinearLayout presetRow, hintBar;
     View presetScroll;
@@ -337,8 +337,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             int in = Ui.dp(this, 3);
             il.setMargins(in, in, in, in);
             f.addView(iv, il);
-            Bitmap bm = Library.thumbnail(se, new Library.ThumbCallback() {
-                public void done() { h.post(new Runnable() { public void run() { iv.setImageBitmap(Library.thumbs.get(se.uid)); } }); }
+            Bitmap bm = (Bitmap) Library.thumbnail(se, new Library.ThumbCallback() {
+                public void done() { h.post(new Runnable() { public void run() { iv.setImageBitmap((Bitmap) Library.thumbs.get(se.uid)); } }); }
             });
             iv.setImageBitmap(bm);
             TextView badge = Ui.text(this, String.valueOf(se.slices().size()), 13, Ui.TEXT);
@@ -510,9 +510,9 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         Ui.toast(this, was ? "Key image mark removed." : "Marked as key image. Export key images as PDF from Share.");
     }
 
-    public void onSelection(DicomView v, DicomView.Ann a) { if (mbar != null) mbar.onSelection(v, a); updateResultHint(); }
+    public void onSelection(DicomView v, Ann a) { if (mbar != null) mbar.onSelection(v, a); updateResultHint(); }
 
-    public void onMeasureEdited(DicomView v, DicomView.Ann a) { if (a != null && a == resultAnn) updateResultHint(); }
+    public void onMeasureEdited(DicomView v, Ann a) { if (a != null && a == resultAnn) updateResultHint(); }
 
     /** Shows the shortcut's current result; hides the bar if that measurement was deleted. */
     void updateResultHint() {
@@ -546,7 +546,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     public void onLongPressImage(DicomView v) { presets(); }
     public void onInteractionEnd(DicomView v) { if (tool == DicomView.T_WL) updateQuick(); }
 
-    public void onMeasureDone(DicomView v, DicomView.Ann a) {
+    public void onMeasureDone(DicomView v, Ann a) {
         if (activeShortcut != null) {
             resultView = v;
             resultAnn = a;
@@ -754,7 +754,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     }
     public void onImageTap(DicomView v, float x, float y) { }
 
-    public void onArrowCreated(final DicomView v, final DicomView.Ann a) {
+    public void onArrowCreated(final DicomView v, final Ann a) {
         LinearLayout l = Ui.col(this);
         int p = Ui.dp(this, 20);
         l.setPadding(p, p / 2, p, 0);

@@ -13,16 +13,16 @@ public class PacsProfilesTest { public static void main(String[] a) throws Excep
   Store.Profile bad = city.copy(); bad.secret="wrong";
   for (Store.Profile p : new Store.Profile[]{city, img, bad}) {
     try {
-      byte[] d = PacsActivity.http(p, p.base()+"/studies?limit=100", "application/dicom+json", null);
+      byte[] d = DicomWeb.http(p, p.base()+"/studies?limit=100", "application/dicom+json", null);
       JSONObject o = new JSONArray(new String(d,"UTF-8")).getJSONObject(0);
-      String st = PacsActivity.jv(o,"0020000D");
-      String se = PacsActivity.jv(new JSONArray(new String(PacsActivity.http(p,p.base()+"/studies/"+st+"/series","application/dicom+json",null),"UTF-8")).getJSONObject(0),"0020000E");
-      String sop = PacsActivity.jv(new JSONArray(new String(PacsActivity.http(p,p.base()+"/studies/"+st+"/series/"+se+"/instances","application/dicom+json",null),"UTF-8")).getJSONObject(0),"00080018");
+      String st = DicomWeb.jv(o,"0020000D");
+      String se = DicomWeb.jv(new JSONArray(new String(DicomWeb.http(p,p.base()+"/studies/"+st+"/series","application/dicom+json",null),"UTF-8")).getJSONObject(0),"0020000E");
+      String sop = DicomWeb.jv(new JSONArray(new String(DicomWeb.http(p,p.base()+"/studies/"+st+"/series/"+se+"/instances","application/dicom+json",null),"UTF-8")).getJSONObject(0),"00080018");
       String[] ct = new String[1];
-      byte[] body = PacsActivity.http(p, p.base()+"/studies/"+st+"/series/"+se+"/instances/"+sop, "multipart/related; type=\"application/dicom\"", ct);
+      byte[] body = DicomWeb.http(p, p.base()+"/studies/"+st+"/series/"+se+"/instances/"+sop, "multipart/related; type=\"application/dicom\"", ct);
       int[] stats = new int[3];
-      for (byte[] part : PacsActivity.multipart(body, ct[0])) Library.importBytes(part, stats);
-      System.out.println(p.label()+": found "+PacsActivity.jv(o,"00100010")+" "+PacsActivity.jv(o,"00080061")+" -> imported="+stats[0]+" skipped="+stats[1]);
+      for (byte[] part : DicomWeb.multipart(body, ct[0])) Library.importBytes(part, stats);
+      System.out.println(p.label()+": found "+DicomWeb.jv(o,"00100010")+" "+DicomWeb.jv(o,"00080061")+" -> imported="+stats[0]+" skipped="+stats[1]);
     } catch (Exception e) { System.out.println(p.label()+" [wrong password]: "+e.getMessage()); }
   }
   System.out.println("library studies: "+Library.studies.size());

@@ -17,9 +17,9 @@ public class BackupTest { static int fails=0; static void check(String n, boolea
   boolean rejected=false; try{ Backup.open(sealed,Backup.derive("wrong horse",salt)); }catch(Exception e){ rejected=true; }
   check("wrong passphrase is rejected", rejected, "");
   // 2. AnnStore round trip
-  DicomView.Ann len=new DicomView.Ann(DicomView.T_LENGTH,new float[]{10,20,110,20}); len.done=true;
-  DicomView.Ann arr=new DicomView.Ann(DicomView.T_ARROW,new float[]{5,5,50,50}); arr.done=true; arr.text="Lesion";
-  DicomView.Ann half=new DicomView.Ann(DicomView.T_COBB,new float[]{1,1,2,2,Float.NaN,Float.NaN,Float.NaN,Float.NaN}); half.done=false;
+  Ann len=new Ann(Ann.T_LENGTH,new float[]{10,20,110,20}); len.done=true;
+  Ann arr=new Ann(Ann.T_ARROW,new float[]{5,5,50,50}); arr.done=true; arr.text="Lesion";
+  Ann half=new Ann(Ann.T_COBB,new float[]{1,1,2,2,Float.NaN,Float.NaN,Float.NaN,Float.NaN}); half.done=false;
   AnnStore.list("1.2.3#0").add(len); AnnStore.list("1.2.3#0").add(arr); AnnStore.list("1.2.3#0").add(half);
   AnnStore.list("9.9.9#0").add(len.copy()); AnnStore.keys.add("1.2.3#0"); AnnStore.keys.add("9.9.9#0");
   JSONObject j=AnnStore.toJson(new HashSet<>(Arrays.asList("1.2.3")));

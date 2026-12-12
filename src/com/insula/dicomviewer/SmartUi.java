@@ -25,9 +25,9 @@ import java.util.Locale;
 final class SmartUi {
 
     /** Asks how many slices show the hematoma, then stores C and shows the ABC/2 volume on the measurement. */
-    static void askAbcSlices(Activity act, DicomView v, DicomView.Ann a, double spacingMm) { askAbcSlices(act, v, a, spacingMm, null); }
+    static void askAbcSlices(Activity act, DicomView v, Ann a, double spacingMm) { askAbcSlices(act, v, a, spacingMm, null); }
 
-    static void askAbcSlices(final Activity act, final DicomView v, final DicomView.Ann a, final double spacingMm, final Runnable after) {
+    static void askAbcSlices(final Activity act, final DicomView v, final Ann a, final double spacingMm, final Runnable after) {
         LinearLayout box = Ui.col(act);
         int p = Ui.dp(act, 20);
         box.setPadding(p, Ui.dp(act, 8), p, 0);

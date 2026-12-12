@@ -968,7 +968,7 @@ public class MainActivity extends BaseActivity {
             String mod = s.modalities();
             hd.badge.setText(mod.isEmpty() ? "?" : mod);
             Library.Series se = s.firstImageSeries();
-            Bitmap bm = se == null ? null : Library.thumbnail(se, new Library.ThumbCallback() {
+            Bitmap bm = se == null ? null : (Bitmap) Library.thumbnail(se, new Library.ThumbCallback() {
                 public void done() { h.post(new Runnable() { public void run() { studyAdapter.notifyDataSetChanged(); } }); }
             });
             hd.thumb.setImageBitmap(bm);

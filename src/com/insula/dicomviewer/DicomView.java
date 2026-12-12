@@ -26,9 +26,10 @@ import java.util.Map;
 import java.util.Set;
 
 public class DicomView extends View {
-    public static final int T_WL = 0, T_PAN = 1, T_SCROLL = 2, T_ZOOM = 3, T_LENGTH = 4, T_ANGLE = 5, T_COBB = 6,
-            T_ELLIPSE = 7, T_RECT = 8, T_PROBE = 9, T_ARROW = 10, T_CROSS = 11, T_ERASE = 12, T_ORBIT = 13, T_CURVE = 14, T_SELECT = 15,
-            T_PTLINE = 16, T_ABC = 17;
+    public static final int T_WL = Ann.T_WL, T_PAN = Ann.T_PAN, T_SCROLL = Ann.T_SCROLL, T_ZOOM = Ann.T_ZOOM, T_LENGTH = Ann.T_LENGTH,
+            T_ANGLE = Ann.T_ANGLE, T_COBB = Ann.T_COBB, T_ELLIPSE = Ann.T_ELLIPSE, T_RECT = Ann.T_RECT, T_PROBE = Ann.T_PROBE,
+            T_ARROW = Ann.T_ARROW, T_CROSS = Ann.T_CROSS, T_ERASE = Ann.T_ERASE, T_ORBIT = Ann.T_ORBIT, T_CURVE = Ann.T_CURVE,
+            T_SELECT = Ann.T_SELECT, T_PTLINE = Ann.T_PTLINE, T_ABC = Ann.T_ABC;
 
     public interface Listener {
         void onIndexChanged(DicomView v);
@@ -64,14 +65,6 @@ public class DicomView extends View {
     public int accent = Ui.ACCENT;
     public boolean wlOnRgb;
 
-    public static final class Ann {
-        public final int type;
-        public final float[] p;
-        public String text = "";
-        public boolean done;
-        Ann(int t, float[] p) { type = t; this.p = p; }
-        Ann copy() { Ann a = new Ann(type, p.clone()); a.text = text; a.done = done; return a; }
-    }
 
     public SliceProvider prov;
     public int index;
@@ -450,22 +443,7 @@ public class DicomView extends View {
         invalidate();
     }
 
-    public String describe(Ann a) {
-        switch (a.type) {
-            case T_LENGTH: return (a.text.isEmpty() ? "Length" : a.text) + "  " + fmtLen(a.p[0], a.p[1], a.p[2], a.p[3]);
-            case T_ANGLE: return String.format("Angle  %.1f°", angleAt(a.p[0], a.p[1], a.p[2], a.p[3], a.p[4], a.p[5]));
-            case T_COBB: return Float.isNaN(a.p[4]) ? "Cobb angle" : String.format("Cobb angle  %.1f°", cobb(a.p));
-            case T_ELLIPSE: case T_RECT: {
-                List<String> st = roiStats(a);
-                return (a.type == T_ELLIPSE ? "Ellipse  " : "Rectangle  ") + st.get(0) + (st.size() > 1 ? "  " + st.get(1) : "");
-            }
-            case T_PROBE: return "Pixel value  " + valueAt(a.p[0], a.p[1]);
-            case T_ARROW: return a.text.isEmpty() ? "Arrow (no label)" : "Arrow  \u201c" + a.text + "\u201d";
-            case T_PTLINE: return (a.text.isEmpty() ? "Point to line" : a.text) + (Float.isNaN(a.p[4]) ? "" : "  " + ptLineText(a.p));
-            case T_ABC: return "Hematoma ABC/2" + (Float.isNaN(a.p[4]) ? "" : "  A " + fmtLen(a.p[0], a.p[1], a.p[2], a.p[3]) + ", B " + fmtLen(a.p[4], a.p[5], a.p[6], a.p[7])) + (abcVolume(a).isEmpty() ? "" : "  " + abcVolume(a));
-        }
-        return "Annotation";
-    }
+    public String describe(Ann a) { return Measure.describe(img, a); }
 
     boolean visible(Ann a) { return a.type == T_ARROW ? showAnnotations : showMeasures; }
 
@@ -773,101 +751,20 @@ public class DicomView extends View {
         invalidate();
     }
 
-    // ---------- measurement math ----------
-    double sx() { return img != null && img.colSp > 0 ? img.colSp : 0; }
-    double sy() { return img != null && img.rowSp > 0 ? img.rowSp : 0; }
-    boolean calibrated() { return sx() > 0 && sy() > 0; }
-
-    /** Foot of the perpendicular from (px, py) to the line through (ax, ay)-(bx, by). */
-    static float[] foot(float ax, float ay, float bx, float by, float px, float py) {
-        float ux = bx - ax, uy = by - ay, l2 = ux * ux + uy * uy;
-        float t = l2 < 1e-9f ? 0 : ((px - ax) * ux + (py - ay) * uy) / l2;
-        return new float[]{ax + t * ux, ay + t * uy};
-    }
-
-    /** Perpendicular distance from point p[4..5] to the line p[0..3], in the image's units. */
-    String ptLineText(float[] p) {
-        float[] f = foot(p[0], p[1], p[2], p[3], p[4], p[5]);
-        return fmtLen(p[4], p[5], f[0], f[1]);
-    }
-
-    /** Length in millimetres, or NaN if the image has no pixel spacing. */
-    double lenMm(float x1, float y1, float x2, float y2) {
-        return calibrated() ? Math.hypot((x2 - x1) * sx(), (y2 - y1) * sy()) : Double.NaN;
-    }
-
-    /** "ABC/2 = 24.1 mL" once the number of slices (C) has been entered; stored in the annotation text as "C=<cm>". */
-    String abcVolume(Ann a) {
-        if (a.type != T_ABC || Float.isNaN(a.p[4]) || !a.text.startsWith("C=")) return "";
-        try {
-            double c = Double.parseDouble(a.text.substring(2));
-            double A = lenMm(a.p[0], a.p[1], a.p[2], a.p[3]) / 10, B = lenMm(a.p[4], a.p[5], a.p[6], a.p[7]) / 10;
-            if (Double.isNaN(A) || Double.isNaN(B)) return "";
-            return String.format("ABC/2 \u2248 %.1f mL (C %.1f cm)", A * B * c / 2, c);
-        } catch (Exception e) { return ""; }
-    }
-
-    String fmtLen(float x1, float y1, float x2, float y2) {
-        if (calibrated()) {
-            double d = Math.hypot((x2 - x1) * sx(), (y2 - y1) * sy());
-            return d >= 100 ? String.format("%.1f cm", d / 10) : String.format("%.1f mm", d);
-        }
-        return String.format("%.1f px", Math.hypot(x2 - x1, y2 - y1));
-    }
-
-    double angleAt(float ax, float ay, float vx, float vy, float bx, float by) {
-        double kx = calibrated() ? sx() : 1, ky = calibrated() ? sy() : 1;
-        double ux = (ax - vx) * kx, uy = (ay - vy) * ky, wx = (bx - vx) * kx, wy = (by - vy) * ky;
-        double c = (ux * wx + uy * wy) / (Math.hypot(ux, uy) * Math.hypot(wx, wy));
-        return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, c))));
-    }
-
-    double cobb(float[] p) {
-        double kx = calibrated() ? sx() : 1, ky = calibrated() ? sy() : 1;
-        double a1 = Math.atan2((p[3] - p[1]) * ky, (p[2] - p[0]) * kx), a2 = Math.atan2((p[7] - p[5]) * ky, (p[6] - p[4]) * kx);
-        double d = Math.abs(Math.toDegrees(a1 - a2)) % 180;
-        return d > 90 ? 180 - d : d;
-    }
-
-    String valueAt(float fx, float fy) {
-        int x = (int) Math.floor(fx), y = (int) Math.floor(fy);
-        if (img == null || x < 0 || y < 0 || x >= img.w || y >= img.h) return "outside image";
-        if (img.rgb) { int p = img.pix[y * img.w + x]; return "RGB " + ((p >> 16) & 255) + "," + ((p >> 8) & 255) + "," + (p & 255); }
-        double v = img.value(x, y);
-        return fmtVal(v) + (img.units.isEmpty() ? "" : " " + img.units);
-    }
-
-    static String fmtVal(double v) { return Math.abs(v - Math.rint(v)) < 1e-6 ? String.valueOf((long) Math.rint(v)) : String.format("%.2f", v); }
-
-    List<String> roiStats(Ann a) {
-        List<String> out = new ArrayList<>();
-        float x0 = Math.min(a.p[0], a.p[2]), x1 = Math.max(a.p[0], a.p[2]), y0 = Math.min(a.p[1], a.p[3]), y1 = Math.max(a.p[1], a.p[3]);
-        double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
-        double area;
-        if (a.type == T_ELLIPSE) area = Math.PI * rx * ry; else area = (x1 - x0) * (y1 - y0);
-        if (calibrated()) { double mm2 = area * sx() * sy(); out.add(mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2)); }
-        else out.add(String.format("Area %.0f px²", area));
-        if (img == null || img.rgb) return out;
-        int ix0 = Math.max(0, (int) Math.floor(x0)), ix1 = Math.min(img.w - 1, (int) Math.ceil(x1)),
-                iy0 = Math.max(0, (int) Math.floor(y0)), iy1 = Math.min(img.h - 1, (int) Math.ceil(y1));
-        double sum = 0, sum2 = 0, mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
-        long n = 0;
-        for (int y = iy0; y <= iy1; y++) for (int x = ix0; x <= ix1; x++) {
-            double px = x + 0.5, py = y + 0.5;
-            if (px < x0 || px > x1 || py < y0 || py > y1) continue;
-            if (a.type == T_ELLIPSE && rx > 0 && ry > 0) { double dx = (px - cx) / rx, dy = (py - cy) / ry; if (dx * dx + dy * dy > 1) continue; }
-            double v = img.value(x, y);
-            sum += v; sum2 += v * v; n++;
-            if (v < mn) mn = v; if (v > mx) mx = v;
-        }
-        if (n > 0) {
-            double mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
-            String u = img.units.isEmpty() ? "" : " " + img.units;
-            out.add(String.format("Mean %.1f%s  SD %.1f", mean, u, sd));
-            out.add("Min " + fmtVal(mn) + "  Max " + fmtVal(mx) + "  n=" + n);
-        }
-        return out;
-    }
+    // ---------- measurement math (shared with the desktop app, in Measure) ----------
+    double sx() { return Measure.sx(img); }
+    double sy() { return Measure.sy(img); }
+    boolean calibrated() { return Measure.calibrated(img); }
+    static float[] foot(float ax, float ay, float bx, float by, float px, float py) { return Measure.foot(ax, ay, bx, by, px, py); }
+    String ptLineText(float[] p) { return Measure.ptLineText(img, p); }
+    double lenMm(float x1, float y1, float x2, float y2) { return Measure.lenMm(img, x1, y1, x2, y2); }
+    String abcVolume(Ann a) { return Measure.abcVolume(img, a); }
+    String fmtLen(float x1, float y1, float x2, float y2) { return Measure.fmtLen(img, x1, y1, x2, y2); }
+    double angleAt(float ax, float ay, float vx, float vy, float bx, float by) { return Measure.angleAt(img, ax, ay, vx, vy, bx, by); }
+    double cobb(float[] p) { return Measure.cobb(img, p); }
+    String valueAt(float fx, float fy) { return Measure.valueAt(img, fx, fy); }
+    static String fmtVal(double v) { return Measure.fmtVal(v); }
+    List<String> roiStats(Ann a) { return Measure.roiStats(img, a); }
 
     // ---------- drawing ----------
     @Override protected void onDraw(Canvas c) {
@@ -1170,21 +1067,7 @@ public class DicomView extends View {
         orientP.setTextAlign(Paint.Align.LEFT);
     }
 
-    static String letters(double ix, double iy, double[] o) {
-        double x = ix * o[0] + iy * o[3], y = ix * o[1] + iy * o[4], z = ix * o[2] + iy * o[5];
-        double n = Math.sqrt(x * x + y * y + z * z);
-        if (n == 0) return "";
-        x /= n; y /= n; z /= n;
-        double[] a = {Math.abs(x), Math.abs(y), Math.abs(z)};
-        String[] l = {x > 0 ? "L" : "R", y > 0 ? "P" : "A", z > 0 ? "H" : "F"};
-        int i0 = 0, i1 = 1, i2 = 2;
-        if (a[i1] > a[i0]) { int t = i0; i0 = i1; i1 = t; }
-        if (a[i2] > a[i0]) { int t = i0; i0 = i2; i2 = t; }
-        if (a[i2] > a[i1]) { int t = i1; i1 = i2; i2 = t; }
-        StringBuilder sb = new StringBuilder(l[i0]);
-        if (a[i1] > 0.25) sb.append(l[i1]);
-        return sb.toString();
-    }
+    static String letters(double ix, double iy, double[] o) { return Measure.letters(ix, iy, o); }
 
     /** Renders what the user sees (optionally without patient identifiers) at export resolution. */
     public Bitmap snapshot(boolean noPhi) {

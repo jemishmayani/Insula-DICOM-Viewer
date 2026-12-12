@@ -18,7 +18,8 @@ public class App extends Application implements Application.ActivityLifecycleCal
 
     @Override public void onCreate() {
         super.onCreate();
-        Library.init(this);
+        Platform.set(new AndroidPlatform(this));
+        Library.init(getFilesDir(), getCacheDir());
         registerActivityLifecycleCallbacks(this);
     }
 

@@ -743,8 +743,8 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
 
     public void onImageTap(DicomView v, float ix, float iy) { }
     public void onImageReady(DicomView v) { }
-    public void onMeasureEdited(DicomView v, DicomView.Ann a) { }
-    public void onMeasureDone(DicomView v, DicomView.Ann a) {
+    public void onMeasureEdited(DicomView v, Ann a) { }
+    public void onMeasureDone(DicomView v, Ann a) {
         if (a.type == DicomView.T_ABC) SmartUi.askAbcSlices(this, v, a, vol.minSp);
     }
 
@@ -785,9 +785,9 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
         else if (lastStride[k] > 1) { updating = true; v.refresh(); updating = false; }
     }
 
-    public void onSelection(DicomView v, DicomView.Ann a) { if (mbar != null) mbar.onSelection(v, a); }
+    public void onSelection(DicomView v, Ann a) { if (mbar != null) mbar.onSelection(v, a); }
 
-    public void onArrowCreated(final DicomView v, final DicomView.Ann a) {
+    public void onArrowCreated(final DicomView v, final Ann a) {
         LinearLayout l = Ui.col(this);
         int p = Ui.dp(this, 20);
         l.setPadding(p, p / 2, p, 0);

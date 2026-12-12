@@ -1,8 +1,8 @@
 # Privacy policy
 
-*Insula DICOM Viewer for Android. Effective 29 September 2026 (updated for version 1.6.0: optional update check).*
+*Insula DICOM Viewer for Android, Windows, macOS, and Linux. Effective 29 September 2026 (updated for version 1.6.0: optional update check; version 1.10.0: computer app).*
 
-Insula is designed so that your images stay on your phone. This policy explains what the app does with data and what it does not do.
+Insula is designed so that your images stay on your device. This policy explains what the app does with data and what it does not do. It applies to the phone app and the computer app; the section *On a computer* describes where they differ.
 
 ## The short version
 
@@ -61,3 +61,16 @@ Changes are published in this file in the source repository, and the effective d
 ## Contact
 
 Questions about privacy: open an issue at <https://github.com/jemishmayani/Insula-DICOM-Viewer/issues> (never attach patient images), or email jemishmayani1403@gmail.com.
+
+## On a computer (Windows, macOS, Linux)
+
+The computer app follows the same rules: no accounts, analytics, advertising, or tracking, and network connections only to PACS servers you add, links you enter, and GitHub when you click Check for updates. The differences are where data is kept:
+
+| Data | Where it is kept |
+|---|---|
+| Studies, measurements, annotations, key images, preferences, albums, transfer log | Your user account's application data folder: `%APPDATA%\Insula` (Windows), `~/Library/Application Support/Insula` (macOS), or `~/.local/share/insula` (Linux) |
+| PACS passwords and access tokens | In the same folder, encrypted with AES-GCM using a random key in `secret.key`, which only your user account can read |
+| Exports | Only where you choose to save them in the save dialog, or the clipboard when you choose Copy |
+
+Other people who can sign in to your computer account, and administrators, can read this folder, so protect it with your computer's disk encryption (BitLocker, FileVault, or LUKS) and a screen lock. Uninstalling the app does not delete this folder; delete it yourself (Settings › Storage shows where it is) or use Settings › Delete all studies first. Files are opened only when you choose them in an open dialog, drop them onto the window, or open them with Insula from your file manager.
+

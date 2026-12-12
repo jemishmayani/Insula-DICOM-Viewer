@@ -76,9 +76,9 @@ public class SmartToolsTest {
         check("standard windows: lung W1500/L-600, bone W1800/L400, brain W80/L40", lung.width == 1500 && lung.level == -600 && bone.width == 1800 && bone.level == 400 && brain.width == 80 && brain.level == 40, "");
 
         // Point-to-line geometry: perpendicular foot
-        float[] f = DicomView.foot(0, 0, 10, 0, 4, 3);
+        float[] f = Measure.foot(0, 0, 10, 0, 4, 3);
         check("point-to-line foot of perpendicular", Math.abs(f[0] - 4) < 1e-5 && Math.abs(f[1]) < 1e-5, f[0] + ", " + f[1]);
-        f = DicomView.foot(0, 0, 10, 10, 0, 10);
+        f = Measure.foot(0, 0, 10, 10, 0, 10);
         check("point-to-line on a diagonal", Math.abs(f[0] - 5) < 1e-5 && Math.abs(f[1] - 5) < 1e-5, f[0] + ", " + f[1]);
 
         // Study Quality on the synthetic demo (48 slices, 3 mm apart, 0.9 mm pixels, noise sigma 5 HU)

@@ -6,8 +6,6 @@
  */
 package com.insula.dicomviewer;
 
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
@@ -55,12 +53,10 @@ public final class PixelDecoder {
                     || ts.startsWith("1.2.840.10008.1.2.4.10")) {
                 throw new Exception("Compression not supported yet: " + Dicom.tsName(ts));
             } else {
-                Bitmap bm = BitmapFactory.decodeByteArray(comp, 0, comp.length);
-                if (bm == null) throw new Exception("Compression not supported yet: " + Dicom.tsName(ts));
-                r.w = bm.getWidth(); r.h = bm.getHeight(); n = r.w * r.h;
-                int[] px = new int[n];
-                bm.getPixels(px, 0, r.w, 0, 0, r.w, r.h);
-                bm.recycle();
+                int[] wh = new int[2];
+                int[] px = Platform.get().decodeJpeg(comp, wh);
+                if (px == null) throw new Exception("Compression not supported yet: " + Dicom.tsName(ts));
+                r.w = wh[0]; r.h = wh[1]; n = r.w * r.h;
                 if (spp == 1 && !photo.startsWith("PALETTE")) {
                     for (int i = 0; i < n; i++) px[i] = (px[i] >> 16) & 255;
                     comps = new int[][]{px};

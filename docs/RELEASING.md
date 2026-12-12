@@ -44,6 +44,12 @@ git push origin v1.6.0
 
 GitHub Actions builds, tests, signs, and attaches the APK to a GitHub Release. Without the secrets, the APK is only available as a workflow artifact, signed with a temporary debug key.
 
+## Desktop installers
+
+`desktop/VERSION` must equal the tag's version (CI checks it). On every push, the `desktop` job builds the JAR, runs the smoke test on Linux, and makes installers on Windows (.msi and portable .zip), macOS (Apple silicon and Intel .dmg), and Linux (.deb and portable .tar.gz). For a version tag, `publish-desktop` attaches them with `SHA256SUMS-desktop.txt` to the release after `publish-prebuilt` has published the APK.
+
+The installers aren't code-signed. Signing removes the SmartScreen and Gatekeeper warnings: Windows needs a code-signing certificate (passed to WiX/signtool), macOS an Apple Developer ID and notarization (`jpackage --mac-sign` plus `notarytool`). Both can be added to `desktop/package.sh` with repository secrets.
+
 ## Before a public release
 
 - [ ] Create a new release key with a strong password (the current key's password has been shared), and keep two offline backups.

@@ -11,12 +11,12 @@ cd "$(dirname "$0")/.."
 T=tests; WORK=$T/.work; OUT=$T/.out; CACHE=$T/.cache
 AJ=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
 ORG_JSON_TAG=20250517
-JAVA="timeout 600 java"   # no single test may run longer than 10 minutes
+JAVA="timeout 600 java -Dinsula.platform=com.insula.dicomviewer.TestPlatform"   # no single test may run longer than 10 minutes
 
-[ -f obj/com/insula/dicomviewer/Dicom.class ] || ./build.sh || exit 1
 rm -rf "$WORK" "$OUT"; mkdir -p "$WORK" "$OUT" "$CACHE/org-json"
 
-# Android's org.json and Base64 are stubs on a desktop JVM, so tests use real implementations.
+# Tests run the shared core (core/src) on a plain Java VM, with a real org.json implementation.
+# The core must compile without any Android library: this proves it can run on the desktop too.
 if [ ! -f "$CACHE/org-json/JSONObject.java" ]; then
   for f in JSONArray JSONObject JSONException JSONTokener JSONString JSONPropertyIgnore JSONPropertyName \
            JSONPointer JSONPointerException JSONParserConfiguration ParserConfiguration JSONWriter StringBuilderWriter; do
@@ -24,8 +24,8 @@ if [ ! -f "$CACHE/org-json/JSONObject.java" ]; then
       "https://raw.githubusercontent.com/stleary/JSON-java/$ORG_JSON_TAG/src/main/java/org/json/$f.java" || rm -f "$CACHE/org-json/$f.java"
   done
 fi
-javac -nowarn -d "$OUT" "$CACHE"/org-json/*.java $T/shim/android/util/Base64.java || exit 1
-CP="$OUT:obj:$AJ"
+javac -nowarn -encoding UTF-8 -d "$OUT" "$CACHE"/org-json/*.java $(find core/src -name '*.java') 2>&1 | grep -v "^Note:" ; [ ${PIPESTATUS[0]} -eq 0 ] || exit 1
+CP="$OUT"
 javac -nowarn -cp "$CP" -d "$OUT" $(find $T/java -name '*.java') 2>&1 | grep -v "^Note:" ; [ ${PIPESTATUS[0]} -eq 0 ] || exit 1
 
 PASSED=(); FAILED=()
@@ -67,7 +67,7 @@ with_server() {  # with_server <script> <java class>
 }
 
 step "Decoders vs pydicom/OpenJPEG" decoders
-step "MPR geometry (phantoms)" timeout 600 java -Djava.awt.headless=true -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.MprPhantomTest
+step "MPR geometry (phantoms)" $JAVA -Djava.awt.headless=true -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.MprPhantomTest
 step "DICOM writer (saved MPR series)" writer
 step "Backup, annotations, study sets" backup
 step "Smooth viewing (windowing, previews, loading)" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmoothViewingTest

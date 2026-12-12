@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.10.0
+- **Insula for computers: Windows, macOS, and Linux**, with the phone app's features: library with albums and transfer log; import of files, ZIPs, study sets, folders, CDs and USB drives, download links, and PACS, plus drag and drop and opening `.dcm` files from the file manager; viewer with up to four linked viewports, Smart tools by study type, window presets, cine, comparison with priors, cross-references, every measurement tool and measurement shortcut, key images, Study quality, and DICOM tags; MPR (oblique, slabs, curved, saved reformats) and 3D VRT (Beta) with tissues, Pick, Cut, Clip, captures, and sessions; PACS profiles; settings, backup, and the guide
+- Built for mouse and keyboard: wheel to scroll, right-drag to window, middle-drag to pan, Ctrl+wheel to zoom, right-click menus, and shortcuts for every tool (Help › Keyboard and mouse). Exports: copy to the clipboard, PNG, JPEG, key-image PDF, anonymized ZIP, study set
+- Installers include their own Java runtime: Windows .msi (installs per user, no administrator rights) and portable .zip, macOS .dmg (Apple silicon and Intel), Linux .deb and portable .tar.gz. Not yet code-signed, so Windows and macOS ask for confirmation the first time (see README)
+- Study sets, settings files, measurements, and 3D sessions are the same on phone and computer, so studies move between them with their measurements
+- On a computer, 3D is drawn by the processor on all cores (a quick image while dragging, a sharp one on release); PACS passwords are encrypted with AES-GCM and a per-user key
+- Code: the imaging, data, PACS, measurement, MPR, and 3D code is now a shared core (`core/src`) with no Android dependencies, used by both apps through a small `Platform` interface. No visible change in the Android app
+- Tests: the suite runs against the shared core alone; JPEG Baseline is now verified too (55 of 55 reference files); a desktop smoke test drives the library, viewer, measurements, comparison, MPR, 3D, and dialogs; CI builds and smoke-tests the desktop app and makes installers on all three systems
+
 ## 1.9.2
 - **3D VRT is labelled Beta** throughout (screen title, quick bar, menus, Smart tools, Guide), with a one-time notice explaining its limits, how to correct results, and how to report problems
 - New app icon from the project's logo artwork: an adaptive icon (Android 8+) that launchers can shape without clipping, a monochrome layer for Android 13+ themed icons, and a rounded icon for Android 7

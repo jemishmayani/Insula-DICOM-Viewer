@@ -1,0 +1,143 @@
+/*
+ * Insula DICOM Viewer
+ * Copyright (C) 2026 Jemish Mayani
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licensed under the GNU GPL v3 or later, with an additional permission for JJ2000. See LICENSE and NOTICE.
+ */
+package com.insula.dicomviewer;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Measurement results (lengths, angles, ROI statistics, hematoma volume) for an image, shared by Android and desktop. */
+public final class Measure {
+    public static String describe(RawImage img, Ann a) {
+        switch (a.type) {
+            case Ann.T_LENGTH: return (a.text.isEmpty() ? "Length" : a.text) + "  " + fmtLen(img, a.p[0], a.p[1], a.p[2], a.p[3]);
+            case Ann.T_ANGLE: return String.format("Angle  %.1f°", angleAt(img, a.p[0], a.p[1], a.p[2], a.p[3], a.p[4], a.p[5]));
+            case Ann.T_COBB: return Float.isNaN(a.p[4]) ? "Cobb angle" : String.format("Cobb angle  %.1f°", cobb(img, a.p));
+            case Ann.T_ELLIPSE: case Ann.T_RECT: {
+                List<String> st = roiStats(img, a);
+                return (a.type == Ann.T_ELLIPSE ? "Ellipse  " : "Rectangle  ") + st.get(0) + (st.size() > 1 ? "  " + st.get(1) : "");
+            }
+            case Ann.T_PROBE: return "Pixel value  " + valueAt(img, a.p[0], a.p[1]);
+            case Ann.T_ARROW: return a.text.isEmpty() ? "Arrow (no label)" : "Arrow  \u201c" + a.text + "\u201d";
+            case Ann.T_PTLINE: return (a.text.isEmpty() ? "Point to line" : a.text) + (Float.isNaN(a.p[4]) ? "" : "  " + ptLineText(img, a.p));
+            case Ann.T_ABC: return "Hematoma ABC/2" + (Float.isNaN(a.p[4]) ? "" : "  A " + fmtLen(img, a.p[0], a.p[1], a.p[2], a.p[3]) + ", B " + fmtLen(img, a.p[4], a.p[5], a.p[6], a.p[7])) + (abcVolume(img, a).isEmpty() ? "" : "  " + abcVolume(img, a));
+        }
+        return "Annotation";
+    }
+
+    static double sx(RawImage img) { return img != null && img.colSp > 0 ? img.colSp : 0; }
+    static double sy(RawImage img) { return img != null && img.rowSp > 0 ? img.rowSp : 0; }
+    static boolean calibrated(RawImage img) { return sx(img) > 0 && sy(img) > 0; }
+
+    /** Foot of the perpendicular from (px, py) to the line through (ax, ay)-(bx, by). */
+    public static float[] foot(float ax, float ay, float bx, float by, float px, float py) {
+        float ux = bx - ax, uy = by - ay, l2 = ux * ux + uy * uy;
+        float t = l2 < 1e-9f ? 0 : ((px - ax) * ux + (py - ay) * uy) / l2;
+        return new float[]{ax + t * ux, ay + t * uy};
+    }
+
+    /** Perpendicular distance from point p[4..5] to the line p[0..3], in the image's units. */
+    static String ptLineText(RawImage img, float[] p) {
+        float[] f = foot(p[0], p[1], p[2], p[3], p[4], p[5]);
+        return fmtLen(img, p[4], p[5], f[0], f[1]);
+    }
+
+    /** Length in millimetres, or NaN if the image has no pixel spacing. */
+    static double lenMm(RawImage img, float x1, float y1, float x2, float y2) {
+        return calibrated(img) ? Math.hypot((x2 - x1) * sx(img), (y2 - y1) * sy(img)) : Double.NaN;
+    }
+
+    /** "ABC/2 = 24.1 mL" once the number of slices (C) has been entered; stored in the annotation text as "C=<cm>". */
+    static String abcVolume(RawImage img, Ann a) {
+        if (a.type != Ann.T_ABC || Float.isNaN(a.p[4]) || !a.text.startsWith("C=")) return "";
+        try {
+            double c = Double.parseDouble(a.text.substring(2));
+            double A = lenMm(img, a.p[0], a.p[1], a.p[2], a.p[3]) / 10, B = lenMm(img, a.p[4], a.p[5], a.p[6], a.p[7]) / 10;
+            if (Double.isNaN(A) || Double.isNaN(B)) return "";
+            return String.format("ABC/2 \u2248 %.1f mL (C %.1f cm)", A * B * c / 2, c);
+        } catch (Exception e) { return ""; }
+    }
+
+    static String fmtLen(RawImage img, float x1, float y1, float x2, float y2) {
+        if (calibrated(img)) {
+            double d = Math.hypot((x2 - x1) * sx(img), (y2 - y1) * sy(img));
+            return d >= 100 ? String.format("%.1f cm", d / 10) : String.format("%.1f mm", d);
+        }
+        return String.format("%.1f px", Math.hypot(x2 - x1, y2 - y1));
+    }
+
+    static double angleAt(RawImage img, float ax, float ay, float vx, float vy, float bx, float by) {
+        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
+        double ux = (ax - vx) * kx, uy = (ay - vy) * ky, wx = (bx - vx) * kx, wy = (by - vy) * ky;
+        double c = (ux * wx + uy * wy) / (Math.hypot(ux, uy) * Math.hypot(wx, wy));
+        return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, c))));
+    }
+
+    static double cobb(RawImage img, float[] p) {
+        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
+        double a1 = Math.atan2((p[3] - p[1]) * ky, (p[2] - p[0]) * kx), a2 = Math.atan2((p[7] - p[5]) * ky, (p[6] - p[4]) * kx);
+        double d = Math.abs(Math.toDegrees(a1 - a2)) % 180;
+        return d > 90 ? 180 - d : d;
+    }
+
+    static String valueAt(RawImage img, float fx, float fy) {
+        int x = (int) Math.floor(fx), y = (int) Math.floor(fy);
+        if (img == null || x < 0 || y < 0 || x >= img.w || y >= img.h) return "outside image";
+        if (img.rgb) { int p = img.pix[y * img.w + x]; return "RGB " + ((p >> 16) & 255) + "," + ((p >> 8) & 255) + "," + (p & 255); }
+        double v = img.value(x, y);
+        return fmtVal(v) + (img.units.isEmpty() ? "" : " " + img.units);
+    }
+
+    static String fmtVal(double v) { return Math.abs(v - Math.rint(v)) < 1e-6 ? String.valueOf((long) Math.rint(v)) : String.format("%.2f", v); }
+
+    static List<String> roiStats(RawImage img, Ann a) {
+        List<String> out = new ArrayList<>();
+        float x0 = Math.min(a.p[0], a.p[2]), x1 = Math.max(a.p[0], a.p[2]), y0 = Math.min(a.p[1], a.p[3]), y1 = Math.max(a.p[1], a.p[3]);
+        double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
+        double area;
+        if (a.type == Ann.T_ELLIPSE) area = Math.PI * rx * ry; else area = (x1 - x0) * (y1 - y0);
+        if (calibrated(img)) { double mm2 = area * sx(img) * sy(img); out.add(mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2)); }
+        else out.add(String.format("Area %.0f px²", area));
+        if (img == null || img.rgb) return out;
+        int ix0 = Math.max(0, (int) Math.floor(x0)), ix1 = Math.min(img.w - 1, (int) Math.ceil(x1)),
+                iy0 = Math.max(0, (int) Math.floor(y0)), iy1 = Math.min(img.h - 1, (int) Math.ceil(y1));
+        double sum = 0, sum2 = 0, mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+        long n = 0;
+        for (int y = iy0; y <= iy1; y++) for (int x = ix0; x <= ix1; x++) {
+            double px = x + 0.5, py = y + 0.5;
+            if (px < x0 || px > x1 || py < y0 || py > y1) continue;
+            if (a.type == Ann.T_ELLIPSE && rx > 0 && ry > 0) { double dx = (px - cx) / rx, dy = (py - cy) / ry; if (dx * dx + dy * dy > 1) continue; }
+            double v = img.value(x, y);
+            sum += v; sum2 += v * v; n++;
+            if (v < mn) mn = v; if (v > mx) mx = v;
+        }
+        if (n > 0) {
+            double mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+            String u = img.units.isEmpty() ? "" : " " + img.units;
+            out.add(String.format("Mean %.1f%s  SD %.1f", mean, u, sd));
+            out.add("Min " + fmtVal(mn) + "  Max " + fmtVal(mx) + "  n=" + n);
+        }
+        return out;
+    }
+
+
+    /** Patient direction letters (for example "LP") for an image-plane direction, given the image orientation. */
+    public static String letters(double ix, double iy, double[] o) {
+        double x = ix * o[0] + iy * o[3], y = ix * o[1] + iy * o[4], z = ix * o[2] + iy * o[5];
+        double n = Math.sqrt(x * x + y * y + z * z);
+        if (n == 0) return "";
+        x /= n; y /= n; z /= n;
+        double[] a = {Math.abs(x), Math.abs(y), Math.abs(z)};
+        String[] l = {x > 0 ? "L" : "R", y > 0 ? "P" : "A", z > 0 ? "H" : "F"};
+        int i0 = 0, i1 = 1, i2 = 2;
+        if (a[i1] > a[i0]) { int t = i0; i0 = i1; i1 = t; }
+        if (a[i2] > a[i0]) { int t = i0; i0 = i2; i2 = t; }
+        if (a[i2] > a[i1]) { int t = i1; i1 = i2; i2 = t; }
+        StringBuilder sb = new StringBuilder(l[i0]);
+        if (a[i1] > 0.25) sb.append(l[i1]);
+        return sb.toString();
+    }
+}

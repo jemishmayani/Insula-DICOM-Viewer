@@ -1,0 +1,242 @@
+/*
+ * Insula DICOM Viewer
+ * Copyright (C) 2026 Jemish Mayani
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licensed under the GNU GPL v3 or later, with an additional permission for JJ2000. See LICENSE and NOTICE.
+ */
+package com.insula.dicomviewer;
+
+import java.awt.*;
+import java.awt.event.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+
+/** Describes every tool on the desktop, grouped by window, with search; and the keyboard and mouse reference. */
+final class DeskGuide {
+    static final String MOD = DeskPlatform.isMac() ? "Cmd" : "Ctrl";
+    // Section rows start with "#"; tool rows are {icon, name, description}
+    static final String[][] G = {
+            {"#", "Library", "The main window: your studies, albums, and transfers."},
+            {"import", "Import", "Files or ZIPs (including study sets), a folder, CD, or USB drive (all DICOM files inside are found), a download link, a hospital PACS, or the demo study. You can also drop files and folders onto the window, or open DICOM files with Insula from your file manager."},
+            {"file", "Study card", "Patient, age/sex, description, series and file counts, source institution, date, size, and modality. Double-click or press Enter to open. Right-click for details, albums, study set export, anonymized export, showing the files, or delete. Select several with Ctrl or Shift to act on them together."},
+            {"search", "Search", MOD + "+F. Filters by patient name, ID, description, accession number, modality, date, or series description."},
+            {"chevron", "Sort", "Newest, oldest, patient name, modality, or size."},
+            {"album", "Albums", "Collections you make, such as teaching files or one patient's follow-ups. A study can be in several. Right-click an album to rename, delete, or export it as a study set."},
+            {"download", "Transfers", "A log of imports, PACS downloads, and exports, with sizes, speeds, and the reason for any failure."},
+            {"cube", "Demo study", "A synthetic CT head phantom with a prior and a current study (no real patient), to try every tool. Delete it like any study."},
+
+            {"#", "Viewer", "Reading one study. Each study opens in its own window."},
+            {"layers", "Series list", "On the left, with image counts. Click a series to show it in the selected viewport; right-click for MPR, 3D, Study quality, DICOM tags, or anonymized export. Left and Right arrow keys step through series."},
+            {"chevron", "Viewport header", "Shows the series number and name. Click it to choose another series of this study, or one from another study (shown in amber with its date). The square button maximizes the viewport; double-clicking the header does the same."},
+            {"info", "Overlay", "Patient details at top left, study details at top right, WL and WW at bottom left, SE and IM at bottom right. Letters on the edges show orientation: A anterior, P posterior, R right, L left, H head, F feet. Turn the text off in More."},
+            {"move", "Mouse", "Wheel: scroll through images (Shift+wheel: 5 at a time). Right-drag: window and level, whatever the tool. Middle-drag: pan. " + MOD + "+wheel: zoom at the pointer. Double-click: fit the image. Drag along the right edge: jump anywhere in the series. Right-click without dragging: context menu."},
+            {"smart", "Smart", "Tools suited to the study, recognized from its description, body part, and protocol. A cervical spine CT offers bone and soft tissue windows, MPR planes, and CVJ measurements (ADI, BDI, Chamberlain, McGregor); brain CT offers brain, subdural, and stroke windows, midline shift, and hematoma volume; CTA offers MIP, MinIP, and 3D. The button shows the recognized type."},
+            {"layers", "Scroll, Window, Pan, Zoom", "What the left mouse button does. Keys S, W, P, Z."},
+            {"sliders", "Window presets", "The strip along the bottom shows presets chosen for the study type (CT only), plus Default and Full range; keys 1 to 9 choose them, 0 returns to the file's window. Presets › or right-click lists all of them. The setting is remembered for each series."},
+            {"play", "Play", "Plays the series as a loop (Space). Speed is in More."},
+            {"compare", "Compare", "Shows a prior or later study of the same patient side by side, with the best-matching series, scrolling together."},
+            {"lay4", "Layout", "One to four viewports. Empty viewports fill with the next series."},
+            {"link", "Link and Align", "With two or more viewports. Link keeps them on the same anatomy while you scroll; within a study, positions match exactly, across studies stacks are lined up by their centres. If two studies don't line up, scroll each to the same anatomy and click Align."},
+            {"crossref", "Cross-references", "Dashed lines show where the other viewports' current slices cut through this image (More › Cross-reference lines)."},
+            {"reset", "Reset", "Resets zoom, pan, rotation, flips, inversion, and window in all viewports, and forgets the remembered window."},
+            {"share", "Export", "Copy the image (" + MOD + "+C) to paste into a document or message, save it as PNG (" + MOD + "+S) or JPEG, export key images as a PDF, export the series as an anonymized ZIP, or the study as a study set."},
+            {"menu", "More", "Study quality, study details, link, cross-references, annotations, measurements, overlay text, teacher mode, loop speed, MPR, 3D, DICOM tags, and this guide."},
+            {"quality", "Study quality", "How well the series can be read, reformatted, and measured: slice spacing and gaps, pixel size, voxel shape, compression, tube settings, dose, kernel, contrast, and measured noise. Green is good, amber limits some uses, red limits most."},
+            {"teacher", "Teacher mode", "Hides the patient's name and IDs on screen and in exports, for teaching or presenting."},
+            {"tags", "DICOM tags", "Every tag in the current image, with a filter."},
+
+            {"#", "Measurement tools", "The column on the right of the viewer and MPR. Hover over an icon to see its name and key. Measurements on stored series are saved automatically and travel with study sets (also to and from the phone app)."},
+            {"select", "Select and edit (M)", "Click a measurement to select it. Drag a white handle to reshape it, or drag the measurement itself to move it. With any drawing tool, a selected measurement can also be dragged."},
+            {"length", "Length (L)", "Drag between two points. Millimetres or centimetres from the pixel spacing, or pixels if the image isn't calibrated."},
+            {"angle", "Angle (A)", "Drag the first arm from its end to the vertex, then click or drag to place the second arm."},
+            {"cobb", "Cobb angle (C)", "Drag a line along one endplate, then a second along the other."},
+            {"ptline", "Point to line (D)", "Draw a reference line, then click a point: shows the perpendicular distance. Used for midline shift and the Chamberlain and McGregor lines."},
+            {"abc", "Hematoma volume (B)", "Draw the longest diameter (A), then the widest at right angles (B), then enter how many slices show the hematoma. Volume = A x B x C / 2, in mL."},
+            {"ellipse", "Ellipse ROI (E)", "Area, mean, standard deviation, minimum, maximum, and pixel count. For CT the values are in HU."},
+            {"rect", "Rectangle ROI (R)", "Same as the ellipse, with a rectangle."},
+            {"probe", "Pixel value (V)", "Click or drag to read the value under the point (HU for CT, RGB for colour images)."},
+            {"arrow", "Arrow with label (N)", "Drag from the point of interest outward, then type an optional label."},
+            {"eraser", "Eraser (X)", "Click a measurement to remove it."},
+            {"undo", "Undo (" + MOD + "+Z)", "Reverses the last change on this image."},
+            {"star", "Key image (K)", "Marks or unmarks the current image as key. Export key images as a PDF from Export."},
+            {"clearimg", "Clear marks on this image", "Removes all measurements and annotations on the image. Undo brings them back."},
+            {"trash", "Selected measurement", "A bar at the bottom shows the result with Edit label (arrows), Duplicate (" + MOD + "+D), Delete (Delete key), and Deselect (Esc)."},
+            {"length", "Measurement shortcuts", "From Smart: ADI, BDI, canal diameter, vertebral body height, Cobb, midline shift, Chamberlain, McGregor, and hematoma volume. A bar explains where to measure; the result is labelled and shown with a commonly cited reference value, for guidance only."},
+
+            {"#", "MPR", "Multiplanar reconstruction in its own window, from the toolbar, More, Smart, or a series' right-click menu."},
+            {"target", "Crosshair (T)", "Drag near the centre to move through the volume. Drag a coloured line near its dot to tilt planes (oblique MPR). Link chooses whether both other planes turn together or only the one you drag."},
+            {"layers", "Scroll, Window, Pan", "As in the viewer. The wheel always pages through a plane and right-drag always sets the window, linked across planes unless you turn that off at the bottom."},
+            {"curve", "Curve", "Click points along a vessel, the spinal canal, or a dental arch. The fourth view shows the curved reformat straightened out; scroll it to shift the curve sideways."},
+            {"lay4", "Layouts", "Four views with 3D, three planes with axial on top, or the selected view only. Defaults are in Settings › MPR."},
+            {"layers", "Slab", "Thin, MIP (vessels and nodules), MinIP (airways), or Average (smooths noise), 2 to 80 mm thick. Dashed lines show the slab edges."},
+            {"cube", "3D view", "MIP, Bone, Soft tissue, or Vessels. Drag to rotate; with the Window tool, dragging changes which densities are visible."},
+            {"save", "Save", "Reformats the whole volume along a plane at the spacing you choose and stores it as a DICOM series in the same study."},
+            {"reset", "Reset", "Returns to straight axial, coronal, and sagittal planes and resets the 3D view."},
+
+            {"#", "3D VRT (Beta)", "Volume rendering with automatic tissue separation. Beta: separation is rule-based and can be wrong, so check results and correct them with Tissues, Pick, and Cut; not for diagnosis."},
+            {"orbit", "Mouse", "Drag to rotate, wheel to zoom, right-drag or Shift+drag to move, double-click for the front view. On a computer, 3D is drawn by the processor on all its cores: a quick image while you drag, a sharp one when you let go."},
+            {"tissue", "Automatic tissue separation", "Contrast CT is split into skin and fat, organs and soft tissue, vessels and heart chambers, bone, lungs, and calcium, with thresholds measured from the scan. The CT table is removed. For cardiac CTA the heart is isolated automatically; Undo shows everything again."},
+            {"sliders", "Presets", "Coronary CTA, vessels only, bones, all tissues, lungs and airways, vessel MIP, and skin surface."},
+            {"tissue", "Tissues", "For each class: show or hide it, click its colour to change it (double-click for any colour), and set opacity and the density range. You can rerun the separation with your own thresholds, or isolate the heart."},
+            {"select", "Pick (K)", "Click a structure to hide it, show only it, or move it to another class."},
+            {"scissors", "Cut (C)", "Drag around a region, then remove it, keep only it, or reclassify it, through the full depth as seen from your view."},
+            {"crop", "Clip, Views, Spin", "Clip cuts slabs from each side; Views gives standard directions; Spin (Space) turns the volume continuously."},
+            {"brightness", "Display", "Rendering mode (VRT, MIP, MinIP, Surface), MIP window, lighting, background, and quality (High, Standard, Low)."},
+            {"camera", "Capture", "Save or copy the image, add it to the study as a DICOM image, or add a 36-view rotation series."},
+            {"save", "Sessions", "Saves everything, including cuts, inside the study as \"Insula 3D VRT states\", to continue later, also on the phone app through a study set."},
+
+            {"#", "PACS", "From the library's PACS button or Import › DICOM query."},
+            {"server", "Profiles", "One per institution: name, DICOMweb address, and sign-in (username and password, access token, or none). Test connection checks the details and finds the DICOMweb path. Passwords are encrypted with a key kept only on this computer."},
+            {"search", "Search", "By patient name, ID, date or range, and modality; date shortcuts fill in today, yesterday, or the last 7 or 30 days. Search one profile or all at once."},
+            {"download", "Download", "Double-click a result. Whole series are fetched together, with progress, size, and speed; you can cancel. The study remembers where it came from."},
+
+            {"#", "Settings", "From the gear button or File › Settings."},
+            {"speed", "Viewer", "Default loop speed, remembering window settings, and teacher mode."},
+            {"lay3v", "MPR", "Default layout, 3D view style, and whether plane rotation is linked."},
+            {"eye", "Hide patient details in exports", "Leaves names and IDs out of saved, copied, and PDF images."},
+            {"export", "Backup and transfer", "Export or import settings (PACS passwords only with a passphrase), and study sets. Files are interchangeable with the phone app."},
+            {"trash", "Delete all studies", "Removes every study and its measurements from this computer."},
+            {"info", "About", "Version, Check for updates (contacts GitHub only when you click it), links, licences, and contact."},
+    };
+
+    static JDialog dialog;
+
+    static void open(Component parent) {
+        if (dialog != null && dialog.isDisplayable()) { dialog.toFront(); return; }
+        JDialog d = new JDialog(DeskUi.owner(parent), "Guide to every tool", Dialog.ModalityType.MODELESS);
+        dialog = d;
+        JPanel root = new JPanel(new BorderLayout(0, 10));
+        root.setBackground(DeskUi.BAR);
+        root.setBorder(new EmptyBorder(14, 16, 12, 16));
+        JTextField q = DeskUi.field("Search the guide");
+        root.add(q, BorderLayout.NORTH);
+        JPanel list = DeskUi.col();
+        list.setOpaque(true);
+        list.setBackground(DeskUi.BAR);
+        JScrollPane sp = DeskUi.scroll(list);
+        sp.getViewport().setBackground(DeskUi.BAR);
+        root.add(sp, BorderLayout.CENTER);
+        boolean[] open = new boolean[64];
+        open[0] = true;
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            list.removeAll();
+            String s = q.getText().trim().toLowerCase(Locale.ROOT);
+            int sec = -1;
+            String[] head = null;
+            List<String[]> rows = new ArrayList<>();
+            List<Object[]> sections = new ArrayList<>();
+            for (String[] r : G) {
+                if (r[0].equals("#")) { if (head != null) sections.add(new Object[]{head, rows, sec}); head = r; rows = new ArrayList<>(); sec++; }
+                else rows.add(r);
+            }
+            if (head != null) sections.add(new Object[]{head, rows, sec});
+            int shown = 0;
+            for (Object[] o : sections) {
+                String[] h = (String[]) o[0];
+                @SuppressWarnings("unchecked") List<String[]> rs = (List<String[]>) o[1];
+                int idx = (Integer) o[2];
+                List<String[]> match = new ArrayList<>();
+                for (String[] r : rs) if (s.isEmpty() || (r[1] + " " + r[2] + " " + h[1]).toLowerCase(Locale.ROOT).contains(s)) match.add(r);
+                if (match.isEmpty()) continue;
+                boolean expanded = !s.isEmpty() || open[idx];
+                DeskUi.Row hr = new DeskUi.Row(expanded ? "chevron" : "chevronr", h[1], h[2], () -> { open[idx] = !open[idx]; fill[0].run(); });
+                hr.setAlignmentX(0);
+                list.add(hr);
+                if (expanded) for (String[] r : match) {
+                    JPanel row = new JPanel(new BorderLayout(14, 0));
+                    row.setOpaque(false);
+                    row.setBorder(new EmptyBorder(6, 34, 6, 8));
+                    JLabel ic = new JLabel(DeskUi.icon(r[0], 22, DeskUi.ACCENT));
+                    ic.setVerticalAlignment(SwingConstants.TOP);
+                    row.add(ic, BorderLayout.WEST);
+                    JLabel t = new JLabel("<html><div style='width:500px'><b>" + DeskUi.esc(r[1]) + "</b><br><span style='color:#B4B4B8'>" + DeskUi.esc(r[2]) + "</span></div></html>");
+                    t.setFont(DeskUi.font(13.5f, Font.PLAIN));
+                    t.setForeground(DeskUi.TEXT);
+                    row.add(t, BorderLayout.CENTER);
+                    row.setAlignmentX(0);
+                    row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+                    list.add(row);
+                    shown++;
+                }
+            }
+            if (list.getComponentCount() == 0) { JLabel n = DeskUi.label("Nothing matches. Try another word.", 14, DeskUi.SUB); n.setBorder(new EmptyBorder(20, 8, 0, 0)); list.add(n); }
+            list.revalidate();
+            list.repaint();
+            SwingUtilities.invokeLater(() -> sp.getVerticalScrollBar().setValue(0));
+        };
+        q.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { fill[0].run(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { fill[0].run(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { fill[0].run(); }
+        });
+        fill[0].run();
+        JPanel foot = new JPanel(new BorderLayout());
+        foot.setOpaque(false);
+        foot.add(DeskUi.btn("Keyboard and mouse", "help", e -> shortcuts(d)), BorderLayout.WEST);
+        foot.add(DeskUi.btn("Online user guide", "file", e -> DeskActions.browse(DeskAbout.DOCS + "USER_GUIDE.md")), BorderLayout.EAST);
+        root.add(foot, BorderLayout.SOUTH);
+        d.setContentPane(root);
+        d.getRootPane().registerKeyboardAction(e -> d.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        d.setSize(700, 720);
+        d.setLocationRelativeTo(DeskUi.owner(parent));
+        d.setVisible(true);
+    }
+
+    static final String[][] KEYS = {
+            {"#", "Library"},
+            {MOD + "+O", "Import files or ZIPs"}, {MOD + "+Shift+O", "Import a folder, CD, or USB drive"}, {MOD + "+Shift+P", "Search a PACS"},
+            {MOD + "+F", "Search the library"}, {"Enter", "Open the selected study"}, {"Delete", "Delete the selected studies"},
+            {MOD + "+E", "Export a study set"}, {MOD + "+1 / 2 / 3", "Studies, Albums, Transfers"}, {"F1", "This guide"},
+            {"#", "Viewer: mouse"},
+            {"Wheel", "Next or previous image (Shift: 5 at a time)"}, {"Right-drag", "Window: sideways for contrast, up or down for brightness"},
+            {"Middle-drag", "Pan"}, {MOD + "+wheel", "Zoom at the pointer"}, {"Double-click", "Fit the image"}, {"Right edge", "Drag to jump anywhere in the series"},
+            {"Right-click", "Context menu: presets, invert, rotate, flip, key image, copy, save, tags"},
+            {"#", "Viewer: keys"},
+            {"Up / Down", "Previous or next image"}, {"Page Up / Down", "10 images"}, {"Home / End", "First or last image"},
+            {"Left / Right", "Previous or next series"}, {"Space", "Play or pause"}, {"1 to 9", "Window presets for the study type"}, {"0", "The file's window"},
+            {"S W P Z", "Scroll, Window, Pan, Zoom tool"}, {"M", "Select and edit"},
+            {"L A C D B", "Length, Angle, Cobb, Point to line, Hematoma volume"}, {"E R V N X", "Ellipse, Rectangle, Pixel value, Arrow, Eraser"},
+            {"K", "Mark or unmark key image"}, {"I", "Invert"}, {"F", "Fit"}, {"Shift+R", "Rotate 90°"}, {"Shift+H / Shift+V", "Flip horizontally or vertically"},
+            {MOD + "+Z", "Undo on this image"}, {"Delete", "Delete the selected measurement"}, {MOD + "+D", "Duplicate it"}, {"Esc", "Cancel drawing, deselect, or back to scrolling"},
+            {MOD + "+C", "Copy the image"}, {MOD + "+S", "Save the image as PNG"}, {MOD + "+1 to 4", "Select viewport"}, {MOD + "+W", "Close the window"},
+            {"#", "MPR"},
+            {"T", "Crosshair tool"}, {"Wheel", "Page through a plane"}, {"Up / Down", "Page through the selected plane"}, {MOD + "+1 to 4", "Select a view"},
+            {"#", "3D VRT"},
+            {"Drag", "Rotate"}, {"Wheel", "Zoom"}, {"Right-drag or Shift+drag", "Move"}, {"Double-click", "Front view"},
+            {"R K C", "Rotate, Pick, Cut"}, {"Space", "Spin"}, {MOD + "+Z", "Undo"}, {"Esc", "Cancel a cut, or back to Rotate"},
+    };
+
+    static void shortcuts(Component parent) {
+        JPanel c = new JPanel(new GridBagLayout());
+        c.setOpaque(false);
+        GridBagConstraints g = new GridBagConstraints();
+        g.anchor = GridBagConstraints.WEST;
+        g.insets = new Insets(3, 0, 3, 18);
+        int y = 0;
+        for (String[] k : KEYS) {
+            g.gridy = y++;
+            if (k[0].equals("#")) {
+                g.gridx = 0; g.gridwidth = 2;
+                JLabel h = DeskUi.heading(k[1]);
+                c.add(h, g);
+                g.gridwidth = 1;
+                continue;
+            }
+            g.gridx = 0;
+            JLabel key = DeskUi.label(k[0], 13, DeskUi.VALUE);
+            key.setFont(DeskUi.font(13, Font.BOLD));
+            c.add(key, g);
+            g.gridx = 1;
+            c.add(DeskUi.label(k[1], 13.5f, DeskUi.TEXT), g);
+        }
+        JScrollPane sp = DeskUi.scroll(c);
+        sp.getViewport().setBackground(DeskUi.BAR);
+        sp.setPreferredSize(new Dimension(620, 620));
+        DeskUi.dialog(parent, "Keyboard and mouse", sp);
+    }
+}

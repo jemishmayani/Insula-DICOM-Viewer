@@ -32,6 +32,6 @@ parts of JJ2000 used as well as that of the covered work.
 Third-party components
 -------------------------------------------------------------------------------
 
-src/ucar/jpeg/   JJ2000 JPEG 2000 decoder, from https://github.com/Unidata/jj2000
+core/src/ucar/jpeg/   JJ2000 JPEG 2000 decoder, from https://github.com/Unidata/jj2000
                  Licensed under the JJ2000 license: licenses/JJ2000-COPYRIGHT.txt
                  (not covered by the GPL; see THIRD_PARTY_NOTICES.md)

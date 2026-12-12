@@ -1,8 +1,32 @@
 # Architecture
 
-*Insula DICOM Viewer 1.9.2*
+*Insula DICOM Viewer 1.10.0*
 
-Insula is a single-module Android app written in plain Java, with no Gradle and no third-party Android libraries. Its only bundled dependency is the JJ2000 JPEG 2000 decoder. All UI is built in code.
+Insula is written in plain Java with no Gradle and no third-party UI libraries. Its only bundled dependency is the JJ2000 JPEG 2000 decoder (the desktop app adds JSON-java). All UI is built in code.
+
+It has two apps on one core:
+
+| Folder | What | Built by |
+|---|---|---|
+| `core/src` | Imaging, data, PACS, measurements, MPR and 3D engines; no Android or Swing code | both builds |
+| `src` | Android app: activities, views, GPU 3D (OpenGL ES), Keystore | `build.sh` (APK) |
+| `desktop/src` | Windows, macOS, and Linux app: Java Swing windows, CPU 3D | `desktop/build.sh` (JAR), `desktop/package.sh` (installers) |
+
+The core reaches the platform only through `Platform` (settings storage as a `KV`, baseline JPEG decoding, encryption of PACS secrets, and making thumbnail images). `AndroidPlatform` implements it with SharedPreferences, BitmapFactory, the Keystore, and Bitmaps; `DeskPlatform` with JSON files, ImageIO, AES-GCM with a per-user key file, and BufferedImages; the tests use `TestPlatform`. Both apps use the same file formats, so study sets, settings files, and 3D sessions move between phone and computer.
+
+### Desktop app
+
+| Class | Role |
+|---|---|
+| `DeskMain` | Entry point; opens files passed by the system (double-click, Open with) |
+| `DeskLibrary` | Main window: studies, albums, transfers, import (files, folders, ZIPs, links, drag and drop) |
+| `DeskViewer`, `DeskView` | Study window and one viewport (port of ViewerActivity and DicomView), mouse and keyboard |
+| `DeskMpr`, `DeskVrt` | MPR and 3D VRT windows (ports of MprActivity and VrtActivity; 3D drawn by `CpuVrt` on all cores) |
+| `DeskPacs`, `DeskSettings`, `DeskGuide`, `DeskAbout` | PACS client, settings, guide and shortcuts, About |
+| `DeskActions`, `DeskPdf` | Import, export, tags, study quality; a minimal PDF writer for key images |
+| `DeskUi`, `DeskIcons` | Dark theme and components; the app's icons, generated from `Icons.java` by `desktop/tools/gen_icons.py` |
+
+Desktop data lives in `%APPDATA%\Insula`, `~/Library/Application Support/Insula`, or `$XDG_DATA_HOME/insula` (override with `-Dinsula.data`), with the same `library/` layout as on Android and the preferences as JSON files.
 
 ## Layers
 
@@ -59,4 +83,4 @@ The UI thread renders frames synchronously from an LRU frame cache holding about
 
 ## Testing
 
-`tests/` runs the real classes on a desktop JVM against reference implementations and mock servers. Android-only APIs (BitmapFactory, UI) aren't exercised there. See [VALIDATION.md](VALIDATION.md).
+`tests/` runs the shared core on a desktop JVM against reference implementations and mock servers. Android-only APIs (BitmapFactory, UI) aren't exercised there. `desktop/tests/smoke.sh` starts the desktop app on a virtual screen and drives its windows. See [VALIDATION.md](VALIDATION.md).

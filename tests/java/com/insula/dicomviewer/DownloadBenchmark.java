@@ -11,10 +11,10 @@ public class DownloadBenchmark { public static void main(String[] a) throws Exce
   // OLD approach: sequential per-instance
   Library.dir=new File(System.getProperty("work", "tests/.work")+"/dl_old"); Library.dir.mkdirs();
   long t0=System.currentTimeMillis(); int old=0;
-  org.json.JSONArray ser=new org.json.JSONArray(new String(PacsActivity.json(p,p.base()+"/studies/1.2.3.4.5/series"),"UTF-8"));
-  for(int i=0;i<ser.length();i++){ String se=PacsActivity.jv(ser.getJSONObject(i),"0020000E");
-    org.json.JSONArray in=new org.json.JSONArray(new String(PacsActivity.json(p,p.base()+"/studies/1.2.3.4.5/series/"+se+"/instances"),"UTF-8"));
-    for(int k=0;k<in.length();k++){ String[] ct=new String[1]; byte[] b=PacsActivity.http(p,p.base()+"/studies/1.2.3.4.5/series/"+se+"/instances/"+PacsActivity.jv(in.getJSONObject(k),"00080018"),"multipart/related; type=\"application/dicom\"",ct); old+=PacsActivity.multipart(b,ct[0]).size(); } }
+  org.json.JSONArray ser=new org.json.JSONArray(new String(DicomWeb.json(p,p.base()+"/studies/1.2.3.4.5/series"),"UTF-8"));
+  for(int i=0;i<ser.length();i++){ String se=DicomWeb.jv(ser.getJSONObject(i),"0020000E");
+    org.json.JSONArray in=new org.json.JSONArray(new String(DicomWeb.json(p,p.base()+"/studies/1.2.3.4.5/series/"+se+"/instances"),"UTF-8"));
+    for(int k=0;k<in.length();k++){ String[] ct=new String[1]; byte[] b=DicomWeb.http(p,p.base()+"/studies/1.2.3.4.5/series/"+se+"/instances/"+DicomWeb.jv(in.getJSONObject(k),"00080018"),"multipart/related; type=\"application/dicom\"",ct); old+=DicomWeb.multipart(b,ct[0]).size(); } }
   long tOld=System.currentTimeMillis()-t0;
   System.out.println("old one-by-one:     "+old+" images in "+tOld+" ms");
   // NEW: series-level streaming, parallel

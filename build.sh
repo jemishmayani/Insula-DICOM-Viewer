@@ -28,7 +28,7 @@ aapt package -f -m -J gen -M AndroidManifest.xml -S res -I "$AJ"
 
 echo "Compiling Java..."
 if ! javac -nowarn -Xlint:none -source 8 -target 8 -encoding UTF-8 -bootclasspath "$AJ" -d obj \
-     $(find src gen -name '*.java') > out/javac.log 2>&1; then
+     $(find core/src src gen -name '*.java') > out/javac.log 2>&1; then
   grep -B1 -A3 "error" out/javac.log || cat out/javac.log
   echo "COMPILE FAILED"; exit 1
 fi

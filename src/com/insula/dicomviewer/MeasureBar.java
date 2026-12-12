@@ -144,7 +144,7 @@ final class MeasureBar {
         Ui.tooltip(keyBtn, on ? "Unmark key image" : "Mark as key image");
     }
 
-    void onSelection(DicomView v, DicomView.Ann a) {
+    void onSelection(DicomView v, Ann a) {
         if (v != host.active()) return;
         if (a == null) { selBar.setVisibility(View.GONE); return; }
         selBar.setVisibility(View.VISIBLE);
@@ -154,7 +154,7 @@ final class MeasureBar {
 
     void editLabel() {
         final DicomView v = host.active();
-        final DicomView.Ann a = v.selected;
+        final Ann a = v.selected;
         if (a == null) return;
         LinearLayout l = Ui.col(c);
         int p = Ui.dp(c, 20);

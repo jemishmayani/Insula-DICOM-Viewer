@@ -260,3 +260,30 @@ Insula isn't updated automatically. In **About Insula**, tap **Check for updates
 | MPR: "reconstructed at reduced resolution" | The series was too large for the phone's memory; detail is reduced |
 | An update won't install over the old version | The APK is signed with a different key (for example a test build). Use the APK from Releases, or uninstall first (this deletes the library) |
 | Check for updates: "GitHub is limiting requests" | GitHub allows about 60 checks an hour per network. Try later, or open All releases in About |
+
+## 10. On a computer (Windows, macOS, Linux)
+
+The computer app has the same tools as the phone app, arranged for a mouse and keyboard. Install it from [Releases](https://github.com/jemishmayani/Insula-DICOM-Viewer/releases/latest) (see the README for the SmartScreen and Gatekeeper prompts). **Help › Guide to every tool** (F1) describes every button, and **Help › Keyboard and mouse** lists every shortcut.
+
+**Library window.** Studies, Albums, and Transfers are on the left. Import files, ZIPs, study sets, a folder, CD, or USB drive, a download link, or a PACS from the Import button or the File menu, or drop them anywhere on the window. Double-clicking a `.dcm` file in your file manager opens it in Insula. Select several studies with Ctrl or Shift and right-click to add them to an album, export them, or delete them.
+
+**Viewer window.** Each study opens in its own window. The series list is on the left, the measurement tools on the right, window presets along the bottom.
+
+| Mouse | Does |
+|---|---|
+| Wheel | Next or previous image (Shift: 5 at a time) |
+| Right-drag | Window: sideways for contrast, up or down for brightness |
+| Middle-drag | Pan |
+| Ctrl+wheel (Cmd on a Mac) | Zoom at the pointer |
+| Double-click | Fit the image |
+| Left button | The tool chosen in the toolbar or on the right (Scroll by default) |
+| Right-click without moving | Presets, invert, rotate, flip, key image, copy, save, DICOM tags |
+
+Useful keys: Up and Down for images, Left and Right for series, Space to play, 1 to 9 for presets (0 for the file's window), L length, A angle, E ellipse, K key image, Ctrl+Z undo, Delete to remove the selected measurement, Ctrl+C to copy the image, Esc to cancel.
+
+**Exporting.** Export in the toolbar copies the image to paste into a document or message, saves it as PNG or JPEG, makes a PDF of key images, or exports anonymized series and study sets. Study sets and settings files are the same as on the phone, so you can move studies with their measurements between phone and computer.
+
+**MPR and 3D VRT** open in their own windows with the same controls as on the phone. On a computer, 3D is drawn by the processor on all its cores: you see a quick image while you drag and a sharp one when you let go. Display › Quality chooses High, Standard, or Low.
+
+**Your data** is in your user account's application data folder (Settings › Storage › Show the data folder). Protect it with disk encryption, and delete it yourself if you uninstall the app.
+

@@ -6,9 +6,6 @@
  */
 package com.insula.dicomviewer;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.util.Base64;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -54,11 +51,11 @@ final class Backup {
         byte[] all = new byte[12 + ct.length];
         System.arraycopy(iv, 0, all, 0, 12);
         System.arraycopy(ct, 0, all, 12, ct.length);
-        return "p1:" + Base64.encodeToString(all, Base64.NO_WRAP);
+        return "p1:" + B64.encode(all);
     }
 
     static String open(String sealed, SecretKeySpec key) throws Exception {
-        byte[] all = Base64.decode(sealed.substring(3), Base64.NO_WRAP);
+        byte[] all = B64.decode(sealed.substring(3));
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, all, 0, 12));
         return new String(c.doFinal(all, 12, all.length - 12), "UTF-8");
@@ -66,12 +63,12 @@ final class Backup {
 
     // ---------------- settings ----------------
     /** @param passphrase null to leave passwords and tokens out of the file. */
-    static String exportSettings(Context c, String passphrase) throws Exception {
+    static String exportSettings(Object c, String passphrase) throws Exception {
         JSONObject o = new JSONObject();
         o.put("type", "insula-settings");
         o.put("version", 1);
         o.put("exported", System.currentTimeMillis());
-        SharedPreferences p = Ui.prefs(c);
+        KV p = Platform.get().prefs("insula");
         JSONObject prefs = new JSONObject();
         for (String k : BOOL_PREFS) prefs.put(k, p.getBoolean(k, false));
         prefs.put("fps", p.getInt("fps", 10));
@@ -85,7 +82,7 @@ final class Backup {
             byte[] salt = new byte[16];
             new SecureRandom().nextBytes(salt);
             key = derive(passphrase, salt);
-            o.put("salt", Base64.encodeToString(salt, Base64.NO_WRAP));
+            o.put("salt", B64.encode(salt));
             o.put("check", seal("insula", key));
         }
         JSONArray pacs = new JSONArray();
@@ -110,19 +107,19 @@ final class Backup {
     }
 
     /** Merges a settings file into this install. Returns a short summary. */
-    static String importSettings(Context c, String json, String passphrase) throws Exception {
+    static String importSettings(Object c, String json, String passphrase) throws Exception {
         JSONObject o = new JSONObject(json);
         if (!"insula-settings".equals(o.optString("type"))) throw new Exception("This isn't an Insula settings file.");
         SecretKeySpec key = null;
         if (o.has("salt") && passphrase != null) {
-            key = derive(passphrase, Base64.decode(o.getString("salt"), Base64.NO_WRAP));
+            key = derive(passphrase, B64.decode(o.getString("salt")));
             try { if (!"insula".equals(open(o.getString("check"), key))) throw new Exception(); }
             catch (Exception e) { throw new Exception("That passphrase doesn't match this file."); }
         }
         List<String> done = new ArrayList<>();
         JSONObject prefs = o.optJSONObject("prefs");
         if (prefs != null) {
-            SharedPreferences.Editor ed = Ui.prefs(c).edit();
+            KV.Editor ed = Platform.get().prefs("insula").edit();
             for (String k : BOOL_PREFS) if (prefs.has(k)) ed.putBoolean(k, prefs.getBoolean(k));
             if (prefs.has("fps")) ed.putInt("fps", prefs.getInt("fps"));
             ed.apply();
@@ -173,7 +170,7 @@ final class Backup {
 
     // ---------------- study sets ----------------
     /** Writes a ZIP with the studies' DICOM files plus a manifest of measurements, key images, and albums. */
-    static int exportStudySet(Context c, List<Library.Study> studies, String name, boolean anon, File out, Library.Progress prog) throws Exception {
+    static int exportStudySet(Object c, List<Library.Study> studies, String name, boolean anon, File out, Library.Progress prog) throws Exception {
         ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out));
         Set<String> sops = new HashSet<>(), uids = new HashSet<>();
         JSONArray list = new JSONArray();
@@ -230,7 +227,7 @@ final class Backup {
     }
 
     /** Applies a study-set manifest after its DICOM files were imported. Returns a summary. */
-    static String applyManifest(Context c, byte[] data) {
+    static String applyManifest(Object c, byte[] data) {
         try {
             JSONObject m = new JSONObject(new String(data, "UTF-8"));
             if (!"insula-studyset".equals(m.optString("type"))) return "";

@@ -128,3 +128,95 @@ jobs:
           body_path: release-body.md
           files: ${{ env.APK }}
           make_latest: true
+
+  # Desktop app (Windows, macOS, Linux): built on each system, smoke-tested on Linux, and packaged with jpackage,
+  # which bundles a Java runtime so people install nothing else. Installers can't be cross-built, hence the matrix.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04      # .deb and portable .tar.gz; older glibc so they run on more distributions
+          - os: windows-2022      # .msi (per-user install) and portable .zip
+          - os: macos-15          # .dmg for Apple silicon
+          - os: macos-15-intel    # .dmg for Intel Macs
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Check the version
+        run: |
+          V=$(tr -d '[:space:]' < desktop/VERSION)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            [ "${GITHUB_REF_NAME#v}" = "$V" ] || { echo "desktop/VERSION ($V) doesn't match tag $GITHUB_REF_NAME"; exit 1; }
+          fi
+          echo "Desktop version $V"
+
+      - name: Install packaging tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb fakeroot librsvg2-bin >/dev/null
+
+      - name: Install WiX 3 (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v candle.exe >/dev/null; then
+            W=$(ls -d "/c/Program Files (x86)/WiX Toolset v3."*/bin 2>/dev/null | tail -1 || true)
+            if [ -z "$W" ]; then choco install wixtoolset --no-progress -y >/dev/null; W=$(ls -d "/c/Program Files (x86)/WiX Toolset v3."*/bin | tail -1); fi
+            cygpath -w "$W" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build
+        run: ./desktop/build.sh
+
+      - name: Smoke test (library, viewer, measurements, compare, MPR, 3D, dialogs)
+        if: runner.os == 'Linux'
+        run: ./desktop/tests/smoke.sh
+
+      - name: Upload smoke-test screenshots
+        if: runner.os == 'Linux' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshots-desktop
+          path: desktop/out/smoke/*.png
+          if-no-files-found: ignore
+
+      - name: Package
+        run: ./desktop/package.sh
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: desktop/out/dist/*
+          if-no-files-found: error
+
+  # Adds the desktop installers to the release that publish-prebuilt (or build) created for a version tag.
+  publish-desktop:
+    needs: [desktop, publish-prebuilt]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist && ls -la && sha256sum InsulaDICOMViewer-* > SHA256SUMS-desktop.txt && cat SHA256SUMS-desktop.txt
+
+      - name: Attach to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

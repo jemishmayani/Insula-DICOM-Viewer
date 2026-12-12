@@ -47,7 +47,7 @@ final class Downloader {
 
     interface Sink { void part(byte[] data) throws IOException; }
 
-    /** Opens a GET and throws PacsActivity.HttpErr for error statuses. Caller must close the stream (not disconnect) to keep the connection alive. */
+    /** Opens a GET and throws DicomWeb.HttpErr for error statuses. Caller must close the stream (not disconnect) to keep the connection alive. */
     static HttpURLConnection open(Store.Profile p, String url, String accept, int timeout) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(timeout);
@@ -55,7 +55,7 @@ final class Downloader {
         c.setRequestProperty("Accept", accept);
         c.setRequestProperty("Accept-Encoding", "identity");
         if ("basic".equals(p.auth) && !p.user.isEmpty()) {
-            String tok = android.util.Base64.encodeToString((p.user + ":" + p.secret).getBytes("UTF-8"), android.util.Base64.NO_WRAP);
+            String tok = B64.encode((p.user + ":" + p.secret).getBytes("UTF-8"));
             c.setRequestProperty("Authorization", "Basic " + tok);
         } else if ("bearer".equals(p.auth) && !p.secret.isEmpty()) {
             c.setRequestProperty("Authorization", "Bearer " + p.secret.trim());
@@ -63,7 +63,7 @@ final class Downloader {
         int code = c.getResponseCode();
         if (code >= 400) {
             try { InputStream e = c.getErrorStream(); if (e != null) { Library.readAll(e); e.close(); } } catch (Exception ignored) { }
-            throw new PacsActivity.HttpErr(code, PacsActivity.explain(code));
+            throw new DicomWeb.HttpErr(code, DicomWeb.explain(code));
         }
         return c;
     }
@@ -159,7 +159,7 @@ final class Downloader {
         String url = p.base() + "/studies/" + studyUid + "/series/" + seriesUid;
         HttpURLConnection c;
         try { c = open(p, url, ACCEPT_ANY, 20000); }
-        catch (PacsActivity.HttpErr e) {
+        catch (DicomWeb.HttpErr e) {
             if (e.code == 406 || e.code == 400 || e.code == 415) c = open(p, url, ACCEPT_DEFAULT, 20000);
             else throw e;
         }
@@ -188,7 +188,7 @@ final class Downloader {
                     if (cancel) return null;
                     HttpURLConnection c;
                     try { c = open(p, base + sop, accept[0], 20000); }
-                    catch (PacsActivity.HttpErr e) {
+                    catch (DicomWeb.HttpErr e) {
                         if (e.code == 406 || e.code == 400 || e.code == 415) { accept[0] = ACCEPT_DEFAULT; c = open(p, base + sop, accept[0], 20000); }
                         else throw e;
                     }
@@ -223,19 +223,19 @@ final class Downloader {
         ticker.setDaemon(true);
         try {
             String sb = p.base() + "/studies/" + studyUid;
-            JSONArray series = new JSONArray(new String(PacsActivity.json(p, sb + "/series"), "UTF-8"));
+            JSONArray series = new JSONArray(new String(DicomWeb.json(p, sb + "/series"), "UTF-8"));
             final List<String> seriesUids = new ArrayList<>();
             final List<List<String>> sops = new ArrayList<>();
             int count = 0;
             for (int i = 0; i < series.length(); i++) {
-                String se = PacsActivity.jv(series.getJSONObject(i), "0020000E");
+                String se = DicomWeb.jv(series.getJSONObject(i), "0020000E");
                 if (se.isEmpty()) continue;
                 seriesUids.add(se);
                 List<String> l2 = new ArrayList<>();
                 try {
-                    byte[] d = PacsActivity.json(p, sb + "/series/" + se + "/instances");
+                    byte[] d = DicomWeb.json(p, sb + "/series/" + se + "/instances");
                     JSONArray a = d.length == 0 ? new JSONArray() : new JSONArray(new String(d, "UTF-8"));
-                    for (int k = 0; k < a.length(); k++) l2.add(PacsActivity.jv(a.getJSONObject(k), "00080018"));
+                    for (int k = 0; k < a.length(); k++) l2.add(DicomWeb.jv(a.getJSONObject(k), "00080018"));
                 } catch (Exception ignored) { }
                 sops.add(l2);
                 count += l2.size();
@@ -251,7 +251,7 @@ final class Downloader {
                     public Void call() throws Exception {
                         if (cancel) return null;
                         try { fetchSeries(se); }
-                        catch (PacsActivity.HttpErr e) {
+                        catch (DicomWeb.HttpErr e) {
                             if (e.code == 401 || e.code == 403 || list.isEmpty()) throw e;
                             usedFallback = true;
                             fetchInstances(se, list);

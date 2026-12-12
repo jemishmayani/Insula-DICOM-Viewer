@@ -21,9 +21,10 @@ All results below come from `tests/run_tests.sh`, which runs the app's own class
 | JPEG Lossless (Process 14, SV1): 8- and 16-bit | 3 | Pixel-identical |
 | JPEG 2000 lossless: including tiled, 16-bit, signed, RCT color, and a JP2-wrapped codestream | 10 | Pixel-identical |
 | JPEG 2000 lossy (9/7) | 6 | Within 1–2 levels |
-| **Total** | **51** | **51 pass** |
+| JPEG Baseline (Process 1), 8-bit grayscale and YBR color, through the desktop app's decoder (Java ImageIO) | 4 | Within 3 levels (normal rounding differences between JPEG decoders) |
+| **Total** | **55** | **55 pass** |
 
-**Not comparable on a desktop:** JPEG Baseline (decoded by Android's BitmapFactory on the device) and objects without pixel data.
+JPEG Baseline is decoded by the platform: Java ImageIO in the desktop app and in these tests, Android's BitmapFactory on phones. Objects without pixel data aren't compared.
 
 **Found and fixed during verification:**
 - 16- and 32-bit RLE color was clamped instead of scaled.
@@ -117,7 +118,9 @@ A phantom is cleaner than patients: these results show the method handles those 
 - Behaviour on physical devices across Android versions, screen sizes, and vendors (manual testing so far)
 - Touch-gesture usability
 - Interoperability with specific commercial PACS products
-- Rendering of JPEG Baseline through Android's BitmapFactory (device-only)
+- Rendering of JPEG Baseline through Android's BitmapFactory (device-only; the desktop decoder is verified above)
+- The desktop app on real Windows and macOS computers and on HiDPI screens: the automated smoke test (desktop/tests) runs on Linux on a virtual screen; Windows and macOS installers are built by CI but not driven automatically
+- 3D VRT on a computer is drawn by the processor; frame rates depend on the number of cores
 - Performance on low-memory phones with very large series
 - 3D VRT on physical GPUs (Adreno, Mali, PowerVR): shader precision, memory limits, and frame rates. The shader is verified on Mesa only
 - Tissue separation on real patient scans

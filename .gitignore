@@ -2,6 +2,7 @@
 /gen/
 /obj/
 /out/
+/desktop/out/
 *.apk
 *.dex
 *.class

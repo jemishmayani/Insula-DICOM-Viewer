@@ -6,7 +6,6 @@
  */
 package com.insula.dicomviewer;
 
-import android.graphics.Bitmap;
 
 /** One decoded frame: stored values (grayscale) or packed ARGB (color), plus calibration. */
 public final class RawImage {
@@ -102,7 +101,8 @@ public final class RawImage {
         return 0xFF000000 | (y << 16) | (y << 8) | y;
     }
 
-    public Bitmap thumbnail(int size) {
+    /** A small preview, at most size pixels across, with the default window; wh receives {width, height}. */
+    public int[] thumbPixels(int size, int[] wh) {
         double[] d = defaultWindow();
         int[] full = new int[w * h];
         render(full, d[0], d[1], false);
@@ -113,6 +113,7 @@ public final class RawImage {
             int sy = Math.min(h - 1, (int) (y / s));
             for (int x = 0; x < tw; x++) t[y * tw + x] = full[sy * w + Math.min(w - 1, (int) (x / s))];
         }
-        return Bitmap.createBitmap(t, tw, th, Bitmap.Config.ARGB_8888);
+        wh[0] = tw; wh[1] = th;
+        return t;
     }
 }

@@ -6,8 +6,6 @@
  */
 package com.insula.dicomviewer;
 
-import android.content.Context;
-import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -22,10 +20,11 @@ import java.util.Map;
 
 /** Small persisted state: albums (named groups of studies) and the transfer history. */
 final class Store {
-    static SharedPreferences sp(Context c) { return c.getSharedPreferences("insula_store", Context.MODE_PRIVATE); }
+    /** c is the caller (an Android Context, or anything on desktop); storage comes from the platform. */
+    static KV sp(Object c) { return Platform.get().prefs("insula_store"); }
 
     // ---- Albums ----
-    static synchronized Map<String, List<String>> albums(Context c) {
+    static synchronized Map<String, List<String>> albums(Object c) {
         Map<String, List<String>> m = new LinkedHashMap<>();
         try {
             JSONObject o = new JSONObject(sp(c).getString("albums", "{}"));
@@ -41,7 +40,7 @@ final class Store {
         return m;
     }
 
-    static synchronized void saveAlbums(Context c, Map<String, List<String>> m) {
+    static synchronized void saveAlbums(Object c, Map<String, List<String>> m) {
         try {
             JSONObject o = new JSONObject();
             for (Map.Entry<String, List<String>> e : m.entrySet()) o.put(e.getKey(), new JSONArray(e.getValue()));
@@ -49,13 +48,13 @@ final class Store {
         } catch (Exception ignored) { }
     }
 
-    static void createAlbum(Context c, String name) {
+    static void createAlbum(Object c, String name) {
         Map<String, List<String>> m = albums(c);
         if (!m.containsKey(name)) m.put(name, new ArrayList<String>());
         saveAlbums(c, m);
     }
 
-    static void addToAlbum(Context c, String name, String studyUid) {
+    static void addToAlbum(Object c, String name, String studyUid) {
         Map<String, List<String>> m = albums(c);
         List<String> l = m.get(name);
         if (l == null) { l = new ArrayList<>(); m.put(name, l); }
@@ -63,20 +62,20 @@ final class Store {
         saveAlbums(c, m);
     }
 
-    static void removeFromAlbum(Context c, String name, String studyUid) {
+    static void removeFromAlbum(Object c, String name, String studyUid) {
         Map<String, List<String>> m = albums(c);
         List<String> l = m.get(name);
         if (l != null) l.remove(studyUid);
         saveAlbums(c, m);
     }
 
-    static void deleteAlbum(Context c, String name) {
+    static void deleteAlbum(Object c, String name) {
         Map<String, List<String>> m = albums(c);
         m.remove(name);
         saveAlbums(c, m);
     }
 
-    static void renameAlbum(Context c, String from, String to) {
+    static void renameAlbum(Object c, String from, String to) {
         Map<String, List<String>> m = albums(c), n = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> e : m.entrySet()) n.put(e.getKey().equals(from) ? to : e.getKey(), e.getValue());
         saveAlbums(c, n);
@@ -89,7 +88,7 @@ final class Store {
         boolean ok;
     }
 
-    static synchronized List<Transfer> transfers(Context c) {
+    static synchronized List<Transfer> transfers(Object c) {
         List<Transfer> l = new ArrayList<>();
         try {
             JSONArray a = new JSONArray(sp(c).getString("transfers", "[]"));
@@ -105,7 +104,7 @@ final class Store {
     }
 
     /** kind: file, folder, download, server, share */
-    static synchronized void log(Context c, String kind, String title, String detail, boolean ok) {
+    static synchronized void log(Object c, String kind, String title, String detail, boolean ok) {
         try {
             JSONArray a = new JSONArray(sp(c).getString("transfers", "[]")), n = new JSONArray();
             JSONObject o = new JSONObject();
@@ -116,7 +115,7 @@ final class Store {
         } catch (Exception ignored) { }
     }
 
-    static void clearTransfers(Context c) { sp(c).edit().remove("transfers").apply(); }
+    static void clearTransfers(Object c) { sp(c).edit().remove("transfers").apply(); }
 
     // ---- PACS profiles ----
     static final class Profile {
@@ -141,7 +140,7 @@ final class Store {
     /** Secrets the device couldn't encrypt are kept only for this session, never written in plain text. */
     static final Map<String, String> sessionSecrets = new HashMap<>();
 
-    static synchronized List<Profile> profiles(Context c) {
+    static synchronized List<Profile> profiles(Object c) {
         migrateLegacy(c);
         List<Profile> l = new ArrayList<>();
         try {
@@ -151,7 +150,7 @@ final class Store {
                 Profile p = new Profile();
                 p.id = o.optString("id", p.id); p.name = o.optString("name"); p.institution = o.optString("inst");
                 p.url = o.optString("url"); p.user = o.optString("user"); p.auth = o.optString("auth", "basic");
-                p.secret = Vault.dec(o.optString("secret"));
+                p.secret = Platform.get().decrypt(o.optString("secret"));
                 if (p.secret.isEmpty() && sessionSecrets.containsKey(p.id)) p.secret = sessionSecrets.get(p.id);
                 l.add(p);
             }
@@ -160,12 +159,12 @@ final class Store {
     }
 
     /** @return false if a secret couldn't be encrypted on this device (it is then kept for this session only). */
-    static synchronized boolean saveProfiles(Context c, List<Profile> l) {
+    static synchronized boolean saveProfiles(Object c, List<Profile> l) {
         boolean ok = true;
         try {
             JSONArray a = new JSONArray();
             for (Profile p : l) {
-                String enc = Vault.enc(p.secret);
+                String enc = Platform.get().encrypt(p.secret);
                 if (enc == null) { ok = false; sessionSecrets.put(p.id, p.secret); enc = ""; }
                 JSONObject o = new JSONObject();
                 o.put("id", p.id); o.put("name", p.name); o.put("inst", p.institution); o.put("url", p.url);
@@ -177,12 +176,12 @@ final class Store {
         return ok;
     }
 
-    static Profile profile(Context c, String id) {
+    static Profile profile(Object c, String id) {
         for (Profile p : profiles(c)) if (p.id.equals(id)) return p;
         return null;
     }
 
-    static String activeProfile(Context c) {
+    static String activeProfile(Object c) {
         String id = sp(c).getString("pacs_active", "");
         if (ALL.equals(id)) return ALL;
         List<Profile> l = profiles(c);
@@ -190,11 +189,11 @@ final class Store {
         return l.isEmpty() ? "" : l.get(0).id;
     }
 
-    static void setActiveProfile(Context c, String id) { sp(c).edit().putString("pacs_active", id).apply(); }
+    static void setActiveProfile(Object c, String id) { sp(c).edit().putString("pacs_active", id).apply(); }
 
     /** Moves the single server from version 1.0/1.1 into the first profile and removes the plain-text password. */
-    static void migrateLegacy(Context c) {
-        SharedPreferences old = Ui.prefs(c);
+    static void migrateLegacy(Object c) {
+        KV old = Platform.get().prefs("insula");
         String url = old.getString("pacs_url", "");
         if (url.trim().isEmpty() || sp(c).contains("pacs_profiles")) return;
         Profile p = new Profile();
@@ -210,7 +209,7 @@ final class Store {
     }
 
     // ---- Where each study came from ----
-    static void setSource(Context c, String studyUid, String source) {
+    static void setSource(Object c, String studyUid, String source) {
         try {
             JSONObject o = new JSONObject(sp(c).getString("sources", "{}"));
             o.put(studyUid, source);
@@ -218,12 +217,12 @@ final class Store {
         } catch (Exception ignored) { }
     }
 
-    static String source(Context c, String studyUid) {
+    static String source(Object c, String studyUid) {
         try { return new JSONObject(sp(c).getString("sources", "{}")).optString(studyUid, ""); } catch (Exception e) { return ""; }
     }
 
     // ---- Remembered window settings, per series ----
-    static synchronized void saveWindow(Context c, String seriesUid, double wc, double ww) {
+    static synchronized void saveWindow(Object c, String seriesUid, double wc, double ww) {
         try {
             JSONObject o = new JSONObject(sp(c).getString("wl", "{}"));
             o.remove(seriesUid);
@@ -236,7 +235,7 @@ final class Store {
         } catch (Exception ignored) { }
     }
 
-    static synchronized double[] loadWindow(Context c, String seriesUid) {
+    static synchronized double[] loadWindow(Object c, String seriesUid) {
         try {
             JSONArray a = new JSONObject(sp(c).getString("wl", "{}")).optJSONArray(seriesUid);
             if (a == null || a.length() < 2) return null;
@@ -244,7 +243,7 @@ final class Store {
         } catch (Exception e) { return null; }
     }
 
-    static synchronized void clearWindow(Context c, String seriesUid) {
+    static synchronized void clearWindow(Object c, String seriesUid) {
         try {
             JSONObject o = new JSONObject(sp(c).getString("wl", "{}"));
             o.remove(seriesUid);

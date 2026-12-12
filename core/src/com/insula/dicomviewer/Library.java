@@ -6,8 +6,6 @@
  */
 package com.insula.dicomviewer;
 
-import android.content.Context;
-import android.graphics.Bitmap;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -265,13 +263,14 @@ public final class Library {
     public static File dir, exportDir;
     public static volatile boolean scanned;
 
-    public static void init(Context c) {
-        dir = new File(c.getFilesDir(), "library");
+    /** @param files the app's private data folder; @param cache a folder for temporary exports. */
+    public static void init(File files, File cache) {
+        dir = new File(files, "library");
         dir.mkdirs();
-        exportDir = new File(c.getCacheDir(), "exports");
+        exportDir = new File(cache, "exports");
         exportDir.mkdirs();
         maxCache = Runtime.getRuntime().maxMemory() / 4;
-        AnnStore.init(c.getFilesDir());
+        AnnStore.init(files);
     }
 
     public static synchronized List<Series> allSeries() {
@@ -446,7 +445,7 @@ public final class Library {
     static final ExecutorService UI_DECODE = Executors.newSingleThreadExecutor(daemon("insula-decode", Thread.NORM_PRIORITY + 1));
     static final ExecutorService THUMB = Executors.newSingleThreadExecutor(daemon("insula-thumbs"));
     static volatile int gen;
-    static final Map<String, Bitmap> thumbs = Collections.synchronizedMap(new HashMap<String, Bitmap>());
+    static final Map<String, Object> thumbs = Collections.synchronizedMap(new HashMap<String, Object>());
 
     public static void clearCache() {
         synchronized (cache) { cache.clear(); cacheBytes = 0; }
@@ -572,8 +571,9 @@ public final class Library {
 
     public interface ThumbCallback { void done(); }
 
-    public static Bitmap thumbnail(final Series se, final ThumbCallback cb) {
-        Bitmap b = thumbs.get(se.uid);
+    /** The series thumbnail as a platform image (Android Bitmap or desktop BufferedImage), or null while it's made. */
+    public static Object thumbnail(final Series se, final ThumbCallback cb) {
+        Object b = thumbs.get(se.uid);
         if (b != null || thumbs.containsKey(se.uid)) return b;
         thumbs.put(se.uid, null);
         THUMB.submit(new Runnable() {
@@ -582,7 +582,9 @@ public final class Library {
                     List<SliceRef> sl = se.slices();
                     if (sl.isEmpty()) return;
                     RawImage r = load(sl.get(sl.size() / 2));
-                    thumbs.put(se.uid, r.thumbnail(160));
+                    int[] wh = new int[2];
+                    int[] px = r.thumbPixels(160, wh);
+                    thumbs.put(se.uid, Platform.get().makeImage(px, wh[0], wh[1]));
                     cb.done();
                 } catch (Throwable ignored) { }
             }

@@ -4,22 +4,23 @@
 
 <h1 align="center">Insula DICOM Viewer</h1>
 
-<p align="center">Free, open-source DICOM viewer for Android. Your images stay on your phone.</p>
+<p align="center">Free, open-source DICOM viewer for Android, Windows, macOS, and Linux. Your images stay on your device.</p>
 
 <p align="center">
 
-[![Build and test](https://github.com/jemishmayani/Insula-DICOM-Viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/jemishmayani/Insula-DICOM-Viewer/actions/workflows/ci.yml) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE) ![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84.svg) ![Targets Android 16](https://img.shields.io/badge/targets-Android%2016%20(API%2036)-3ddc84.svg)
+[![Build and test](https://github.com/jemishmayani/Insula-DICOM-Viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/jemishmayani/Insula-DICOM-Viewer/actions/workflows/ci.yml) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE) ![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84.svg) ![Targets Android 16](https://img.shields.io/badge/targets-Android%2016%20(API%2036)-3ddc84.svg) ![Windows, macOS, Linux](https://img.shields.io/badge/desktop-Windows%20%7C%20macOS%20%7C%20Linux-2196f3.svg)
 
 </p>
 
 
-A fast, private DICOM viewer for Android phones and tablets: open studies from files, patient CDs, and hospital PACS; read them with measurement tools; reconstruct them in MPR and 3D; and share anonymized copies.
+A fast, private DICOM viewer for Android phones and tablets and for Windows, macOS, and Linux computers: open studies from files, patient CDs, and hospital PACS; read them with measurement tools; reconstruct them in MPR and 3D; and share anonymized copies.
 
 > **Not a medical device.** Insula is for reference, teaching, and patient use. It is not cleared for primary diagnosis. See [Intended use and limitations](docs/INTENDED_USE.md).
 
-- Android 7.0 (API 24) and newer
-- No Gradle, no third-party Android libraries, no ads, no analytics
-- Images stay in app-private storage; nothing leaves the phone unless you share it or connect to a server
+- Android 7.0 (API 24) and newer; Windows 10 and 11, macOS 12 and newer (Apple silicon and Intel), and 64-bit Linux
+- The phone and computer apps share one core: the same decoders, measurements, MPR, 3D, and file formats. Study sets and settings files move between them
+- No Gradle, no third-party libraries in the apps, no ads, no analytics
+- Images stay in private app storage; nothing leaves the device unless you share it or connect to a server
 
 ## Brand assets
 
@@ -107,9 +108,23 @@ Grayscale (8–32 bit, signed and unsigned), RGB, YBR (full, 4:2:2, ICT, RCT), p
 
 ## Install
 
-Download the APK from [Releases](../../releases/latest), open it on your phone, and allow installing from that source when asked. To update later, use **Settings › About Insula › Check for updates**, or download the new APK and install it over the old one. Your studies and settings are kept.
+All downloads are on [Releases](../../releases/latest). Updates install over the old version and keep your studies and settings.
+
+**Android:** download the `.apk`, open it on your phone, and allow installing from that source when asked. Later, use **Settings › About Insula › Check for updates**.
+
+**Windows 10 and 11:** download `…-windows-x64.msi` and open it. It installs for your user account only, so no administrator rights are needed, and adds Start menu and desktop shortcuts. The installer isn't code-signed yet, so Windows SmartScreen may say it protected your PC: choose **More info › Run anyway**. Prefer not to install? Use the `…-portable.zip`: unzip it and run `Insula DICOM Viewer.exe`.
+
+**macOS 12 and newer:** download `…-macos-arm64.dmg` for Apple silicon (M1 and later) or `…-macos-x64.dmg` for Intel Macs, open it, and drag Insula to Applications. The app isn't notarized by Apple yet, so the first time, right-click (or Control-click) it, choose **Open**, then **Open** again; or allow it in **System Settings › Privacy & Security**.
+
+**Linux (64-bit):** on Debian, Ubuntu, and Mint, `sudo apt install ./InsulaDICOMViewer-…-linux-x64.deb`; it appears in the applications menu under Graphics and opens `.dcm` files. On other distributions, unpack the `…-portable.tar.gz` and run `Insula DICOM Viewer/bin/Insula DICOM Viewer`.
+
+The computer installers include their own Java runtime. If you already have Java 17 or newer, the plain `InsulaDICOMViewer-<version>.jar` runs anywhere with `java -jar`.
+
+On a computer: drop files, folders, or ZIPs onto the window to import them; the mouse wheel scrolls, right-drag sets the window, and **Help › Keyboard and mouse** lists every shortcut. Data lives in your user account (`%APPDATA%\Insula`, `~/Library/Application Support/Insula`, or `~/.local/share/insula`); use your computer's disk encryption to protect it.
 
 ## Build from source
+
+### Android
 
 The build uses Ubuntu's packaged Android tools instead of Gradle (tested on Ubuntu 24.04):
 
@@ -132,6 +147,18 @@ export INSULA_KEY_ALIAS=insula
 
 Android installs an update over an existing install only when both APKs are signed with the same key. Keep your key safe and **never commit it**; `.gitignore` excludes `*.jks` and `*.keystore`.
 
+### Windows, macOS, and Linux
+
+Needs a JDK 17 or newer (21 recommended) and nothing else; no libraries are downloaded:
+
+```bash
+./desktop/build.sh            # -> desktop/out/InsulaDICOMViewer-<version>.jar
+java -jar desktop/out/InsulaDICOMViewer-*.jar
+./desktop/package.sh          # installer for the system you're on (.msi, .dmg, or .deb), with a bundled runtime
+```
+
+On Windows, run the scripts from Git Bash; `package.sh` also needs the [WiX Toolset 3](https://wixtoolset.org/). GitHub Actions builds the installers for all three systems on every push.
+
 ## Tests
 
 The test suite runs the app's real classes on a desktop JVM, with no emulator needed:
@@ -148,37 +175,39 @@ It checks:
 - **Backup:** passphrase encryption, annotation storage, and study-set import/export.
 - **PACS:** mock servers for multiple institutions, HTTP 406 recovery, and download speed.
 
+The desktop app has its own smoke test, which starts it on a virtual screen and drives the library, viewer, measurements, comparison, MPR, 3D, and dialogs, failing on any error:
+
+```bash
+./desktop/tests/smoke.sh      # Linux needs xvfb
+```
+
 See [tests/README.md](tests/README.md). GitHub Actions runs the build and tests on every push.
 
 ## Project layout
 
 ```
-AndroidManifest.xml
-build.sh                     Gradle-free build
-res/                         strings and launcher icons
-src/com/insula/dicomviewer/
+core/src/com/insula/dicomviewer/   shared by the Android and desktop apps (no Android code)
   Dicom.java                 DICOM Part 10 parser and tag dictionary
   PixelDecoder.java          uncompressed, RLE, JPEG Lossless, JPEG, palette, YBR
   J2k.java                   JPEG 2000 via JJ2000
   Library.java               import, storage, study/series model, frame cache
-  DicomView.java             rendering, gestures, overlays, measurements
-  MeasureBar.java            measurement tool rail and selection bar
-  ViewerActivity.java        viewer: layouts, cine, sync, cross-references, export
-  MprActivity.java           MPR, curved MPR, 3D
-  Volume.java                volume engine: resampling, slabs, ray casting
-  DicomWriter.java           writes derived DICOM series
-  PacsActivity.java          PACS profiles, search, discovery, error handling
-  Downloader.java            fast WADO-RS retrieval
-  MainActivity.java          home: studies, albums, transfers, import
-  SettingsActivity.java      settings
-  GuideActivity.java         searchable guide to every tool
-  Backup.java                settings files and study sets
-  AnnStore.java              saved measurements, annotations, key images
-  Anonymizer.java            de-identified export
-  Store.java, Vault.java     albums, transfers, PACS profiles; Keystore encryption
-  Ui.java, Icons.java        UI components and code-drawn icons
-src/ucar/jpeg/...            JJ2000 JPEG 2000 decoder (third-party, see below)
-tests/                       desktop test suite and mock PACS servers
+  Measure.java, Ann.java     measurement maths and annotations
+  Volume.java, Vol3D.java    MPR engine, slabs, ray casting; 3D volume
+  Seg.java, CpuVrt.java      tissue separation; 3D rendering on the processor
+  StudyType.java, Windows.java, StudyQuality.java   Smart tools, presets, quality checks
+  DicomWeb.java, Downloader.java   PACS: QIDO-RS search, WADO-RS retrieval
+  DicomWriter.java, Anonymizer.java, Backup.java   derived series, de-identified export, study sets
+  Store.java, AnnStore.java  albums, transfers, PACS profiles, saved measurements
+  Platform.java              what each app provides: settings storage, JPEG decoding, encryption, images
+core/src/ucar/jpeg/...       JJ2000 JPEG 2000 decoder (third-party, see below)
+src/com/insula/dicomviewer/  Android app: activities, views, GPU 3D, Keystore encryption
+AndroidManifest.xml, res/, build.sh   Android manifest, resources, Gradle-free build
+desktop/                     Windows, macOS, and Linux app (Java Swing)
+  src/                       library, viewer, MPR, 3D, PACS, settings, guide (Desk*.java)
+  lib-src/org/json/          JSON-java (public domain)
+  build.sh, package.sh       runnable JAR; installers with jpackage
+  packaging/                 app icons; tests/: smoke test
+tests/                       test suite (runs the shared core on a desktop JVM) and mock PACS servers
 docs/                        user, regulatory, technical, and release documentation (GitHub Pages)
 LICENSE, NOTICE              GNU GPL v3, copyright, and the JJ2000 additional permission
 licenses/                    third-party licence texts
@@ -186,8 +215,8 @@ licenses/                    third-party licence texts
 
 ## Privacy and security
 
-- Studies are stored in app-private storage, which Android encrypts on modern devices. There is no cloud sync, analytics, or tracking.
-- PACS passwords and tokens are encrypted with a hardware-backed Android Keystore key.
+- Studies are stored in app-private storage, which Android encrypts on modern devices; on computers, in your user account's application data folder (use BitLocker, FileVault, or LUKS). There is no cloud sync, analytics, or tracking.
+- PACS passwords and tokens are encrypted: on Android with a hardware-backed Keystore key, on computers with AES-GCM and a random key stored only in your user account's app folder (readable only by you).
 - Exported settings files include passwords only if you choose to, protected by a passphrase (PBKDF2 and AES-GCM).
 - Anonymized exports blank identifying attributes and private tags. They do not remove text burned into the pixels.
 
@@ -195,11 +224,11 @@ Full details: [Privacy policy](docs/PRIVACY.md). Please report security issues p
 
 ## Third-party code
 
-JPEG 2000 decoding uses **JJ2000** (from [Unidata/jj2000](https://github.com/Unidata/jj2000)), included in `src/ucar/jpeg/` without the display and command-line classes. Its copyright notice is in [licenses/JJ2000-COPYRIGHT.txt](licenses/JJ2000-COPYRIGHT.txt) and in the app's About screen. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+JPEG 2000 decoding uses **JJ2000** (from [Unidata/jj2000](https://github.com/Unidata/jj2000)), included in `core/src/ucar/jpeg/` without the display and command-line classes. Its copyright notice is in [licenses/JJ2000-COPYRIGHT.txt](licenses/JJ2000-COPYRIGHT.txt) and in the app's About screen. The desktop app also includes **JSON-java** (public domain), and its installers bundle an **OpenJDK** runtime (GPL v2 with the Classpath Exception). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Releases
 
-Signed APKs are published on the [Releases](../../releases) page. Maintainers: see [docs/RELEASING.md](docs/RELEASING.md) for signing, tagging, and the Google Play checklist.
+Signed APKs and the Windows, macOS, and Linux installers are published on the [Releases](../../releases) page. Maintainers: see [docs/RELEASING.md](docs/RELEASING.md) for signing, tagging, and the Google Play checklist.
 
 ## License
 

@@ -4,7 +4,7 @@
 
 ## Product description
 
-Insula DICOM Viewer is free, open-source software for Android phones and tablets. It displays medical images stored in DICOM format, with basic measurements, annotations, multiplanar reconstruction, and anonymized sharing.
+Insula DICOM Viewer is free, open-source software for Android phones and tablets and for Windows, macOS, and Linux computers. It displays medical images stored in DICOM format, with basic measurements, annotations, multiplanar reconstruction, and anonymized sharing.
 
 ## Intended use
 
@@ -29,7 +29,7 @@ Insula is **not registered, cleared, or certified as a medical device** by any r
 
 ## Intended users
 
-Healthcare professionals, medical students and educators, and patients viewing their own images. Users are expected to understand that a phone is not a diagnostic reading environment.
+Healthcare professionals, medical students and educators, and patients viewing their own images. Users are expected to understand that a phone or an ordinary computer is not a diagnostic reading environment.
 
 ## Measurement reference values
 
@@ -39,7 +39,7 @@ Measurement shortcuts (for example ADI, BDI, canal diameter, midline shift, and 
 
 | Area | Limitation |
 |---|---|
-| Display | Phone and tablet screens are not calibrated to the DICOM Grayscale Standard Display Function. Brightness, ambient light, and screen size affect what is visible. |
+| Display | Phone, tablet, and ordinary computer screens are not calibrated to the DICOM Grayscale Standard Display Function. Brightness, ambient light, and screen size affect what is visible. |
 | Grayscale | Only linear window/level is applied. Modality LUT and VOI LUT sequences, and presentation states, are not applied. |
 | Compression | Lossy JPEG and JPEG 2000 images are shown as stored; lossy compression can hide or create detail. JPEG-LS, HTJ2K, and 12-bit JPEG are not supported. |
 | Measurements | Distances and areas use Pixel Spacing, or Imager Pixel Spacing for projection radiographs. Imager Pixel Spacing is measured at the detector, so objects appear magnified and measurements over-estimate their true size. Uncalibrated images are measured in pixels. |

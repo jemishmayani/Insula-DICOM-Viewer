@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
  */
 final class AnnStore {
     static File file;
-    static final Map<String, List<DicomView.Ann>> map = new HashMap<>();
+    static final Map<String, List<Ann>> map = new HashMap<>();
     static final Set<String> keys = new HashSet<>();
     static final ExecutorService IO = Executors.newSingleThreadExecutor(Library.daemon("insula-annstore"));
 
@@ -39,8 +39,8 @@ final class AnnStore {
     static String key(Library.SliceRef r) { return r.info.sopUid + "#" + r.frame; }
     static String sopOf(String key) { int i = key.lastIndexOf('#'); return i < 0 ? key : key.substring(0, i); }
 
-    static synchronized List<DicomView.Ann> list(String k) {
-        List<DicomView.Ann> l = map.get(k);
+    static synchronized List<Ann> list(String k) {
+        List<Ann> l = map.get(k);
         if (l == null) { l = new ArrayList<>(); map.put(k, l); }
         return l;
     }
@@ -56,7 +56,7 @@ final class AnnStore {
 
     static synchronized int count() {
         int n = 0;
-        for (List<DicomView.Ann> l : map.values()) for (DicomView.Ann a : l) if (a.done) n++;
+        for (List<Ann> l : map.values()) for (Ann a : l) if (a.done) n++;
         return n;
     }
 
@@ -78,7 +78,7 @@ final class AnnStore {
         });
     }
 
-    static boolean valid(DicomView.Ann a) {
+    static boolean valid(Ann a) {
         if (!a.done) return false;
         for (float f : a.p) if (Float.isNaN(f) || Float.isInfinite(f)) return false;
         return true;
@@ -89,10 +89,10 @@ final class AnnStore {
         JSONObject o = new JSONObject();
         try {
             JSONObject a = new JSONObject();
-            for (Map.Entry<String, List<DicomView.Ann>> e : map.entrySet()) {
+            for (Map.Entry<String, List<Ann>> e : map.entrySet()) {
                 if (sops != null && !sops.contains(sopOf(e.getKey()))) continue;
                 JSONArray arr = new JSONArray();
-                for (DicomView.Ann ann : e.getValue()) {
+                for (Ann ann : e.getValue()) {
                     if (!valid(ann)) continue;
                     JSONObject j = new JSONObject();
                     j.put("t", ann.type);
@@ -123,7 +123,7 @@ final class AnnStore {
                     String k = it.next();
                     JSONArray arr = a.optJSONArray(k);
                     if (arr == null) continue;
-                    List<DicomView.Ann> l = list(k);
+                    List<Ann> l = list(k);
                     for (int i = 0; i < arr.length(); i++) {
                         JSONObject j = arr.optJSONObject(i);
                         if (j == null) continue;
@@ -131,11 +131,11 @@ final class AnnStore {
                         if (p == null) continue;
                         float[] pts = new float[p.length()];
                         for (int q = 0; q < pts.length; q++) pts[q] = (float) p.optDouble(q);
-                        DicomView.Ann ann = new DicomView.Ann(j.optInt("t"), pts);
+                        Ann ann = new Ann(j.optInt("t"), pts);
                         ann.text = j.optString("x", "");
                         ann.done = true;
                         boolean dup = false;
-                        for (DicomView.Ann e : l) if (e.type == ann.type && java.util.Arrays.equals(e.p, ann.p) && e.text.equals(ann.text)) dup = true;
+                        for (Ann e : l) if (e.type == ann.type && java.util.Arrays.equals(e.p, ann.p) && e.text.equals(ann.text)) dup = true;
                         if (!dup) { l.add(ann); added++; }
                     }
                 }

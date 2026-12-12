@@ -44,6 +44,13 @@ public final class Library {
         public int seriesNumber, instanceNumber, frames, rows, cols;
         public boolean burnedIn, hasPixels;
         public double frameTime;
+        /** Frame Time Vector (0018,1065): ms from the previous frame to each frame (entry 0 is 0), or null. */
+        public double[] frameTimes;
+        /** Angiography (DSA) hints from the file: mask frames (0-based), operation, shift, pixel meaning, viewing mode. */
+        public int[] maskFrames;
+        public String maskOp = "", pixelRelation = "", viewMode = "";
+        public int tidOffset;
+        public double[] maskShift;
         public Geo[] geo;
 
         public Geo geo(int f) { return geo[Math.min(f, geo.length - 1)]; }
@@ -79,6 +86,32 @@ public final class Library {
             i.cols = ds.getInt(0x00280011, 0);
             i.burnedIn = "YES".equalsIgnoreCase(ds.getString(0x00280301));
             i.frameTime = ds.getDouble(0x00181063, 0);
+            double[] ftv = ds.getDoubles(0x00181065);
+            if (ftv != null && ftv.length > 1) i.frameTimes = ftv;
+            i.pixelRelation = ds.str(0x00281040).trim().toUpperCase(java.util.Locale.ROOT);
+            i.viewMode = ds.str(0x00281090).trim().toUpperCase(java.util.Locale.ROOT);
+            for (int k = 0; ; k++) {   // Mask Subtraction Sequence: the first usable item wins
+                Dicom.DataSet m = ds.item(0x00286100, k);
+                if (m == null) break;
+                String op = m.str(0x00286101).trim().toUpperCase(java.util.Locale.ROOT);
+                int[] mf = m.getIntArray(0x00286110);
+                if (op.equals("AVG_SUB") && mf != null && mf.length > 0) {
+                    int n = 0;
+                    for (int v : mf) if (v >= 1 && v <= i.frames) n++;
+                    if (n == 0) continue;
+                    i.maskFrames = new int[n];
+                    n = 0;
+                    for (int v : mf) if (v >= 1 && v <= i.frames) i.maskFrames[n++] = v - 1;
+                    java.util.Arrays.sort(i.maskFrames);
+                } else if (op.equals("TID") || op.equals("REV_TID")) {
+                    i.tidOffset = m.getInt(0x00286120, 0);
+                    if (i.tidOffset == 0) continue;
+                } else continue;
+                i.maskOp = op;
+                double[] sh = m.getDoubles(0x00286114);
+                if (sh != null && sh.length >= 2 && (sh[0] != 0 || sh[1] != 0)) i.maskShift = new double[]{sh[0], sh[1]};
+                break;
+            }
             i.hasPixels = ds.has(Dicom.PIXEL_DATA) && i.rows > 0 && i.cols > 0;
             boolean enh = ds.has(0x52009230) || ds.has(0x52009229);
             if (enh && i.frames > 1) {

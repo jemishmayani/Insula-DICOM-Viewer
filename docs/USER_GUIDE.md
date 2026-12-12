@@ -55,7 +55,7 @@ You can also share DICOM or ZIP files to Insula from other apps. Duplicates, ide
 - **Viewport:** the image, with the **series name** (tap to change series) at the top left and the **pencil** (measure and annotate) at the top right.
 - **Corners:** WL and WW (window level and width), SE (series number), and IM (image number of total). The slice location and thickness appear above WL.
 - **Edges:** orientation letters (A anterior, P posterior, R right, L left, H head, F feet). They follow rotation and flipping.
-- **Quick bar:** one tap each for Scroll, Window, Measure, Presets, Play, Compare, Layout, Link and Align (with two or more viewports), Reset, and More (the full tools menu).
+- **Quick bar:** one tap each for Scroll, Window, Measure, Presets, Play, DSA (angiography and fluoroscopy runs), Compare, Layout, Link and Align (with two or more viewports), Reset, and More (the full tools menu).
 - **Thumbnail strip:** the study's series with image counts. Tap to show a series in the selected viewport; long-press for MPR, DICOM tags, or anonymized export.
 - **Scrub bar:** the thin line along the right edge. Drag it to jump anywhere in the series.
 
@@ -81,7 +81,7 @@ Slices load in the background, so scrolling never pauses for a slow image: the p
 |---|---|
 | Scroll / Brightness / Measure | Chooses what a one-finger drag does. Brightness: left/right changes contrast (width), up/down changes brightness (level) |
 | Link | Keeps viewports at the same position while scrolling, when their series share a frame of reference |
-| Loop and Loop speed | Plays the series as a movie, from 1 to 60 frames per second |
+| Loop and Loop speed | Plays the series as a movie, from 1 to 60 frames per second. With **Recorded speed** on, runs that record their timing play as recorded, including variable frame rates |
 | Layouts | 1, 2 stacked, 2 side by side, 3 stacked, 3 in a row, or 2 × 2. Empty viewports fill with the next series |
 | Presets, Invert, Rotate, Flip H, Flip V | Image adjustments for the selected viewport |
 | Annotations / Measures | Show or hide arrows and labels, or measurements |
@@ -94,6 +94,24 @@ Slices load in the background, so scrolling never pauses for a slow image: the p
 **Remembered window settings.** When you change brightness or contrast (Window tool or a preset), the setting is saved for that series and used the next time you open it. **Reset** forgets it. Turn this off in Settings › Viewer.
 
 **Window presets:** Brain (W 80 / L 40), Subdural (215/75), Stroke (40/40), Temporal bone (2800/600), Lung (1500/−600), Mediastinum (350/50), Abdomen (400/40), Liver (150/60), Bone (1800/400), Angio (600/300), plus the file's default and full range.
+
+### DSA: subtraction angiography
+
+For angiography (XA) and fluoroscopy (RF) runs, **DSA** in the quick bar shows each frame minus a **mask** frame taken before the contrast arrived, so bone and soft tissue disappear and only the contrast-filled vessels remain. Runs whose file asks for subtracted viewing open subtracted. A row of controls appears above the quick bar:
+
+| Control | What it does |
+|---|---|
+| Subtracted | Switches between subtracted and native images |
+| Mask label | The mask in use: the frames the file names, or frame 1 |
+| Use this frame | Makes the frame on screen the mask (pick one just before the contrast arrives) |
+| Add to mask | Averages the mask over the frames up to the one on screen, which reduces noise |
+| Auto shift | Lines the mask up with the frame on screen, to remove the bright and dark edges that patient movement leaves |
+| Drag shift, arrows | Move the mask by hand: drag on the image, or a quarter pixel per tap |
+| Landmark | Blends 25%, 50%, or 75% of the anatomy back in, to see where the vessels are |
+| Log | Subtracts logarithms of the X-ray intensity, as angiography systems do, so vessel contrast is the same over bone and soft tissue. On when the file stores intensities (Pixel Intensity Relationship LIN) |
+| Reset | Back to the file's mask, no shift, no landmark |
+
+Each run keeps its own mask and shift while the viewer is open. The window starts centred on zero (vessels dark on grey); measurements and key images stay with the original frames. On a computer the same controls sit above the window presets, with keys Shift+S (subtraction), Shift+M (this frame as mask), Shift+A (add to mask), and Alt+arrows (move the mask).
 
 ### Smart tools for the study type
 
@@ -251,7 +269,7 @@ Insula isn't updated automatically. In **About Insula**, tap **Check for updates
 
 | Message or problem | What to do |
 |---|---|
-| "Compression not supported yet: JPEG-LS…" | JPEG-LS, HTJ2K, and 12-bit JPEG aren't supported. Ask the sender for another transfer syntax, or view it on a workstation |
+| "Compression not supported yet: JPEG-LS…" | JPEG-LS and HTJ2K aren't supported. Ask the sender for another transfer syntax, or view it on a workstation |
 | "This object has no image" | It's a report or other non-image object. Open DICOM tags to read it |
 | PACS: HTTP 406 or "returned a web page" | The address is probably the PACS website. Use Test connection, or ask IT for the DICOMweb URL |
 | PACS: HTTP 401 or 403 | Check the username and password or token |

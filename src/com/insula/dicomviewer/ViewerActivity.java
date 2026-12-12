@@ -103,9 +103,21 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             if (!loop) return;
             DicomView v = views[active];
             if (v.count() > 1) v.setIndex((v.index + 1) % v.count());
-            h.postDelayed(this, 1000 / Math.max(1, fps));
+            h.postDelayed(this, delay(v));
         }
     };
+    DsaBar dsaBar;
+    /** Play runs at the speed they were recorded (Frame Time / Frame Time Vector) when the file says. */
+    boolean recordedSpeed = true;
+
+    /** How long the frame shown now stays: its recorded time (variable frame rates included), or the chosen speed. */
+    int delay(DicomView v) {
+        if (recordedSpeed && v.prov != null) {
+            double ms = Dsa.frameDelay(v.prov, v.index);
+            if (ms > 0) return (int) Math.max(5, Math.min(5000, Math.round(ms)));
+        }
+        return 1000 / Math.max(1, fps);
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -120,6 +132,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         for (Library.Series s : study.series) if (!s.slices().isEmpty()) seriesList.add(s);
         teacher = Ui.prefs(this).getBoolean("teacher", false);
         fps = Ui.prefs(this).getInt("fps", 10);
+        recordedSpeed = Ui.prefs(this).getBoolean("cine_recorded", true);
 
         FrameLayout root = new FrameLayout(this);
         LinearLayout main = Ui.col(this);
@@ -166,6 +179,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         presetScroll = Ui.hscroll(this, presetRow);
         presetScroll.setVisibility(View.GONE);
         main.addView(presetScroll);
+        dsaBar = new DsaBar(this);
+        main.addView(dsaBar.scroll);
         main.addView(Ui.hscroll(this, buildQuickBar()));
 
         strip = Ui.row(this);
@@ -273,6 +288,9 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             public void onCheckedChanged(CompoundButton b, boolean on) { loop = on; h.removeCallbacks(cine); if (on) h.post(cine); updateQuick(); }
         });
         fpsBar = Ui.slider(this, c, "speed", 0, "Loop speed", 1, 60, fps, "fps", new Ui.OnValue() { public void value(int v) { setFps(v); } });
+        Ui.switchRow(this, c, "speed", "Recorded speed when the file has it", recordedSpeed, new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { recordedSpeed = on; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", on).apply(); }
+        });
         c.addView(Ui.divider(this));
 
         c.addView(Ui.heading(this, "Layouts"));
@@ -371,9 +389,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     // ---------------- state ----------------
     int visibleCount() { return LAYOUTS[layout][0] * LAYOUTS[layout][1]; }
 
-    Library.Series seriesOf(DicomView v) {
-        return v.prov instanceof SliceProvider.SeriesProvider ? ((SliceProvider.SeriesProvider) v.prov).series : null;
-    }
+    Library.Series seriesOf(DicomView v) { return Dsa.seriesOf(v.prov); }
 
     Library.Series activeSeries() { return seriesOf(views[active]); }
 
@@ -382,7 +398,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         views[k].setProvider(new SliceProvider.SeriesProvider(se), 0);
         views[k].setTool(tool);
         wlTouched[k] = false;
-        double[] w = rememberWl() ? Store.loadWindow(this, se.uid) : null;
+        if (dsaBar != null) dsaBar.loaded(views[k]);
+        double[] w = rememberWl() && !DsaBar.on(views[k]) ? Store.loadWindow(this, se.uid) : null;
         if (w != null) views[k].setWindow(w[0], w[1]);
         autoAlign(k);
         views[k].showAnnotations = showAnn;
@@ -391,6 +408,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         updateStrip();
         if (link) syncFrom(views[active]);
         updateRefs();
+        if (k == active && dsaBar != null) { dsaBar.rebuild(); updateQuick(); }
     }
 
     void updateHeaders() {
@@ -445,6 +463,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         if (railOpen) attachRail(i);
         updateStrip();
         updateKey();
+        if (dsaBar != null) dsaBar.rebuild();
+        updateQuick();
     }
 
     void selectTool(int t) {
@@ -536,6 +556,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             Library.Series se = seriesOf(v);
             if (se != null) Library.prefetch(se.slices(), v.index, v.scrollDir);
             updateKey();
+            if (dsaBar != null) dsaBar.indexChanged();
             if (link && !syncing) syncFrom(v);
         }
         if (!syncing) updateRefs();
@@ -891,7 +912,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         if (!rememberWl()) return;
         for (int k = 0; k < 4; k++) {
             Library.Series se = seriesOf(views[k]);
-            if (se != null && wlTouched[k]) { Store.saveWindow(this, se.uid, views[k].wc, views[k].ww); wlTouched[k] = false; }
+            if (se != null && wlTouched[k] && !DsaBar.on(views[k])) { Store.saveWindow(this, se.uid, views[k].wc, views[k].ww); wlTouched[k] = false; }
         }
     }
 
@@ -905,6 +926,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         qItem("measure", "ruler", "Measure", new View.OnClickListener() { public void onClick(View v) { showPalette(!railOpen); } });
         qItem("presets", "sliders", "Presets", new View.OnClickListener() { public void onClick(View v) { presets(); } });
         qItem("play", "play", "Play", new View.OnClickListener() { public void onClick(View v) { if (loopSwitch != null) loopSwitch.setChecked(!loop); } });
+        qItem("dsa", "dsa", "DSA", new View.OnClickListener() { public void onClick(View v) { dsaBar.toggle(); } });
         qItem("compare", "compare", "Compare", new View.OnClickListener() { public void onClick(View v) { compare(); } });
         qItem("vrt", "orbit", "3D Beta", new View.OnClickListener() { public void onClick(View v) { vrt(activeSeries()); } });
         qItem("layout", "lay4", "Layout", new View.OnClickListener() { public void onClick(View v) { pickLayout(); } });
@@ -955,6 +977,10 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         quickItems.get("link").setVisibility(multi ? View.VISIBLE : View.GONE);
         quickItems.get("align").setVisibility(multi ? View.VISIBLE : View.GONE);
         setQuickOn("link", link);
+        DicomView av = views[active];
+        boolean dsaOk = av.prov != null && Dsa.applicable(DsaBar.base(av));
+        quickItems.get("dsa").setVisibility(dsaOk ? View.VISIBLE : View.GONE);
+        setQuickOn("dsa", DsaBar.on(av));
         // Window presets appear while the brightness tool is in use.
         if (presetScroll != null) {
             boolean wl = !railOpen && tool == DicomView.T_WL;

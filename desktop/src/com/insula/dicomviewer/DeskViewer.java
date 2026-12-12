@@ -76,6 +76,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     final Map<Integer, DeskUi.Btn> toolBtns = new HashMap<>();
     DeskUi.Btn keyBtn, labelBtn;
     final javax.swing.Timer cine = new javax.swing.Timer(100, e -> step());
+    final DeskDsa dsaUi = new DeskDsa(this);
+    /** Play runs at the speed they were recorded (Frame Time / Frame Time Vector) when the file says. */
+    boolean recordedSpeed = true;
     final javax.swing.Timer saveWl = new javax.swing.Timer(700, e -> saveWindows());
 
     static void open(Library.Study s, String seriesUid) {
@@ -101,6 +104,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         for (Library.Series se : study.series) if (!se.slices().isEmpty()) seriesList.add(se);
         teacher = DeskActions.prefs().getBoolean("teacher", false);
         fps = DeskActions.prefs().getInt("fps", 10);
+        recordedSpeed = DeskActions.prefs().getBoolean("cine_recorded", true);
         saveWl.setRepeats(false);
 
         JPanel root = new JPanel(new BorderLayout());
@@ -136,6 +140,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         south.add(selBar);
         presetRow.setOpaque(false);
         presetRow.setBorder(new EmptyBorder(7, 10, 7, 10));
+        south.add(dsaUi.row);
         south.add(presetRow);
         root.add(south, BorderLayout.SOUTH);
         setContentPane(root);
@@ -194,6 +199,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         q.add(sep());
         qItem(q, "presets", "sliders", "Presets", "Window presets", e -> presetsMenu((Component) e.getSource()));
         qItem(q, "play", "play", "Play", "Play the series as a loop (Space)", e -> setLoop(!loop));
+        qItem(q, "dsa", "dsa", "DSA", "Digital subtraction angiography: each frame minus a mask frame (Shift+S)", e -> dsaUi.toggle());
         qItem(q, "compare", "compare", "Compare", "Show a prior or later study side by side", e -> compare());
         qItem(q, "layout", "lay4", "Layout", "Number of viewports", e -> layoutMenu((Component) e.getSource()));
         qItem(q, "link", "link", "Link", "Scroll linked viewports together", e -> setLink(!link));
@@ -395,6 +401,14 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         bind(root, key('I'), () -> { DeskView d = av(); d.invert = !d.invert; d.render(); });
         bind(root, key('F'), () -> av().resetView());
         bind(root, key('K'), this::toggleKey);
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.SHIFT_DOWN_MASK), () -> dsaUi.toggle());
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_M, InputEvent.SHIFT_DOWN_MASK), () -> dsaUi.useAsMask());
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.SHIFT_DOWN_MASK), () -> dsaUi.addToMask());
+        int[][] arrows = {{KeyEvent.VK_LEFT, -1, 0}, {KeyEvent.VK_RIGHT, 1, 0}, {KeyEvent.VK_UP, 0, -1}, {KeyEvent.VK_DOWN, 0, 1}};
+        for (int[] ar : arrows) {
+            bind(root, KeyStroke.getKeyStroke(ar[0], InputEvent.ALT_DOWN_MASK), () -> dsaUi.nudge(ar[1] * 0.25, ar[2] * 0.25));
+            bind(root, KeyStroke.getKeyStroke(ar[0], InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), () -> dsaUi.nudge(ar[1], ar[2]));
+        }
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.SHIFT_DOWN_MASK), () -> { DeskView d = av(); d.rot = (d.rot + 90) % 360; d.repaint(); });
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.SHIFT_DOWN_MASK), () -> { DeskView d = av(); d.flipH = !d.flipH; d.repaint(); });
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.SHIFT_DOWN_MASK), () -> { DeskView d = av(); d.flipV = !d.flipV; d.repaint(); });
@@ -421,7 +435,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     DeskView av() { return views[active]; }
     int visibleCount() { return LAYOUTS[layout][0] * LAYOUTS[layout][1]; }
 
-    static Library.Series seriesOf(DeskView v) { return v.prov instanceof SliceProvider.SeriesProvider ? ((SliceProvider.SeriesProvider) v.prov).series : null; }
+    static Library.Series seriesOf(DeskView v) { return Dsa.seriesOf(v.prov); }
     Library.Series activeSeries() { return seriesOf(views[active]); }
 
     void load(int k, Library.Series se) {
@@ -429,7 +443,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         views[k].setProvider(new SliceProvider.SeriesProvider(se), 0);
         views[k].setTool(tool);
         wlTouched[k] = false;
-        double[] w = rememberWl() ? Store.loadWindow(null, se.uid) : null;
+        dsaUi.loaded(views[k]);
+        double[] w = rememberWl() && !DeskDsa.on(views[k]) ? Store.loadWindow(null, se.uid) : null;
         if (w != null) views[k].setWindow(w[0], w[1]);
         autoAlign(k);
         views[k].showAnnotations = showAnn;
@@ -439,7 +454,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         strip.repaint();
         if (link) syncFrom(views[active]);
         updateRefs();
-        if (k == active) buildPresetRow();
+        if (k == active) { buildPresetRow(); dsaUi.rebuild(); updateQuick(); }
     }
 
     /** Called when series were added to this study (for example a saved MPR reformat). */
@@ -529,6 +544,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         strip.repaint();
         updateKey();
         buildPresetRow();
+        dsaUi.rebuild();
+        updateQuick();
     }
 
     void selectTool(int t) {
@@ -594,13 +611,23 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     void setLoop(boolean on) {
         loop = on;
-        if (on) { cine.setDelay(1000 / Math.max(1, fps)); cine.start(); } else cine.stop();
+        if (on) { cine.setDelay(delay(av())); cine.setInitialDelay(delay(av())); cine.start(); } else cine.stop();
         updateQuick();
     }
 
     void step() {
         DeskView v = av();
         if (v.count() > 1) v.setIndex((v.index + 1) % v.count());
+        cine.setDelay(delay(v));
+    }
+
+    /** How long the frame shown now stays: its recorded time (variable frame rates included), or the chosen speed. */
+    int delay(DeskView v) {
+        if (recordedSpeed && v.prov != null) {
+            double ms = Dsa.frameDelay(v.prov, v.index);
+            if (ms > 0) return (int) Math.max(5, Math.min(5000, Math.round(ms)));
+        }
+        return 1000 / Math.max(1, fps);
     }
 
     void setLink(boolean on) { link = on; if (on) syncFrom(av()); updateQuick(); }
@@ -613,6 +640,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             Library.Series se = seriesOf(v);
             if (se != null) Library.prefetch(se.slices(), v.index, v.scrollDir);
             updateKey();
+            dsaUi.indexChanged();
             if (link && !syncing) syncFrom(v);
         }
         if (!syncing) updateRefs();
@@ -971,7 +999,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         if (!rememberWl()) return;
         for (int k = 0; k < 4; k++) {
             Library.Series se = seriesOf(views[k]);
-            if (se != null && wlTouched[k]) { Store.saveWindow(null, se.uid, views[k].wc, views[k].ww); wlTouched[k] = false; }
+            if (se != null && wlTouched[k] && !DeskDsa.on(views[k])) { Store.saveWindow(null, se.uid, views[k].wc, views[k].ww); wlTouched[k] = false; }
         }
     }
 
@@ -989,6 +1017,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         quick.get("link").setVisible(multi);
         quick.get("align").setVisible(multi);
         quick.get("link").setOn(link);
+        DeskView a = av();
+        quick.get("dsa").setVisible(a.prov != null && Dsa.applicable(DeskDsa.base(a)));
+        quick.get("dsa").setOn(DeskDsa.on(a));
     }
 
     void layoutMenu(Component anchor) {
@@ -1022,7 +1053,13 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         JMenu sp = DeskLibrary.menu("Loop speed: " + fps + " fps");
         sp.setIcon(DeskUi.icon("speed", 18, DeskUi.TEXT));
         sp.setIconTextGap(10);
-        for (int f : new int[]{2, 5, 10, 15, 20, 24, 30, 45, 60}) sp.add(DeskLibrary.item(f + " fps", (KeyStroke) null, e -> setFps(f)));
+        boolean timed = av().prov != null && Dsa.timed(av().prov);
+        if (timed) {
+            sp.add(check("Recorded speed (from the file)", recordedSpeed, b -> { recordedSpeed = b; DeskActions.prefs().edit().putBoolean("cine_recorded", b).apply(); }));
+            sp.addSeparator();
+        }
+        for (int f : new int[]{2, 5, 10, 15, 20, 24, 30, 45, 60})
+            sp.add(DeskLibrary.item(f + " fps", (KeyStroke) null, e -> { setFps(f); if (timed && recordedSpeed) { recordedSpeed = false; DeskActions.prefs().edit().putBoolean("cine_recorded", false).apply(); } }));
         m.add(sp);
         m.addSeparator();
         m.add(DeskLibrary.item("Align linked viewports here", "align", e -> alignHere()));

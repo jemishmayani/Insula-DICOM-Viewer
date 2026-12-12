@@ -99,12 +99,15 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 | Uncompressed (implicit/explicit VR, little/big endian) | ✅ |
 | Deflated explicit VR | ✅ |
 | RLE Lossless | ✅ |
-| JPEG Baseline (8-bit) | ✅ via Android's decoder |
+| JPEG Baseline (8-bit) | ✅ platform decoder, with Insula's own as fallback |
+| JPEG Extended (12-bit) | ✅ Insula's own decoder |
 | JPEG Lossless (process 14, SV1) | ✅ |
 | JPEG 2000 lossless and lossy | ✅ via JJ2000 |
-| JPEG-LS, HTJ2K, JPEG 12-bit extended, MPEG video | ❌ not yet |
+| JPEG-LS, HTJ2K, MPEG video | ❌ not yet |
 
 Grayscale (8–32 bit, signed and unsigned), RGB, YBR (full, 4:2:2, ICT, RCT), palette color, multi-frame, and enhanced multi-frame CT/MR are supported.
+
+Angiography (XA) and fluoroscopy (RF) runs can be shown as **DSA**: live logarithmic subtraction with the mask from the file (Mask Subtraction Sequence) or any frame you choose, averaged masks, automatic and manual pixel shift, and landmarking. Runs play at their recorded speed, including variable frame rates (Frame Time Vector).
 
 ## Install
 

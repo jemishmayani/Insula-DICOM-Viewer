@@ -23,6 +23,7 @@ public class TestPlatform extends Platform {
     }
 
     public int[] decodeJpeg(byte[] data, int[] wh) {
+        if (Boolean.getBoolean("insula.test.noPlatformJpeg")) return null;
         try {
             java.awt.image.BufferedImage im = javax.imageio.ImageIO.read(new ByteArrayInputStream(data));
             if (im == null) return null;

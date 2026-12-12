@@ -5,7 +5,8 @@
 
 Lossless and uncompressed data must match exactly; lossy JPEG 2000 may differ by 2 levels and lossy (baseline)
 JPEG by 4, because conforming decoders round the inverse DCT and colour upsampling differently.
-Files the JVM can't decode because they need Android's BitmapFactory (JPEG baseline) are skipped.
+JPEG baseline goes through Java ImageIO here (as in the desktop app), or Insula's own decoder when run with
+-Dinsula.test.noPlatformJpeg=true; 12-bit JPEG Extended always uses Insula's own decoder.
 """
 import os
 import sys

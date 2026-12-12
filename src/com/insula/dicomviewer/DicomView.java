@@ -53,6 +53,8 @@ public class DicomView extends View {
     /** Receives raw touch phases (0 down, 1 move, 2 up) for crosshair, orbit, and curve tools. */
     public interface Hook { void onHook(DicomView v, int phase, float ix, float iy, float sx, float sy); }
     public Hook hook;
+    /** While set, one finger drags the DSA mask (pixel shift) instead of using the tool. */
+    public Hook shiftHook;
 
     /** A reference line through (x,y) with direction (dx,dy), in image pixels. */
     public static final class CrossLine {
@@ -192,7 +194,7 @@ public class DicomView extends View {
                 return false;
             }
             @Override public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
-                if (tool != T_SCROLL || multi || scrubbing || count() < 3 || Math.abs(vy) < Math.abs(vx)) return false;
+                if (tool != T_SCROLL || shiftHook != null || multi || scrubbing || count() < 3 || Math.abs(vy) < Math.abs(vx)) return false;
                 flingV = vy;
                 flingLast = android.os.SystemClock.uptimeMillis();
                 interacting = true;
@@ -200,7 +202,7 @@ public class DicomView extends View {
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) {
-                if (listener == null || multi || scrubbing) return;
+                if (listener == null || multi || scrubbing || shiftHook != null) return;
                 if (tool == T_SCROLL || tool == T_WL || tool == T_PAN) {
                     performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
                     listener.onLongPressImage(DicomView.this);
@@ -294,6 +296,13 @@ public class DicomView extends View {
     public void stopFling() { flingV = 0; removeCallbacks(flingStep); }
 
     public void refresh() { if (prov != null) setIndex(index); }
+
+    /** Shows another provider for the same images (for example subtracted ones), keeping the frame, zoom and pan. */
+    public void swapProvider(SliceProvider p, boolean keepWindow) {
+        prov = p;
+        if (!keepWindow) wlSet = false;
+        refresh();
+    }
 
     /** Shows slice i with the image fully loaded before returning (for exports that snapshot each slice). */
     public void setIndexNow(int i) {
@@ -583,7 +592,7 @@ public class DicomView extends View {
     float scrubBottom() { return getHeight() - text.getTextSize() * 1.4f * 3.6f - 16 * dp; }
 
     boolean inScrubZone(float x, float y) {
-        return scrubEnabled && count() > 2 && !isAnnTool(tool) && !hooked() && x > getWidth() - 30 * dp && y > scrubTop() && y < scrubBottom();
+        return scrubEnabled && count() > 2 && !isAnnTool(tool) && !hooked() && shiftHook == null && x > getWidth() - 30 * dp && y > scrubTop() && y < scrubBottom();
     }
 
     void scrubTo(float y) {
@@ -597,6 +606,7 @@ public class DicomView extends View {
 
     void down(float x, float y) {
         float[] p = toImage(x, y);
+        if (shiftHook != null) { shiftHook.onHook(this, 0, p[0], p[1], x, y); return; }
         if (hooked()) { hook.onHook(this, 0, p[0], p[1], x, y); invalidate(); return; }
         boolean midCreate = pending != null && phase == 1;
         if (!midCreate && (isAnnTool(tool) && tool != T_ERASE)) {
@@ -649,6 +659,7 @@ public class DicomView extends View {
 
     void move(float x, float y, float dx, float dy) {
         float[] p = toImage(x, y);
+        if (shiftHook != null) { shiftHook.onHook(this, 1, p[0], p[1], x, y); return; }
         if (hooked()) { hook.onHook(this, 1, p[0], p[1], x, y); invalidate(); return; }
         if (editing && selected != null) {
             if (dragIdx >= 0) { selected.p[dragIdx * 2] = p[0]; selected.p[dragIdx * 2 + 1] = p[1]; }
@@ -708,6 +719,7 @@ public class DicomView extends View {
     }
 
     void up(float x, float y) {
+        if (shiftHook != null) { float[] p = toImage(x, y); shiftHook.onHook(this, 2, p[0], p[1], x, y); return; }
         if (hooked()) { float[] p = toImage(x, y); hook.onHook(this, 2, p[0], p[1], x, y); invalidate(); return; }
         if (editing) { editing = false; dragIdx = -1; dragBody = false; persist(); notifySel(); invalidate(); if (listener != null && selected != null) listener.onMeasureEdited(this, selected); return; }
         if (tool == T_ERASE) { erase(x, y); return; }

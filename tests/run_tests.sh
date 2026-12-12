@@ -35,7 +35,12 @@ decoders() {
   python3 $T/python/fetch_testdata.py > "$WORK/files.txt" || return 1
   $JAVA -cp "$CP" -Dout="$WORK/pixels" DecodeDump $(cat "$WORK/files.txt") > "$WORK/decode.txt" 2>/dev/null
   grep -c '^OK' "$WORK/decode.txt" | xargs echo "decoded files:"
-  python3 $T/python/compare_pixels.py "$WORK/decode.txt" "$WORK/pixels"
+  python3 $T/python/compare_pixels.py "$WORK/decode.txt" "$WORK/pixels" || return 1
+  # Again with the platform's JPEG decoder switched off, so Insula's own decoder (JpegDct: 8- and 12-bit,
+  # colour) handles every baseline and extended JPEG file.
+  echo "With Insula's own JPEG decoder:"
+  $JAVA -Dinsula.test.noPlatformJpeg=true -cp "$CP" -Dout="$WORK/pixels-own" DecodeDump $(cat "$WORK/files.txt") > "$WORK/decode-own.txt" 2>/dev/null
+  python3 $T/python/compare_pixels.py "$WORK/decode-own.txt" "$WORK/pixels-own"
 }
 
 writer() {
@@ -57,6 +62,12 @@ backup() {
   $JAVA -cp "$CP" -Dwork="$WORK" -Dtestdata="$td" com.insula.dicomviewer.BackupTest
 }
 
+dsa() {
+  mkdir -p "$WORK/dsa"
+  python3 $T/python/make_dsa_phantom.py "$WORK/dsa/xa.dcm" || return 1
+  $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.DsaTest
+}
+
 with_server() {  # with_server <script> <java class>
   local log="$WORK/$(basename "$1").log"
   python3 "$1" > "$log" 2>&1 & local pid=$!
@@ -75,6 +86,7 @@ step "Demo study, comparison, parallel MPR build" $JAVA -Dwork="$WORK" -cp "$CP"
 step "3D VRT: tissue separation, edits, sessions" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.VrtTest
 step "3D VRT: GPU shader matches CPU renderer" python3 "$T/python/vrt_gpu_check.py" "$WORK/vrt" res/raw
 step "3D VRT: states and captures saved in the study" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.VrtStoreTest
+step "DSA: mask, log subtraction, pixel shift, timing" dsa
 step "Study types, presets, measurements, quality" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmartToolsTest
 step "Update checker (version compare, release parsing)" $JAVA -cp "$CP" com.insula.dicomviewer.UpdateCheckTest
 step "PACS: two institutions, password and token" with_server $T/python/mock_two_hospitals.py com.insula.dicomviewer.PacsProfilesTest

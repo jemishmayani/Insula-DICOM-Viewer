@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.9.2. Last updated 29 September 2026.*
+*Insula DICOM Viewer 1.11.0. Last updated 12 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -10,9 +10,9 @@ All results below come from `tests/run_tests.sh`, which runs the app's own class
 
 **Method.** Every pydicom test file, plus additional JPEG Lossless, RLE, and JPEG 2000 files from pydicom-data, is decoded by Insula and by pydicom, which uses pylibjpeg-libjpeg and pylibjpeg-openjpeg (OpenJPEG) for compressed data. Decoded pixel values are compared one by one.
 
-**Acceptance.** Uncompressed and lossless data must match exactly. Lossy JPEG 2000 may differ by at most 2 levels, because conforming decoders round 9/7 wavelet results differently.
+**Acceptance.** Uncompressed and lossless data must match exactly. Lossy JPEG 2000 may differ by at most 2 levels, because conforming decoders round 9/7 wavelet results differently. Lossy JPEG may differ by at most 4 levels, because decoders compute the inverse DCT and colour conversion differently.
 
-**Result: pass.** 51 of 51 comparable files match the reference.
+**Result: pass.** 56 of 56 comparable files match the reference, in both runs (with the platform's JPEG decoder, and with Insula's own).
 
 | Encoding | Files | Result |
 |---|---|---|
@@ -22,9 +22,10 @@ All results below come from `tests/run_tests.sh`, which runs the app's own class
 | JPEG 2000 lossless: including tiled, 16-bit, signed, RCT color, and a JP2-wrapped codestream | 10 | Pixel-identical |
 | JPEG 2000 lossy (9/7) | 6 | Within 1–2 levels |
 | JPEG Baseline (Process 1), 8-bit grayscale and YBR color, through the desktop app's decoder (Java ImageIO) | 4 | Within 3 levels (normal rounding differences between JPEG decoders) |
-| **Total** | **55** | **55 pass** |
+| JPEG Extended (Process 4), 12-bit grayscale, Insula's own decoder | 1 | Within 1 level |
+| **Total** | **56** | **56 pass** |
 
-JPEG Baseline is decoded by the platform: Java ImageIO in the desktop app and in these tests, Android's BitmapFactory on phones. Objects without pixel data aren't compared.
+JPEG Baseline is decoded by the platform: Java ImageIO in the desktop app and in these tests, Android's BitmapFactory on phones. The suite decodes every file a second time with the platform decoder switched off, so Insula's own JPEG decoder (used for 12-bit JPEG, and when the platform's fails) handles all 16 baseline and extended files: every one is within 2 levels of the reference, including colour files with and without an Adobe colour-transform marker. Objects without pixel data aren't compared.
 
 **Found and fixed during verification:**
 - 16- and 32-bit RLE color was clamped instead of scaled.
@@ -113,7 +114,26 @@ A phantom is cleaner than patients: these results show the method handles those 
 | Surface, left | 2.05 | 2.21% (edge pixels at the hard surface threshold) |
 | VRT, clipped | 0.42 | 0.14% |
 
-## 7. Not yet verified
+## 7. Digital subtraction angiography (DSA)
+
+**Method.** A synthetic X-ray angiography run (XA, 24 frames, 256 × 256, `tests/python/make_dsa_phantom.py`) stores X-ray intensities (Pixel Intensity Relationship LIN) through smooth soft tissue, a sharp-edged bone band and a round bone. From frame 6 two vessels fill with contrast that adds exactly 0.15 to the attenuation at their centre lines; from frame 14 the patient moves 2.5 pixels right and 1.5 pixels up. The file names frames 1–3 as the mask, asks for subtracted viewing, and records a variable frame rate (66.7 ms, then 250 ms).
+
+| Check | Result |
+|---|---|
+| Mask frames, pixel intensity relationship, viewing mode, and frame times read from the file | Correct |
+| Background after logarithmic subtraction (99th percentile, frame 9) | 0 (bone and soft tissue cancel completely) |
+| Vessel contrast, expected −150 (0.15 × 1000) | −148.0 |
+| Vessel contrast over bone versus soft tissue | 1.3% spread (logarithmic); 37.9% with plain subtraction, which is why angiography systems subtract logarithms |
+| A frame used as its own mask | Exactly zero |
+| Automatic pixel shift, expected 2.5, −1.5 pixels | 2.50, −1.50 (117 ms); movement artefact falls from 114 to 2.8 (background RMS) |
+| Changing the mask, averaging, landmarking, reset; cached frames dropped after every change | Correct |
+| Recorded playback speed | 66.7 ms and 250 ms per frame as recorded |
+
+The desktop smoke test opens the same kind of run in the viewer: it opens subtracted, shows the vessels on a zero background, finds the movement with Auto shift, and plays at the recorded speed.
+
+**Result: pass (27/27).** A phantom has no noise, scatter, or veiling glare; real runs subtract less cleanly.
+
+## 8. Not yet verified
 
 - Behaviour on physical devices across Android versions, screen sizes, and vendors (manual testing so far)
 - Touch-gesture usability
@@ -124,6 +144,7 @@ A phantom is cleaner than patients: these results show the method handles those 
 - Performance on low-memory phones with very large series
 - 3D VRT on physical GPUs (Adreno, Mali, PowerVR): shader precision, memory limits, and frame rates. The shader is verified on Mesa only
 - Tissue separation on real patient scans
+- DSA on real angiography runs from different vendors (masks, shifts, and log subtraction are verified on a synthetic run only); the Android DSA controls on physical devices
 
 ## Reproducing
 

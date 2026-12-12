@@ -24,7 +24,7 @@ import java.awt.image.BufferedImage;
 
 /** The app's icons (24-unit grid, drawn in code), for Swing. Same drawings as the Android app. */
 final class DeskIcons implements javax.swing.Icon {
-    static final String[] NAMES = {"abc", "album", "align", "angle", "annotations", "arrow", "back", "book", "brightness", "camera", "check", "chevron", "chevronr", "clearimg", "close", "cobb", "compare", "contrast", "copy", "crop", "crossref", "cube", "curve", "download", "ellipse", "empty", "eraser", "export", "eye", "file", "fliph", "flipv", "folder", "hand", "help", "import", "info", "keepin", "label", "lay1", "lay2h", "lay2v", "lay3h", "lay3v", "lay4", "layers", "length", "link", "lock", "loop", "maximize", "menu", "minip", "mip", "more", "move", "orbit", "pause", "pencil", "plane-axial", "plane-coronal", "plane-sagittal", "play", "plus", "probe", "ptline", "quality", "recolor", "rect", "report", "reset", "rotate", "ruler", "save", "scissors", "search", "select", "server", "settings", "share", "shield", "sliders", "smart", "speed", "star", "starfill", "tags", "target", "teacher", "tissue", "trash", "undo", "unlink"};
+    static final String[] NAMES = {"abc", "album", "align", "angle", "annotations", "arrow", "back", "book", "brightness", "camera", "check", "chevron", "chevronr", "clearimg", "close", "cobb", "compare", "contrast", "copy", "crop", "crossref", "cube", "curve", "download", "dsa", "ellipse", "empty", "eraser", "export", "eye", "file", "fliph", "flipv", "folder", "hand", "help", "import", "info", "keepin", "label", "lay1", "lay2h", "lay2v", "lay3h", "lay3v", "lay4", "layers", "length", "link", "lock", "loop", "maximize", "menu", "minip", "mip", "more", "move", "orbit", "pause", "pencil", "plane-axial", "plane-coronal", "plane-sagittal", "play", "plus", "probe", "ptline", "quality", "recolor", "rect", "report", "reset", "rotate", "ruler", "save", "scissors", "search", "select", "server", "settings", "share", "shield", "sliders", "smart", "speed", "star", "starfill", "tags", "target", "teacher", "tissue", "trash", "undo", "unlink"};
 
     final String name;
     final int size;
@@ -229,6 +229,7 @@ final class DeskIcons implements javax.swing.Icon {
             case "check": p.setStrokeWidth(2.2f); open(c, 5, 12.5f, 10, 17.5f, 19, 7); break;
             case "move": line(c, 12, 3, 12, 21); line(c, 3, 12, 21, 12); open(c, 9, 6, 12, 3, 15, 6); open(c, 9, 18, 12, 21, 15, 18); open(c, 6, 9, 3, 12, 6, 15); open(c, 18, 9, 21, 12, 18, 15); break;
             case "target": c.drawCircle(12, 12, 6, p); line(c, 12, 2, 12, 8); line(c, 12, 16, 12, 22); line(c, 2, 12, 8, 12); line(c, 16, 12, 22, 12); break;
+            case "dsa": open(c, 7, 21, 10, 15, 10, 9, 6.5f, 3); open(c, 10, 12.5f, 15.5f, 8.5f, 19, 3); open(c, 15.5f, 8.5f, 20, 11.5f); open(c, 10, 17.5f, 15, 19.5f, 18.5f, 18); break;
             case "curve": open(c, 3.5f, 18, 8, 9, 13.5f, 14.5f, 20.5f, 5.5f); fill(); c.drawCircle(3.5f, 18, 1.8f, p); c.drawCircle(8, 9, 1.8f, p); c.drawCircle(13.5f, 14.5f, 1.8f, p); c.drawCircle(20.5f, 5.5f, 1.8f, p); break;
             case "export": open(c, 8, 7.5f, 12, 3.5f, 16, 7.5f); line(c, 12, 3.5f, 12, 15); open(c, 5, 12, 5, 20.5f, 19, 20.5f, 19, 12); break;
             case "import": line(c, 12, 3.5f, 12, 15); open(c, 8, 11, 12, 15, 16, 11); open(c, 5, 12, 5, 20.5f, 19, 20.5f, 19, 12); break;

@@ -47,6 +47,8 @@ class DeskView extends JComponent {
     /** Raw pointer phases (0 down, 1 move, 2 up) for crosshair, orbit, and curve tools. */
     interface Hook { void onHook(DeskView v, int phase, float ix, float iy, float sx, float sy); }
     Hook hook;
+    /** While set, the left button drags the DSA mask (pixel shift) instead of using the tool. */
+    Hook shiftHook;
 
     static final class CrossLine { float x, y, dx, dy, slabHalf; Color color; int plane = -1; }
     final List<CrossLine> crossLines = new ArrayList<>();
@@ -114,7 +116,7 @@ class DeskView extends JComponent {
             public void mouseWheelMoved(MouseWheelEvent e) { wheel(e); }
             public void mouseMoved(MouseEvent e) {
                 boolean in = inScrubZone(e.getX(), e.getY());
-                setCursor(in ? Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR) : cursorFor(tool));
+                setCursor(in ? Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR) : shiftHook != null ? Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR) : cursorFor(tool));
             }
         };
         addMouseListener(ma);
@@ -142,6 +144,13 @@ class DeskView extends JComponent {
         error = null;
         if (p != null && p.count() > 0) setIndex(start);
         else { error = p != null ? "This series has no viewable images." : null; repaint(); }
+    }
+
+    /** Shows another provider for the same images (for example subtracted ones), keeping the frame, zoom and pan. */
+    void swapProvider(SliceProvider p, boolean keepWindow) {
+        prov = p;
+        if (!keepWindow) wlSet = false;
+        refresh();
     }
 
     int count() { return prov == null ? 0 : prov.count(); }
@@ -488,7 +497,7 @@ class DeskView extends JComponent {
     float scrubBottom() { return getHeight() - 70 * dp; }
 
     boolean inScrubZone(float x, float y) {
-        return scrubEnabled && count() > 2 && !hooked() && x > getWidth() - 18 * dp && y > scrubTop() && y < scrubBottom();
+        return scrubEnabled && count() > 2 && !hooked() && shiftHook == null && x > getWidth() - 18 * dp && y > scrubTop() && y < scrubBottom();
     }
 
     void scrubTo(float y) {
@@ -502,6 +511,7 @@ class DeskView extends JComponent {
 
     void down(float x, float y) {
         float[] p = toImage(x, y);
+        if (shiftHook != null) { shiftHook.onHook(this, 0, p[0], p[1], x, y); return; }
         if (hooked()) { hook.onHook(this, 0, p[0], p[1], x, y); repaint(); return; }
         boolean midCreate = pending != null && phase == 1;
         if (!midCreate && (isAnnTool(tool) && tool != T_ERASE)) {
@@ -554,6 +564,7 @@ class DeskView extends JComponent {
 
     void move(float x, float y, float dx, float dy) {
         float[] p = toImage(x, y);
+        if (shiftHook != null) { shiftHook.onHook(this, 1, p[0], p[1], x, y); return; }
         if (hooked()) { hook.onHook(this, 1, p[0], p[1], x, y); repaint(); return; }
         if (editing && selected != null) {
             if (dragIdx >= 0) { selected.p[dragIdx * 2] = p[0]; selected.p[dragIdx * 2 + 1] = p[1]; }
@@ -605,6 +616,7 @@ class DeskView extends JComponent {
     }
 
     void up(float x, float y) {
+        if (shiftHook != null) { float[] p = toImage(x, y); shiftHook.onHook(this, 2, p[0], p[1], x, y); return; }
         if (hooked()) { float[] p = toImage(x, y); hook.onHook(this, 2, p[0], p[1], x, y); repaint(); return; }
         if (editing) { editing = false; dragIdx = -1; dragBody = false; persist(); notifySel(); repaint(); if (listener != null && selected != null) listener.onMeasureEdited(this, selected); return; }
         if (tool == T_ERASE) { erase(x, y); return; }

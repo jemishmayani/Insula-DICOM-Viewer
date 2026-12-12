@@ -167,8 +167,44 @@ public final class DeskSmokeTest {
         shot("vrt");
         on(t::dispose);
 
-        System.out.println("Dialogs");
+        System.out.println("DSA");
         on(v::dispose);
+        Library.ImageInfo xa = Library.importBytes(dsaPhantom(), new int[3]);
+        check(xa != null && xa.maskFrames != null && xa.frameTimes != null, "angiography run imported with its mask and frame times");
+        SwingUtilities.invokeLater(() -> { DeskLibrary.instance.refresh(); DeskViewer.open(Library.study(xa.studyUid), xa.seriesUid); });
+        DeskViewer av = null;
+        for (int i = 0; i < 120 && av == null; i++) { Thread.sleep(250); DeskViewer o = DeskViewer.OPEN.get(xa.studyUid); if (o != null && o.isShowing()) av = o; }
+        final DeskViewer x = av;
+        check(x != null, "angiography viewer opens");
+        idle(1200);
+        closeDialogs();
+        on(() -> { x.setExtendedState(JFrame.NORMAL); x.setBounds(0, 0, 1500, 950); });
+        DeskView xd = x.av();
+        check(xd.prov instanceof Dsa.Provider && x.dsaUi.row.isVisible(), "run is shown subtracted, as the file recommends");
+        on(() -> xd.setIndex(10));
+        for (int i = 0; i < 40 && (xd.img == null || xd.loading); i++) Thread.sleep(100);
+        idle(300);
+        check(xd.img != null && xd.wc == 0 && xd.img.min < -100, "subtracted frame shows the vessels on a zero background");
+        check(x.delay(xd) == 250 && Math.abs(Dsa.frameDelay(xd.prov, 3) - 66.7) < 1e-6, "loop plays at the recorded, variable frame rate");
+        on(() -> xd.setIndex(18));
+        idle(500);
+        on(() -> x.dsaUi.autoShift());
+        Dsa.Run run = ((Dsa.Provider) xd.prov).dsa.run(18);
+        for (int i = 0; i < 50 && run.shiftX == 0; i++) Thread.sleep(100);
+        idle(800);
+        check(Math.abs(run.shiftX - 2.5) < 0.3 && Math.abs(run.shiftY + 1.5) < 0.3, "automatic pixel shift undoes the movement");
+        idle(4500);   // let the toast fade
+        shot("dsa");
+        on(() -> x.setBounds(0, 0, 1050, 800));
+        idle(800);
+        check(x.dsaUi.row.getHeight() > 40, "DSA controls wrap onto two lines in a narrow window");
+        shot("dsa_narrow");
+        on(() -> x.dsaUi.toggle());
+        idle(500);
+        check(xd.prov instanceof SliceProvider.SeriesProvider, "native images on request");
+        on(x::dispose);
+
+        System.out.println("Dialogs");
         SwingUtilities.invokeLater(() -> DeskSettings.open(DeskLibrary.instance));
         idle(1200);
         shot("settings");
@@ -189,6 +225,51 @@ public final class DeskSmokeTest {
         on(() -> DeskLibrary.instance.refresh());
         shot("library");
     }
+
+    /** A synthetic angiography run, as tests/python/make_dsa_phantom.py makes for the core test. */
+    static byte[] dsaPhantom() throws Exception {
+        int n = 256, frames = 24;
+        short[] px = new short[n * n * frames];
+        for (int f = 0; f < frames; f++)
+            for (int y = 0; y < n; y++)
+                for (int xx = 0; xx < n; xx++) {
+                    double X = xx, Y = y;
+                    if (f >= 14) { X -= 2.5; Y += 1.5; }
+                    double a = 0.6 + 0.4 * Math.sin(X / 9) * Math.cos(Y / 13);
+                    a += 0.8 * sig((X - 80) / 0.8) * sig((110 - X) / 0.8) + 0.5 * sig((60 - Math.hypot(X - 180, Y - 70)) / 0.8);
+                    if (f >= 6) {
+                        double fill = Math.min(1, (f - 5) / 3.0), d1 = Math.abs(Y - (128 + 30 * Math.sin(X / 40))), d2 = Math.abs(X - (200 + 10 * Math.cos(Y / 30)));
+                        a += 0.15 * fill * (Math.exp(-Math.pow(d1 / 2.5, 2)) + Math.exp(-Math.pow(d2 / 2.0, 2)));
+                    }
+                    px[f * n * n + y * n + xx] = (short) Math.round(3000 * Math.exp(-a));
+                }
+        DicomWriter w = new DicomWriter();
+        String sop = DicomWriter.newUid(), cls = "1.2.840.10008.5.1.4.1.1.12.1";
+        w.str(0x00080016, "UI", cls); w.str(0x00080018, "UI", sop);
+        w.str(0x00080060, "CS", "XA"); w.str(0x00081030, "LO", "DSA phantom"); w.str(0x0008103E, "LO", "Synthetic run");
+        w.str(0x00100010, "PN", "PHANTOM^DSA"); w.str(0x00100020, "LO", "DSA-SMOKE");
+        w.str(0x0020000D, "UI", DicomWriter.newUid()); w.str(0x0020000E, "UI", DicomWriter.newUid());
+        w.str(0x00200011, "IS", "1"); w.str(0x00200013, "IS", "1");
+        w.str(0x00280008, "IS", String.valueOf(frames));
+        StringBuilder ftv = new StringBuilder("0");
+        for (int f = 1; f < frames; f++) ftv.append('\\').append(f < 10 ? "66.7" : "250");
+        w.str(0x00181065, "DS", ftv.toString());
+        w.us(0x00280002, 1); w.str(0x00280004, "CS", "MONOCHROME2"); w.us(0x00280010, n); w.us(0x00280011, n);
+        w.us(0x00280100, 16); w.us(0x00280101, 12); w.us(0x00280102, 11); w.us(0x00280103, 0);
+        w.str(0x00281040, "CS", "LIN"); w.str(0x00281090, "CS", "SUB");
+        java.io.ByteArrayOutputStream item = new java.io.ByteArrayOutputStream();
+        byte[] op = DicomWriter.strEl(0x00286101, "CS", "AVG_SUB");
+        byte[] mf = DicomWriter.element(0x00286110, "US", new byte[]{1, 0, 2, 0, 3, 0});
+        item.write(new byte[]{(byte) 0xFE, (byte) 0xFF, 0x00, (byte) 0xE0});
+        int len = op.length + mf.length;
+        item.write(new byte[]{(byte) len, (byte) (len >> 8), (byte) (len >> 16), (byte) (len >> 24)});
+        item.write(op); item.write(mf);
+        w.bytes(0x00286100, "SQ", item.toByteArray());
+        w.pixels16(px);
+        return w.toBytes(cls, sop);
+    }
+
+    static double sig(double v) { return 1 / (1 + Math.exp(-v)); }
 
     static void deleteTree(File f) {
         File[] k = f.listFiles();

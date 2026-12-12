@@ -35,8 +35,8 @@ Insula reads files with or without a PS3.10 preamble and File Meta Information. 
 | Deflated Explicit VR Little Endian | 1.2.840.10008.1.2.1.99 | Yes |
 | Explicit VR Big Endian (retired) | 1.2.840.10008.1.2.2 | Yes |
 | RLE Lossless | 1.2.840.10008.1.2.5 | Yes |
-| JPEG Baseline (Process 1) | 1.2.840.10008.1.2.4.50 | Yes (8-bit, via the platform's decoder: Android BitmapFactory or Java ImageIO) |
-| JPEG Extended (Process 2 & 4) | 1.2.840.10008.1.2.4.51 | No |
+| JPEG Baseline (Process 1) | 1.2.840.10008.1.2.4.50 | Yes (8-bit, via the platform's decoder: Android BitmapFactory or Java ImageIO; Insula's own decoder if the platform's fails) |
+| JPEG Extended (Process 2 & 4) | 1.2.840.10008.1.2.4.51 | Yes (8- and 12-bit, sequential Huffman, Insula's own decoder) |
 | JPEG Lossless, Non-Hierarchical (Process 14) | 1.2.840.10008.1.2.4.57 | Yes |
 | JPEG Lossless, First-Order Prediction (Process 14, SV1) | 1.2.840.10008.1.2.4.70 | Yes |
 | JPEG-LS Lossless / Near-Lossless | 1.2.840.10008.1.2.4.80 / .81 | No |
@@ -60,6 +60,10 @@ Insula reads files with or without a PS3.10 preamble and File Meta Information. 
 | Window Center / Width | First value pair used as the default; linear VOI function |
 | Modality LUT Sequence, VOI LUT Sequence | Not applied |
 | Overlay planes (60xx), presentation states | Not applied |
+| Mask Subtraction Sequence (0028,6100) | Read for DSA: Mask Operation AVG_SUB (Mask Frame Numbers, averaged) and TID / REV_TID (TID Offset), Mask Sub-pixel Shift. Applicable Frame Range and Contrast Frame Averaging are not applied |
+| Pixel Intensity Relationship (0028,1040) | LIN: DSA subtracts logarithms; LOG, DISP or absent: plain subtraction (the user can switch) |
+| Recommended Viewing Mode (0028,1090) | SUB: the run opens subtracted |
+| Frame Time (0018,1063), Frame Time Vector (0018,1065) | Cine plays at the recorded speed, frame by frame when the vector is present |
 
 ### 2.3 Specific character sets
 

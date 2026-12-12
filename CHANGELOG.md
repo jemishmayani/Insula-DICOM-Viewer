@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0
+- **DSA (digital subtraction angiography)** for angiography (XA) and fluoroscopy (RF) runs, on phone and computer: each frame minus a mask frame, live while you scroll or play. The mask comes from the file (Mask Subtraction Sequence) or any frame you choose, and can be averaged over several frames. Logarithmic subtraction for runs that store X-ray intensities, as angiography systems do, so vessel contrast is the same over bone and soft tissue. Automatic pixel shift to remove movement artefacts, manual shift by dragging or in quarter pixels (Alt+arrows on a computer), and landmarking. Runs whose file asks for subtracted viewing open subtracted
+- **Recorded playback speed:** runs play at the speed they were acquired, including variable frame rates (Frame Time Vector). Choosing a fixed speed in Loop speed turns it off
+- **12-bit JPEG** (JPEG Extended, common in older angiography and fluoroscopy archives) now opens, through Insula's own JPEG decoder, which also takes over when the phone's or computer's decoder can't read an 8-bit JPEG
+- Tests: a synthetic angiography run checks the mask, log subtraction (vessel contrast within 1.5% of the true value), automatic shift (exact to a quarter pixel), and timing; every JPEG test file is decoded a second time with Insula's own decoder (16 files, all within 2 levels of the reference); the desktop smoke test opens a run and checks DSA in the viewer
+
 ## 1.10.1
 - **Linux AppImage:** one file that runs on most 64-bit distributions without installing (`chmod +x`, then open it)
 - Computer app: toolbars switch to icons only when a window is too narrow for their labels (names stay in the tooltips), instead of being cut off

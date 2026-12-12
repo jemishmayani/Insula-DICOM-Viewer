@@ -52,10 +52,28 @@ public final class PixelDecoder {
             } else if (ts.startsWith("1.2.840.10008.1.2.4.8") || ts.startsWith("1.2.840.10008.1.2.4.20")
                     || ts.startsWith("1.2.840.10008.1.2.4.10")) {
                 throw new Exception("Compression not supported yet: " + Dicom.tsName(ts));
+            } else if (JpegDct.precisionOf(comp) == 12 || ts.equals("1.2.840.10008.1.2.4.51")) {
+                // JPEG Extended (12-bit, common in angiography): the platforms' decoders only read 8-bit.
+                JpegDct j = new JpegDct(comp);
+                j.headerSaysRgb = photo.equals("RGB");
+                int[][] p = j.decode();
+                r.w = j.width; r.h = j.height; n = r.w * r.h;
+                if (j.ncomp >= 3) { r.rgb = true; r.pix = j.argb(p); fromJpegRgb = true; comps = null; }
+                else { comps = new int[][]{p[0]}; spp = 1; bs = j.precision; ba = j.precision > 8 ? 16 : 8; }
+                pr = 0;
             } else {
                 int[] wh = new int[2];
-                int[] px = Platform.get().decodeJpeg(comp, wh);
-                if (px == null) throw new Exception("Compression not supported yet: " + Dicom.tsName(ts));
+                int[] px = null;
+                try { px = Platform.get().decodeJpeg(comp, wh); } catch (Throwable ignored) { }
+                if (px == null) {
+                    // Fall back to Insula's own decoder (for streams the platform rejects).
+                    JpegDct j = new JpegDct(comp);
+                    j.headerSaysRgb = photo.equals("RGB");
+                    int[][] p = j.decode();
+                    wh[0] = j.width; wh[1] = j.height;
+                    if (j.ncomp >= 3) px = j.argb(p);
+                    else { px = p[0]; for (int i = 0; i < px.length; i++) px[i] = (px[i] & 255) << 16; }
+                }
                 r.w = wh[0]; r.h = wh[1]; n = r.w * r.h;
                 if (spp == 1 && !photo.startsWith("PALETTE")) {
                     for (int i = 0; i < n; i++) px[i] = (px[i] >> 16) & 255;

@@ -116,7 +116,7 @@ All downloads are on [Releases](../../releases/latest). Updates install over the
 
 **macOS 12 and newer:** download `…-macos-arm64.dmg` for Apple silicon (M1 and later) or `…-macos-x64.dmg` for Intel Macs, open it, and drag Insula to Applications. The app isn't notarized by Apple yet, so the first time, right-click (or Control-click) it, choose **Open**, then **Open** again; or allow it in **System Settings › Privacy & Security**.
 
-**Linux (64-bit):** on Debian, Ubuntu, and Mint, `sudo apt install ./InsulaDICOMViewer-…-linux-x64.deb`; it appears in the applications menu under Graphics and opens `.dcm` files. On other distributions, unpack the `…-portable.tar.gz` and run `Insula DICOM Viewer/bin/Insula DICOM Viewer`.
+**Linux (64-bit):** on Debian, Ubuntu, and Mint, `sudo apt install ./InsulaDICOMViewer-…-linux-x64.deb`; it appears in the applications menu under Graphics and opens `.dcm` files. On any distribution, the `…-linux-x86_64.AppImage` is a single file that runs without installing: make it executable (`chmod +x InsulaDICOMViewer-*.AppImage`, or Properties › Allow executing as program) and open it. The `…-portable.tar.gz` is the same app unpacked; run `Insula DICOM Viewer/bin/Insula DICOM Viewer`.
 
 The computer installers include their own Java runtime. If you already have Java 17 or newer, the plain `InsulaDICOMViewer-<version>.jar` runs anywhere with `java -jar`.
 

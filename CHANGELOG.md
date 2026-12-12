@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.1
+- **Linux AppImage:** one file that runs on most 64-bit distributions without installing (`chmod +x`, then open it)
+- Computer app: toolbars switch to icons only when a window is too narrow for their labels (names stay in the tooltips), instead of being cut off
+- Computer app, 3D VRT: opens with a preset suited to the study (bones for head, spine, and trauma; vessels for CTA; coronary for cardiac CT; all tissues otherwise) instead of the coronary preset, which showed almost nothing on non-cardiac scans; one notice on first use instead of two
+- Computer app: no blinking text cursor in messages; dialog headings are no longer repeated in the window title
+- The Android app is unchanged (version number only)
+
 ## 1.10.0
 - **Insula for computers: Windows, macOS, and Linux**, with the phone app's features: library with albums and transfer log; import of files, ZIPs, study sets, folders, CDs and USB drives, download links, and PACS, plus drag and drop and opening `.dcm` files from the file manager; viewer with up to four linked viewports, Smart tools by study type, window presets, cine, comparison with priors, cross-references, every measurement tool and measurement shortcut, key images, Study quality, and DICOM tags; MPR (oblique, slabs, curved, saved reformats) and 3D VRT (Beta) with tissues, Pick, Cut, Clip, captures, and sessions; PACS profiles; settings, backup, and the guide
 - Built for mouse and keyboard: wheel to scroll, right-drag to window, middle-drag to pan, Ctrl+wheel to zoom, right-click menus, and shortcuts for every tool (Help › Keyboard and mouse). Exports: copy to the clipboard, PNG, JPEG, key-image PDF, anonymized ZIP, study set

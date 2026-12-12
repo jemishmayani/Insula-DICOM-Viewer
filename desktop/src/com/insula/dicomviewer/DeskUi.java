@@ -103,7 +103,7 @@ final class DeskUi {
         static final int PRIMARY = 0, NORMAL = 1, GHOST = 2, TOOL = 3;
         String text, iconName;
         final int kind;
-        boolean on, hover, down;
+        boolean on, hover, down, compact;
         Color iconColor = TEXT;
         ActionListener action;
 
@@ -132,7 +132,7 @@ final class DeskUi {
         public Dimension getPreferredSize() {
             if (isPreferredSizeSet()) return super.getPreferredSize();
             FontMetrics fm = getFontMetrics(getFont());
-            if (kind == TOOL) return new Dimension(Math.max(58, (text == null ? 0 : fm.stringWidth(text)) + 16), 54);
+            if (kind == TOOL) return compact ? new Dimension(40, 54) : new Dimension(Math.max(58, (text == null ? 0 : fm.stringWidth(text)) + 16), 54);
             int w = 0;
             if (iconName != null) w += 20;
             if (text != null && !text.isEmpty()) w += (iconName != null ? 8 : 0) + fm.stringWidth(text);
@@ -154,8 +154,8 @@ final class DeskUi {
             g.setFont(getFont());
             FontMetrics fm = g.getFontMetrics();
             if (kind == TOOL) {
-                if (iconName != null) new DeskIcons(iconName, 22, isEnabled() ? (on || hover ? TEXT : iconColor) : LINE).paintIcon(this, g, (w - 22) / 2, 7);
-                if (text != null) { g.setColor(fg); g.drawString(text, (w - fm.stringWidth(text)) / 2, h - 9); }
+                if (iconName != null) new DeskIcons(iconName, 22, isEnabled() ? (on || hover ? TEXT : iconColor) : LINE).paintIcon(this, g, (w - 22) / 2, compact ? (h - 22) / 2 : 7);
+                if (text != null && !compact) { g.setColor(fg); g.drawString(text, (w - fm.stringWidth(text)) / 2, h - 9); }
             } else {
                 int tw = text == null || text.isEmpty() ? 0 : fm.stringWidth(text);
                 int cw = (iconName != null ? 20 : 0) + (iconName != null && tw > 0 ? 8 : 0) + tw, x = (w - cw) / 2;
@@ -430,7 +430,26 @@ final class DeskUi {
         qs.getHorizontalScrollBar().setPreferredSize(new Dimension(6, 6));
         qs.getHorizontalScrollBar().setOpaque(false);
         qs.setMinimumSize(new Dimension(100, row.getPreferredSize().height));
+        // When the labels don't fit, show icons only (names stay in the tooltips) before scrolling sideways.
+        qs.addComponentListener(new ComponentAdapter() {
+            public void componentResized(ComponentEvent e) {
+                java.util.List<Btn> tools = new java.util.ArrayList<>();
+                collectTools(row, tools);
+                for (Btn b : tools) b.compact = false;
+                boolean compact = row.getPreferredSize().width > qs.getWidth();
+                for (Btn b : tools) b.compact = compact;
+                row.revalidate();
+                row.repaint();
+            }
+        });
         return qs;
+    }
+
+    static void collectTools(Container c, java.util.List<Btn> out) {
+        for (Component k : c.getComponents()) {
+            if (k instanceof Btn && ((Btn) k).kind == Btn.TOOL && ((Btn) k).iconName != null) out.add((Btn) k);
+            else if (k instanceof Container) collectTools((Container) k, out);
+        }
     }
 
     static JScrollPane scroll(Component c) {
@@ -493,7 +512,7 @@ final class DeskUi {
      */
     static int dialog(Component parent, String title, JComponent body, String... buttons) {
         if (buttons.length == 0) buttons = new String[]{"Close"};
-        final JDialog d = new JDialog(owner(parent), title, Dialog.ModalityType.APPLICATION_MODAL);
+        final JDialog d = new JDialog(owner(parent), "Insula", Dialog.ModalityType.APPLICATION_MODAL);
         final int[] res = {-1};
         JPanel root = new JPanel(new BorderLayout(0, 14));
         root.setBackground(BAR);
@@ -545,7 +564,7 @@ final class DeskUi {
 
     /** A list of large rows with icons to pick one from (like the Android choice sheet). Returns the index or -1. */
     static int choose(Component parent, String title, String sub, String[] icons, String[] labels) {
-        final JDialog d = new JDialog(owner(parent), title, Dialog.ModalityType.APPLICATION_MODAL);
+        final JDialog d = new JDialog(owner(parent), "Insula", Dialog.ModalityType.APPLICATION_MODAL);
         final int[] res = {-1};
         JPanel root = col();
         root.setOpaque(true);
@@ -607,6 +626,8 @@ final class DeskUi {
         t.setLineWrap(true);
         t.setWrapStyleWord(true);
         t.setEditable(false);
+        t.setFocusable(false);
+        t.setHighlighter(null);
         t.setOpaque(false);
         t.setForeground(TEXT);
         t.setFont(font(13.5f, Font.PLAIN));

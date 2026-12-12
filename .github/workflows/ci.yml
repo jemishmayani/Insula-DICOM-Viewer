@@ -189,6 +189,13 @@ jobs:
           path: desktop/out/smoke/*.png
           if-no-files-found: ignore
 
+      - name: Get appimagetool (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
+
       - name: Package
         run: ./desktop/package.sh
 

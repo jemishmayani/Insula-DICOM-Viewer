@@ -185,7 +185,7 @@ final class DeskVrt extends JFrame {
                 if (!keepState) {
                     st = new VrtState();
                     st.defaults(vol.ct, fp.vessel);
-                    st.preset(vol.ct ? 0 : 3, vol.ct);
+                    st.preset(defaultPreset(), vol.ct);
                     if ("bone".equals(wantPreset)) st.preset(2, vol.ct);
                     else if ("vessels".equals(wantPreset)) st.preset(1, vol.ct);
                     else if ("all".equals(wantPreset)) st.preset(3, vol.ct);
@@ -204,7 +204,6 @@ final class DeskVrt extends JFrame {
     void afterFirstBuild() {
         betaNotice();
         List<VrtStore.Saved> saved = VrtStore.states(series);
-        if (!DeskActions.prefs().getBoolean("desk_vrt_help", false)) { DeskActions.prefs().edit().putBoolean("desk_vrt_help", true).apply(); help(); }
         if (!saved.isEmpty()) {
             String[] items = new String[saved.size() + 1], icons = new String[saved.size() + 1];
             items[0] = "Start fresh (automatic separation)";
@@ -214,6 +213,16 @@ final class DeskVrt extends JFrame {
             if (w > 0) openState(saved.get(w - 1)); else if (wantsHeart()) isolateHeart(true);
         } else if (wantsHeart()) isolateHeart(true);
         else if (st.params.summary.length() > 0) DeskUi.toast(this, st.params.summary);
+    }
+
+    /** Coronary CTA for cardiac studies, vessels for angiography, bones for head, spine, and trauma, otherwise all tissues. */
+    int defaultPreset() {
+        if (!vol.ct) return 3;
+        String t = StudyType.detect(series.modality, series.study.desc, series.desc, "", "", "");
+        if (StudyType.CARDIAC_CTA.equals(t)) return 0;
+        if (StudyType.CTA.equals(t) || StudyType.CTPA.equals(t)) return 1;
+        if (StudyType.BRAIN.equals(t) || StudyType.SPINE.equals(t) || StudyType.C_SPINE.equals(t) || StudyType.CVJ.equals(t) || StudyType.TRAUMA.equals(t)) return 2;
+        return 3;
     }
 
     boolean wantsHeart() {
@@ -248,8 +257,8 @@ final class DeskVrt extends JFrame {
                 "Automatic tissue separation is rule-based and won't always be right. It can, for example, leave parts of the "
                         + "table, colour dense contrast in veins as bone, or merge organs that touch.\n\n"
                         + "Use Tissues, Pick, Cut, and Clip to correct the view; Undo reverses any step. 3D views are for orientation and "
-                        + "communication, not diagnosis.\n\nScreenshots of problems help improve it: Help › Report a problem."), "OK", "Report a problem");
-        if (w == 1) DeskActions.browse(Updates.REPO_URL + "/issues/new/choose");
+                        + "communication, not diagnosis.\n\nHelp in the toolbar explains every tool. Screenshots of problems help improve 3D: use Report a problem below."), "OK", "Report a problem");
+        if (w == 1) DeskAbout.reportProblem(this);
     }
 
     // ---------------- rendering ----------------

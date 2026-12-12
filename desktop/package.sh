@@ -6,7 +6,7 @@
 # Makes an installer for the computer it runs on, with its own Java runtime, using jpackage (JDK 17+):
 #   Windows: .msi (per-user install, no administrator rights needed) and a portable .zip
 #   macOS:   .dmg
-#   Linux:   .deb and a portable .tar.gz
+#   Linux:   .deb, an AppImage (needs appimagetool), and a portable .tar.gz
 # Installers can't be cross-built: run this on each system (the GitHub Actions workflow does all three).
 #   ./desktop/build.sh && ./desktop/package.sh
 set -euo pipefail
@@ -75,6 +75,39 @@ case $OS in
     rm -rf "$WORK/tmp"
     jpackage --type app-image "${COMMON[@]}" --icon desktop/packaging/insula.png --dest "$WORK/portable"
     tar -C "$WORK/portable" -czf "$DIST/InsulaDICOMViewer-$VERSION-linux-$ARCH-portable.tar.gz" "Insula DICOM Viewer"
+    # AppImage: one file that runs on most distributions without installing. Needs appimagetool
+    # (set APPIMAGETOOL to its path; CI downloads it). The AppDir is made either way, for testing.
+    APPDIR="$WORK/Insula.AppDir"
+    rm -rf "$APPDIR" && mkdir -p "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/512x512/apps"
+    cp -a "$WORK/portable/Insula DICOM Viewer" "$APPDIR/insula"
+    cat > "$APPDIR/AppRun" <<'RUN'
+#!/bin/sh
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/insula/bin/Insula DICOM Viewer" "$@"
+RUN
+    chmod +x "$APPDIR/AppRun"
+    cp desktop/packaging/insula.png "$APPDIR/insula-dicom-viewer.png"
+    cp desktop/packaging/insula.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/insula-dicom-viewer.png"
+    cat > "$APPDIR/insula-dicom-viewer.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=Insula DICOM Viewer
+Comment=Free, open-source DICOM viewer. Not for primary diagnosis.
+Exec=AppRun %F
+Icon=insula-dicom-viewer
+Categories=Graphics;MedicalSoftware;Science;
+MimeType=application/dicom;
+Terminal=false
+X-AppImage-Version=$VERSION
+DESK
+    cp "$APPDIR/insula-dicom-viewer.desktop" "$APPDIR/usr/share/applications/"
+    if [ -n "${APPIMAGETOOL:-}" ]; then
+      AIARCH=$([ "$ARCH" = arm64 ] && echo aarch64 || echo x86_64)
+      ARCH=$AIARCH "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$DIST/InsulaDICOMViewer-$VERSION-linux-$ARCH.AppImage"
+      chmod +x "$DIST/InsulaDICOMViewer-$VERSION-linux-$ARCH.AppImage"
+    else
+      echo "APPIMAGETOOL not set: AppDir made at $APPDIR, no .AppImage"
+    fi
     ;;
 esac
 # The plain JAR runs anywhere with Java 17+ installed: java -jar InsulaDICOMViewer-<version>.jar

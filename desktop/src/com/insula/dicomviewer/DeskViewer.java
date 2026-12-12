@@ -753,6 +753,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         boolean ct = se != null && "CT".equals(se.modality);
         JLabel lab = DeskUi.label(ct ? "Window" : "Window", 12.5f, DeskUi.SUB);
         lab.setBorder(new EmptyBorder(0, 4, 0, 6));
+        lab.setToolTipText("Or right-drag on the image: sideways for contrast, up or down for brightness");
         presetRow.add(lab);
         int i = 1;
         for (Windows.Preset p : presetsHere()) {
@@ -764,10 +765,6 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         presetRow.add(DeskUi.chip("Default", false, e -> { av().defaultWindow(); markWl(av()); buildPresetRow(); }).tip("The window stored in the file (key 0)"));
         presetRow.add(DeskUi.chip("Full range", false, e -> { av().autoWindow(); markWl(av()); buildPresetRow(); }).tip("Show every pixel value"));
         if (ct) presetRow.add(DeskUi.chip("More…", false, e -> presetsMenu((Component) e.getSource())));
-        if (v.img != null && !v.img.rgb) {
-            JLabel wl = DeskUi.label("   W " + Math.round(v.ww) + " / L " + Math.round(v.wc) + "   ·   right-drag to adjust", 12.5f, DeskUi.SUB);
-            presetRow.add(wl);
-        }
         presetRow.revalidate();
         presetRow.repaint();
     }

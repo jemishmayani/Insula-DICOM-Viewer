@@ -49,13 +49,21 @@ public final class DeskMain {
             System.setProperty("sun.java2d.d3d", "false");
         Library.init(p.data, p.cache);
         Store.migrateLegacy(null);
-        final List<File> open = new ArrayList<>();
-        for (String a : args) { File f = new File(a); if (f.exists()) open.add(f); }
+        final DeskLaunch.Request req = DeskLaunch.parse(args);
+        // Already running? Hand files, links, and study requests to that window and stop here.
+        if (!req.isEmpty() && DeskLaunch.handOff(req)) { System.exit(0); return; }
+        final List<File> open = req.files;
         if (Desktop.isDesktopSupported()) {
             try {
                 Desktop.getDesktop().setOpenFileHandler(e -> SwingUtilities.invokeLater(() -> {
                     if (DeskLibrary.instance != null && Library.scanned) DeskActions.openFromSystem(DeskLibrary.instance, e.getFiles());
                     else open.addAll(e.getFiles());
+                }));
+            } catch (Throwable ignored) { }
+            try {
+                Desktop.getDesktop().setOpenURIHandler(e -> SwingUtilities.invokeLater(() -> {
+                    DeskLaunch.Request r = DeskLaunch.parse(new String[]{e.getURI().toString()});
+                    if (DeskLibrary.instance != null && Library.scanned) DeskLaunch.handle(DeskLibrary.instance, r);
                 }));
             } catch (Throwable ignored) { }
             try { Desktop.getDesktop().setAboutHandler(e -> DeskAbout.open(DeskLibrary.instance)); } catch (Throwable ignored) { }
@@ -66,12 +74,17 @@ public final class DeskMain {
             if (Taskbar.isTaskbarSupported()) try { Taskbar.getTaskbar().setIconImage(logo(256)); } catch (Throwable ignored) { }
             DeskLibrary lib = new DeskLibrary();
             lib.setVisible(true);
+            // Later launches hand their files and links to this window (queued until the library is loaded).
+            DeskLaunch.listen(r -> DeskLaunch.handle(DeskLibrary.instance, r));
             Thread t = new Thread(() -> {
                 Library.scan((done, total, msg) -> { });
                 SwingUtilities.invokeLater(() -> {
                     lib.refresh();
+                    DeskLaunch.ready(lib);
                     if (!DeskActions.prefs().getBoolean("disclaimer", false)) welcome(lib, open.isEmpty());
                     if (!open.isEmpty()) DeskActions.openFromSystem(lib, open);
+                    else if (!req.isEmpty()) DeskLaunch.handle(lib, req);
+                    DeskLaunch.registerLinks();
                 });
             }, "insula-scan");
             t.setDaemon(true);

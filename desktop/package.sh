@@ -100,10 +100,10 @@ RUN
 Type=Application
 Name=Insula DICOM Viewer
 Comment=Free, open-source DICOM viewer. Not for primary diagnosis.
-Exec=AppRun %F
+Exec=AppRun %U
 Icon=insula-dicom-viewer
 Categories=Graphics;MedicalSoftware;Science;
-MimeType=application/dicom;
+MimeType=application/dicom;x-scheme-handler/insula;
 Terminal=false
 X-AppImage-Version=$VERSION
 DESK

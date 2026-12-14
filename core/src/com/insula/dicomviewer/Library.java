@@ -44,6 +44,10 @@ public final class Library {
         public String sopUid, sopClass, studyUid, seriesUid, frameOfRef, patientName, patientId, birthDate, sex, age,
                 studyDate, studyTime, studyDesc, accession, seriesDesc, modality, bodyPart, institution, ts;
         public int seriesNumber, instanceNumber, frames, rows, cols;
+        /** Image Type (0008,0008), Echo Number (0018,0086), and diffusion b-value (0018,9087; -1 when absent), for splitting mixed series. */
+        public String imageType = "";
+        public int echo;
+        public double bValue = -1;
         public boolean burnedIn, hasPixels;
         public double frameTime;
         /** Frame Time Vector (0018,1065): ms from the previous frame to each frame (entry 0 is 0), or null. */
@@ -85,6 +89,9 @@ public final class Library {
             i.instanceNumber = ds.getInt(0x00200013, 0);
             i.frames = Math.max(1, ds.getInt(0x00280008, 1));
             i.rows = ds.getInt(0x00280010, 0);
+            i.imageType = ds.str(0x00080008).toUpperCase(java.util.Locale.ROOT);
+            i.echo = ds.getInt(0x00180086, 0);
+            i.bValue = ds.getDouble(0x00189087, -1);
             i.cols = ds.getInt(0x00280011, 0);
             i.burnedIn = "YES".equalsIgnoreCase(ds.getString(0x00280301));
             i.frameTime = ds.getDouble(0x00181063, 0);
@@ -226,7 +233,28 @@ public final class Library {
         private List<SliceRef> slices;
 
         Series(ImageInfo i, Study s) { uid = i.seriesUid; desc = i.seriesDesc; modality = i.modality; number = i.seriesNumber; bodyPart = i.bodyPart; study = s; }
-        synchronized void add(ImageInfo i) { images.add(i); slices = null; }
+        /** A part of a mixed series (see parts()). */
+        Series(Series base, String uid, String suffix, List<ImageInfo> imgs) {
+            this.uid = uid; desc = base.desc.isEmpty() ? suffix : base.desc + " · " + suffix; modality = base.modality; number = base.number;
+            bodyPart = base.bodyPart; study = base.study; partOf = base; images.addAll(imgs);
+        }
+        /** The whole series this is a part of, or null. */
+        public Series partOf;
+        private List<Series> parts;
+        synchronized void add(ImageInfo i) { images.add(i); slices = null; parts = null; }
+
+        /**
+         * The stacks to show for this series. A series that mixes localizers with the real images, several
+         * orientations (a three-plane scout, or MR stacks angled at each disc), image sizes, echoes, or diffusion
+         * b-values is split into one part per stack; anything else is just this series. Parts keep this series'
+         * images (no files change) and get their own UIDs (this UID + "#" + a stable key), so they can be looked up.
+         */
+        public synchronized List<Series> parts() {
+            if (parts != null) return parts;
+            parts = Grouping.split(this);
+            if (parts.size() > 1) synchronized (Library.class) { for (Series p : parts) seriesMap.put(p.uid, p); }
+            return parts;
+        }
         public synchronized List<SliceRef> slices() { if (slices == null) slices = build(); return slices; }
         synchronized void invalidate() { slices = null; }
         public String label() { return "Series " + number + (desc.isEmpty() ? "" : ": " + desc); }
@@ -389,7 +417,25 @@ public final class Library {
         return l;
     }
 
-    public static synchronized Series series(String uid) { return seriesMap.get(uid); }
+    public static Series series(String uid) {
+        Series s;
+        synchronized (Library.class) { s = seriesMap.get(uid); }
+        if (s == null && uid != null && uid.indexOf('#') > 0) {
+            Series base;
+            synchronized (Library.class) { base = seriesMap.get(uid.substring(0, uid.indexOf('#'))); }
+            if (base != null) for (Series p : base.parts()) if (p.uid.equals(uid)) return p;
+        }
+        return s;
+    }
+
+    /** The series of a study as stacks to show: mixed series are split into their parts. */
+    public static List<Series> displaySeries(Study st) {
+        List<Series> out = new ArrayList<>();
+        List<Series> all;
+        synchronized (Library.class) { all = new ArrayList<>(st.series); }
+        for (Series se : all) out.addAll(se.parts());
+        return out;
+    }
 
     /** Reads the library at start-up, several files at a time (header only, unless the header is very long). */
     public static void scan(final Progress p) {
@@ -637,6 +683,19 @@ public final class Library {
     static final ExecutorService THUMB = Executors.newSingleThreadExecutor(daemon("insula-thumbs"));
     static volatile int gen;
     static final Map<String, Object> thumbs = Collections.synchronizedMap(new HashMap<String, Object>());
+
+    /**
+     * Memory budget for one large job (an MPR or 3D volume) that wants about want bytes: what is free now, at most
+     * half the heap. When that's too little, the image cache is dropped first (it refills as images are viewed).
+     * Keeps big stacks from running the phone or computer out of memory while other images are cached.
+     */
+    public static long bigJobBudget(long want) {
+        Runtime r = Runtime.getRuntime();
+        long max = r.maxMemory();
+        long free = max - (r.totalMemory() - r.freeMemory());
+        if (free < want + max / 8) { clearCache(); System.gc(); free = max - (r.totalMemory() - r.freeMemory()); }
+        return Math.max(16L << 20, Math.min(max / 2, (long) (free * 0.75)));
+    }
 
     public static void clearCache() {
         synchronized (cache) { cache.clear(); cacheBytes = 0; }

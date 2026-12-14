@@ -125,7 +125,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         if (v != null && v.isDisplayable()) {
             v.toFront();
             v.requestFocus();
-            if (seriesUid != null) { Library.Series se = Library.series(seriesUid); if (se != null) v.load(v.active, se); }
+            if (seriesUid != null) { Library.Series se = Library.series(seriesUid); if (se != null && se.parts().size() > 1) se = se.parts().get(0); if (se != null) v.load(v.active, se); }
             return;
         }
         v = new DeskViewer(s, seriesUid);
@@ -140,7 +140,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         study = s;
         setIconImages(DeskMain.icons());
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        for (Library.Series se : study.series) if (!se.slices().isEmpty()) seriesList.add(se);
+        for (Library.Series se : Library.displaySeries(study)) if (!se.slices().isEmpty()) seriesList.add(se);
         teacher = DeskActions.prefs().getBoolean("teacher", false);
         hang = startSeries == null;
         fps = DeskActions.prefs().getInt("fps", 10);
@@ -191,6 +191,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         keys(root);
 
         Library.Series first = startSeries != null ? Library.series(startSeries) : (seriesList.isEmpty() ? null : seriesList.get(0));
+        if (first != null && first.parts().size() > 1) first = first.parts().get(0);
         if (first != null && !first.slices().isEmpty()) load(0, first);
         buildStrip();
         applyLayout(0);
@@ -1285,6 +1286,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         if (mprVol != null && mprVolSeries == se) { then.accept(mprVol); return; }
         DeskUi.Busy pd = new DeskUi.Busy(this, "Preparing MPR…");
         pd.setVisible(true);
+        mprVol = null; mprVolSeries = null;   // let the previous volume go before building the next
         DeskActions.bg(() -> {
             Volume v = null;
             String err = null;
@@ -1297,6 +1299,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
                 pd.close();
                 if (fe != null || fv == null) { DeskUi.info(this, "MPR", fe == null ? "This series can't be reformatted." : fe); return; }
                 mprVol = fv; mprVolSeries = se;
+                if (fv.downsample > 1) DeskUi.toast(this, "Large series: MPR at 1/" + fv.downsample + " in-plane resolution to fit in memory.");
                 then.accept(fv);
             });
         });
@@ -1409,7 +1412,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     /** Called when series were added to this study (for example a saved MPR reformat). */
     void seriesChanged() {
         seriesList.clear();
-        for (Library.Series se : study.series) if (!se.slices().isEmpty()) seriesList.add(se);
+        for (Library.Series se : Library.displaySeries(study)) if (!se.slices().isEmpty()) seriesList.add(se);
         buildStrip();
     }
 

@@ -377,7 +377,7 @@ final class Volume {
         double[] slab = mul(sub(gN.pos, g0.pos), 1.0 / (nz - 1));
         if (len(slab) < 1e-3) throw new Exception("All slices share one position; MPR is not possible.");
         int w = i0.cols, h = i0.rows, ds = 1;
-        long budget = Runtime.getRuntime().maxMemory() / 3;
+        long budget = Library.bigJobBudget((long) w * h * nz * 2);
         while ((long) (w / ds) * (h / ds) * nz * 2 > budget && ds < 8) ds *= 2;
         int nx = w / ds, ny = h / ds;
         double sx = (g0.colSp > 0 ? g0.colSp : 1) * ds, sy = (g0.rowSp > 0 ? g0.rowSp : 1) * ds;

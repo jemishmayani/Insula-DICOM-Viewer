@@ -49,7 +49,8 @@ final class Vol3D {
         for (double[] p : v.corners()) for (int a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], p[a]); hi[a] = Math.max(hi[a], p[a]); }
         double ex = hi[0] - lo[0] + v.minSp, ey = hi[1] - lo[1] + v.minSp, ez = hi[2] - lo[2] + v.minSp;
         int maxDim = TIERS[tier][0];
-        long budget = TIERS[tier][1];
+        // Voxels plus tissue labels and working copies take about 6 bytes each.
+        long budget = Math.max(1_000_000, Math.min(TIERS[tier][1], Library.bigJobBudget((long) TIERS[tier][1] * 6) / 6));
         double s = Math.max(v.minSp, Math.max(ex, Math.max(ey, ez)) / maxDim);
         while ((long) Math.ceil(ex / s) * (long) Math.ceil(ey / s) * (long) Math.ceil(ez / s) > budget) s *= 1.05;
         final int nx = Math.max(2, (int) Math.ceil(ex / s)), ny = Math.max(2, (int) Math.ceil(ey / s)), nz = Math.max(2, (int) Math.ceil(ez / s));

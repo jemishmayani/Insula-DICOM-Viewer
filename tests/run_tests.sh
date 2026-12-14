@@ -102,6 +102,11 @@ formats() {
   $JAVA -Dwork="$WORK" -Dsamples="$WORK/formats" -cp "$CP" com.insula.dicomviewer.FormatsTest
 }
 step "Overlays, ultrasound calibration, reports, damaged files" formats
+grouping() {
+  python3 $T/python/make_mixed_series.py "$WORK/mixed" > /dev/null || return 1
+  $JAVA -Dwork="$WORK" -Dsamples="$WORK/mixed" -cp "$CP" com.insula.dicomviewer.GroupingTest
+}
+step "Mixed series split into stacks (localizers, echoes, b-values, angles)" grouping
 docs_versions() {
   V=$(cat desktop/VERSION)
   bad=0

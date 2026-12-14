@@ -141,7 +141,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             if (s != null) { study = s.study; startSeries = s.uid; }
         }
         if (study == null) { finish(); return; }
-        for (Library.Series s : study.series) if (!s.slices().isEmpty()) seriesList.add(s);
+        for (Library.Series s : Library.displaySeries(study)) if (!s.slices().isEmpty()) seriesList.add(s);
         teacher = Ui.prefs(this).getBoolean("teacher", false);
         fps = Ui.prefs(this).getInt("fps", 10);
         recordedSpeed = Ui.prefs(this).getBoolean("cine_recorded", true);
@@ -211,6 +211,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         setContentView(root);
 
         Library.Series first = startSeries != null ? Library.series(startSeries) : (seriesList.isEmpty() ? null : seriesList.get(0));
+        if (first != null && first.parts().size() > 1) first = first.parts().get(0);
         if (first != null && !first.slices().isEmpty()) load(0, first);
         buildStrip();
         applyLayout(0);
@@ -235,7 +236,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         super.onResume();
         if (study == null || strip == null) return;
         List<Library.Series> now = new ArrayList<>();
-        for (Library.Series s : study.series) if (!s.slices().isEmpty()) now.add(s);
+        for (Library.Series s : Library.displaySeries(study)) if (!s.slices().isEmpty()) now.add(s);
         if (now.size() != seriesList.size()) {
             seriesList.clear();
             seriesList.addAll(now);
@@ -1962,6 +1963,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                         try { b.dismiss(); } catch (Exception ignored) { }
                         if (fe != null || fv == null) { Ui.toast(ViewerActivity.this, fe == null ? "This series can't be reformatted." : fe); return; }
                         mprVol = fv; mprVolSeries = se;
+                        if (fv.downsample > 1) Ui.toast(ViewerActivity.this, "Large series: MPR at 1/" + fv.downsample + " in-plane resolution to fit in memory.");
                         then.ready(fv);
                     }
                 });

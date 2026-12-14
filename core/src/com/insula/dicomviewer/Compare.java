@@ -77,7 +77,7 @@ final class Compare {
     static Library.Series bestMatch(Library.Series ref, Library.Study other) {
         Library.Series best = null;
         double bs = -1;
-        for (Library.Series c : other.series) {
+        for (Library.Series c : Library.displaySeries(other)) {
             double sc = score(ref, c);
             if (sc > bs) { bs = sc; best = c; }
         }

@@ -132,7 +132,7 @@ final class DeskUi {
         public Dimension getPreferredSize() {
             if (isPreferredSizeSet()) return super.getPreferredSize();
             FontMetrics fm = getFontMetrics(getFont());
-            if (kind == TOOL) return compact ? new Dimension(40, 54) : new Dimension(Math.max(52, (text == null ? 0 : fm.stringWidth(text)) + 14), 54);
+            if (kind == TOOL) return compact ? new Dimension(42, 54) : new Dimension(Math.max(50, (text == null ? 0 : fm.stringWidth(text)) + 15), 54);
             int w = 0;
             if (iconName != null) w += 20;
             if (text != null && !text.isEmpty()) w += (iconName != null ? 8 : 0) + fm.stringWidth(text);
@@ -144,6 +144,12 @@ final class DeskUi {
             Graphics2D g = (Graphics2D) g0.create();
             aa(g);
             int w = getWidth(), h = getHeight();
+            if (kind == TOOL) {
+                toolBox(g, 0, w, h, on, hover, down, isEnabled());
+                toolContent(g, this, iconName, text, 0, w, h, on || hover, compact, iconColor, isEnabled());
+                g.dispose();
+                return;
+            }
             Color bg = null;
             if (kind == PRIMARY) bg = !isEnabled() ? new Color(0x2C3E52) : down ? BTN_ON.darker() : hover ? new Color(0x2A86E0) : BTN_ON;
             else if (on) bg = BTN_ON;
@@ -163,6 +169,35 @@ final class DeskUi {
                 if (tw > 0) { g.setColor(fg); g.drawString(text, x, (h - fm.getHeight()) / 2 + fm.getAscent()); }
             }
             g.dispose();
+        }
+    }
+
+    // ---------------- toolbar buttons: one look everywhere ----------------
+    static final Color TOOL_FILL = new Color(0x2E2E32), TOOL_EDGE = new Color(0x4A4A50), TOOL_EDGE_HOVER = new Color(0x606068);
+
+    /** The outlined, lightly filled box of a toolbar button (x0..x0+w), so every tool reads as a button before it's touched. */
+    static java.awt.geom.RoundRectangle2D toolShape(int x0, int w, int h) { return new RoundRectangle2D.Float(x0 + 2.5f, 3.5f, w - 5, h - 7, 12, 12); }
+
+    static void toolBox(Graphics2D g, int x0, int w, int h, boolean on, boolean hover, boolean down, boolean enabled) {
+        java.awt.geom.RoundRectangle2D box = toolShape(x0, w, h);
+        g.setColor(on ? (down ? BTN_ON.darker() : BTN_ON) : down ? CARD : hover && enabled ? BTN_HOVER : TOOL_FILL);
+        g.fill(box);
+        g.setColor(on ? BTN_ON : hover && enabled ? TOOL_EDGE_HOVER : TOOL_EDGE);
+        g.setStroke(new BasicStroke(1f));
+        g.draw(box);
+    }
+
+    /** Icon above its label, centred as one block inside the box (or the icon alone when compact). */
+    static void toolContent(Graphics2D g, Component c, String icon, String text, int x0, int w, int h, boolean lit, boolean compact, Color iconColor, boolean enabled) {
+        g.setFont(font(11.5f, Font.PLAIN));
+        FontMetrics fm = g.getFontMetrics();
+        boolean label = text != null && !compact;
+        int block = 22 + (label ? 3 + fm.getAscent() + fm.getDescent() : 0);
+        int top = 3 + (h - 6 - block) / 2;
+        if (icon != null) new DeskIcons(icon, 22, enabled ? (lit ? TEXT : iconColor) : LINE).paintIcon(c, g, x0 + (w - 22) / 2, top);
+        if (label) {
+            g.setColor(enabled ? (lit ? TEXT : SUB) : LINE);
+            g.drawString(text, x0 + (w - fm.stringWidth(text)) / 2f, top + 22 + 3 + fm.getAscent());
         }
     }
 

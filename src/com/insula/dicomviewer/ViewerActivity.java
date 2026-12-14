@@ -1193,8 +1193,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
 
     void qItem(String key, String icon, String label, View.OnClickListener l) {
         LinearLayout t = Ui.col(this);
-        t.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 5));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4));
         ImageView iv = Ui.iconView(this, icon, 22, Ui.TEXT);
         t.addView(iv);
         TextView tv = Ui.text(this, label, 11, Ui.SUB);
@@ -1204,8 +1204,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         t.addView(tv);
         t.setOnClickListener(l);
         Ui.tooltip(t, label);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 60), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 62), Ui.dp(this, 58));
+        lp.setMargins(Ui.dp(this, 3), Ui.dp(this, 2), Ui.dp(this, 3), Ui.dp(this, 2));
         quick.addView(t, lp);
         quickItems.put(key, t);
         setQuickOn(key, false);
@@ -1232,8 +1232,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         quick.removeView(main);
         LinearLayout group = Ui.row(this);
         GradientDrawable box = new GradientDrawable();
-        box.setColor(0xFF2E2E32);
-        box.setStroke(Math.max(1, Ui.dp(this, 1)), 0xFF55555C);
+        box.setColor(Ui.TOOL_FILL);
+        box.setStroke(Math.max(1, Ui.dp(this, 1)), Ui.TOOL_EDGE);
         box.setCornerRadius(Ui.dp(this, 12));
         group.setBackground(box);
         group.setPadding(Ui.dp(this, 1), Ui.dp(this, 1), Ui.dp(this, 1), Ui.dp(this, 1));
@@ -1244,21 +1244,22 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         llp.setMargins(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         group.addView(line, llp);
         LinearLayout t = Ui.col(this);
-        t.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         t.addView(Ui.iconView(this, "chevronu", 18, Ui.TEXT));
         TextView tv = Ui.text(this, value == null ? "" : value, 11, Ui.VALUE);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setPadding(0, Ui.dp(this, 4), 0, 0);
+        if (value == null) tv.setVisibility(View.GONE);
         t.addView(tv);
         t.setOnClickListener(onArrow);
         t.setContentDescription(tip);
         Ui.tooltip(t, tip);
         t.setBackground(Ui.ripple(sideRound(0x00000000, false)));
         group.addView(t, new LinearLayout.LayoutParams(Ui.dp(this, 34), ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        glp.setMargins(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 58));
+        glp.setMargins(Ui.dp(this, 3), Ui.dp(this, 2), Ui.dp(this, 3), Ui.dp(this, 2));
         quick.addView(group, at, glp);
         quickItems.put(arrowKey, t);
         grouped.add(mainKey);
@@ -1311,7 +1312,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     void setQuickOn(String key, boolean on) {
         LinearLayout t = quickItems.get(key);
         if (t == null) return;
-        t.setBackground(Ui.ripple(grouped.contains(key) ? sideRound(on ? Ui.BTN_ON : 0x00000000, true) : Ui.rounded(on ? Ui.BTN_ON : 0x00000000, Ui.dp(this, 10))));
+        t.setBackground(grouped.contains(key) ? Ui.ripple(sideRound(on ? Ui.BTN_ON : 0x00000000, true)) : Ui.toolBox(this, on));
         ((TextView) t.getChildAt(1)).setTextColor(on ? Ui.TEXT : Ui.SUB);
     }
 

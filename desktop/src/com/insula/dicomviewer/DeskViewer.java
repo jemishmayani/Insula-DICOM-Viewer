@@ -327,51 +327,44 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         void showMenu() { JPopupMenu m = menu.apply(this); if (m != null) m.show(this, 0, getHeight() - 2); }
         boolean overArrow() { return mouseX >= getWidth() - ARROW - 3; }
         public Dimension getPreferredSize() {
-            if (compact) return new Dimension(40 + (hasMain ? ARROW : ARROW - 6), 54);
+            if (compact) return new Dimension(42 + (hasMain ? ARROW : ARROW - 4), 54);
             int tw = text == null ? 0 : getFontMetrics(getFont()).stringWidth(text);
-            return new Dimension(Math.max(44, tw + 16) + (hasMain ? ARROW + 2 : ARROW - 6), 54);
+            return new Dimension(Math.max(44, tw + 15) + (hasMain ? ARROW + 1 : ARROW - 5), 54);
         }
         protected void paintComponent(Graphics g0) {
             Graphics2D c = (Graphics2D) g0.create();
             DeskUi.aa(c);
-            int w = getWidth(), h = getHeight(), top = 3, bh = h - 6, ax = w - ARROW - 3;
-            java.awt.geom.RoundRectangle2D box = new RoundRectangle2D.Float(1.5f, top + .5f, w - 3, bh - 1, 12, 12);
-            c.setColor(FILL);
+            int w = getWidth(), h = getHeight(), ax = w - ARROW - 3;
+            java.awt.geom.RoundRectangle2D box = DeskUi.toolShape(0, w, h);
+            c.setColor(DeskUi.TOOL_FILL);
             c.fill(box);
             Shape old = c.getClip();
             c.clip(box);
             boolean hm = hover && hasMain && !overArrow(), ha = hover && (overArrow() || !hasMain);
-            if (on && hasMain) { c.setColor(down && !overArrow() ? DeskUi.BTN_ON.darker() : DeskUi.BTN_ON); c.fillRect(0, 0, ax, h); }
+            if (on) { c.setColor(down && !overArrow() ? DeskUi.BTN_ON.darker() : DeskUi.BTN_ON); c.fillRect(0, 0, hasMain ? ax : w, h); }
             else if (hm || (!hasMain && hover)) { c.setColor(down ? DeskUi.CARD : DeskUi.BTN_HOVER); c.fillRect(0, 0, hasMain ? ax : w, h); }
             if (ha && hasMain) { c.setColor(down ? DeskUi.CARD : DeskUi.BTN_HOVER); c.fillRect(ax, 0, w - ax, h); }
-            if (on && !hasMain) { c.setColor(DeskUi.BTN_ON); c.fillRect(0, 0, w, h); }
             c.setClip(old);
-            c.setColor(hover ? new Color(0x5C5C63) : EDGE);
+            c.setColor(on ? DeskUi.BTN_ON : hover ? DeskUi.TOOL_EDGE_HOVER : DeskUi.TOOL_EDGE);
             c.setStroke(new BasicStroke(1f));
             c.draw(box);
-            if (hasMain) { c.setColor(EDGE); c.fillRect(ax, top + 8, 1, bh - 16); }
-            c.dispose();
-            // Icon and label, centred in the main part.
-            Graphics2D g = (Graphics2D) g0.create();
-            DeskUi.aa(g);
-            int mw = hasMain ? ax : w - ARROW + 4;
-            g.setFont(getFont());
-            FontMetrics fm = g.getFontMetrics();
-            boolean lit = on || hover;
-            if (iconName != null) new DeskIcons(iconName, 22, isEnabled() ? (lit ? DeskUi.TEXT : iconColor) : DeskUi.LINE).paintIcon(this, g, (mw - 22) / 2, compact ? (h - 22) / 2 : 7);
-            if (text != null && !compact) { g.setColor(lit ? DeskUi.TEXT : DeskUi.SUB); g.drawString(text, (mw - fm.stringWidth(text)) / 2, h - 9); }
-            // The arrow (and the current value under it).
-            int cx = hasMain ? ax + (w - ax) / 2 : w - ARROW / 2 - 4;
+            if (hasMain) { c.setColor(DeskUi.TOOL_EDGE); c.fillRect(ax, 12, 1, h - 24); }
+            int mw = hasMain ? ax : w - ARROW + 2;
+            DeskUi.toolContent(c, this, iconName, text, 2, mw - 2, h, on || hover, compact, iconColor, isEnabled());
+            // The arrow, with the current value under it (the loop speed, say), aligned with the icon and label rows.
+            int cx = hasMain ? ax + (w - ax) / 2 - 1 : w - ARROW / 2 - 6;
             String v = value == null ? null : value.get();
-            int iy = compact ? (h - 11) / 2 : (v != null ? 11 : 13);
-            new DeskIcons("chevron", 11, ha || lit ? DeskUi.TEXT : DeskUi.SUB).paintIcon(this, g, cx - 5, iy);
+            c.setFont(DeskUi.font(11.5f, Font.PLAIN));
+            FontMetrics fm = c.getFontMetrics();
+            int block = 22 + (compact ? 0 : 3 + fm.getAscent() + fm.getDescent()), top = 3 + (h - 6 - block) / 2;
+            new DeskIcons("chevron", 11, ha || on || hover ? DeskUi.TEXT : DeskUi.SUB).paintIcon(this, c, cx - 5, top + 6);
             if (v != null && !compact) {
-                g.setFont(DeskUi.font(10f, Font.PLAIN));
-                FontMetrics f2 = g.getFontMetrics();
-                g.setColor(DeskUi.VALUE);
-                g.drawString(v, cx - f2.stringWidth(v) / 2, h - 9);
+                c.setFont(DeskUi.font(10f, Font.PLAIN));
+                FontMetrics f2 = c.getFontMetrics();
+                c.setColor(on && !hasMain ? DeskUi.TEXT : DeskUi.VALUE);
+                c.drawString(v, cx - f2.stringWidth(v) / 2f, top + 22 + 3 + fm.getAscent());
             }
-            g.dispose();
+            c.dispose();
         }
     }
 

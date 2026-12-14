@@ -531,8 +531,8 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
 
     void qItem(String key, String icon, String label, View.OnClickListener l) {
         LinearLayout t = Ui.col(this);
-        t.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 5));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4));
         t.addView(Ui.iconView(this, icon, 22, Ui.TEXT));
         TextView tv = Ui.text(this, label, 11, Ui.SUB);
         tv.setGravity(Gravity.CENTER);
@@ -541,16 +541,17 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         t.addView(tv);
         t.setOnClickListener(l);
         Ui.tooltip(t, label);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 60), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 62), Ui.dp(this, 58));
+        lp.setMargins(Ui.dp(this, 3), Ui.dp(this, 2), Ui.dp(this, 3), Ui.dp(this, 2));
         quick.addView(t, lp);
         quickItems.put(key, t);
+        setOn(key, false);
     }
 
     void setOn(String key, boolean on) {
         LinearLayout t = quickItems.get(key);
         if (t == null) return;
-        t.setBackground(Ui.ripple(Ui.rounded(on ? Ui.BTN_ON : 0x00000000, Ui.dp(this, 10))));
+        t.setBackground(Ui.toolBox(this, on));
         ((TextView) t.getChildAt(1)).setTextColor(on ? Ui.TEXT : Ui.SUB);
     }
 

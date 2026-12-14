@@ -128,6 +128,17 @@ final class Ui {
     }
 
     /** Round icon tool button; long-press shows its name. */
+    static final int TOOL_FILL = 0xFF2E2E32, TOOL_EDGE = 0xFF55555C;
+
+    /** The outlined box of a bottom-bar tool (icon above label), the same on every screen; blue while on. */
+    static android.graphics.drawable.Drawable toolBox(Context c, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? BTN_ON : TOOL_FILL);
+        g.setStroke(Math.max(1, dp(c, 1)), on ? BTN_ON : TOOL_EDGE);
+        g.setCornerRadius(dp(c, 12));
+        return ripple(g);
+    }
+
     static ImageButton toolBtn(Context c, String icon, String label, View.OnClickListener l) {
         ImageButton b = new ImageButton(c);
         b.setImageDrawable(new Icons(icon, TEXT));

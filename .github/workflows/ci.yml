@@ -148,7 +148,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "25"   # 22+ compiles the GPU renderer for 3D (foreign-function interface); the app itself targets 17
@@ -206,24 +206,18 @@ jobs:
           path: desktop/out/dist/*
           if-no-files-found: error
 
-  # Adds the desktop installers to the release that publish-prebuilt (or build) created for a version tag.
-  publish-desktop:
-    needs: [desktop, publish-prebuilt]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: desktop-*
-          path: dist
-          merge-multiple: true
-
-      - name: Checksums
-        run: |
-          cd dist && ls -la && sha256sum InsulaDICOMViewer-* > SHA256SUMS-desktop.txt && cat SHA256SUMS-desktop.txt
-
+      # Each system attaches its own installers as soon as they're built, so a slow or missing runner (Apple-silicon
+      # Macs are often queued) delays only its own files, never the others. Checksums go in SHA256SUMS-<system>.txt,
+      # which the in-app updater reads alongside the others.
       - name: Attach to release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd desktop/out/dist
+          OS_NAME="${{ matrix.os }}"
+          sha256sum InsulaDICOMViewer-* > "SHA256SUMS-desktop-$OS_NAME.txt" 2>/dev/null || shasum -a 256 InsulaDICOMViewer-* > "SHA256SUMS-desktop-$OS_NAME.txt"
+          cat "SHA256SUMS-desktop-$OS_NAME.txt"
+          # The release is created by publish-prebuilt (a few minutes after the tag); wait for it.
+          for i in $(seq 1 60); do gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break; sleep 20; done
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber InsulaDICOMViewer-* "SHA256SUMS-desktop-$OS_NAME.txt"

@@ -1199,37 +1199,65 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     }
 
     /**
-     * The dropdown arrow fused to the right of Play: shows the loop speed and opens the speed list. Play and the arrow
-     * share one rounded background, like a split button.
+     * The arrow next to Play, joined to it as one visible split button: an outlined, lightly filled box with a thin
+     * line between the two parts, so it reads as a button (and its arrow as part of it) before it's touched. The left
+     * part plays or pauses and fills blue while playing; the arrow, pointing up because its panel opens upwards,
+     * shows the loop speed and opens the speed panel.
      */
     void speedArrow() {
         LinearLayout play = quickItems.get("play");
-        LinearLayout.LayoutParams plp = (LinearLayout.LayoutParams) play.getLayoutParams();
-        plp.setMargins(Ui.dp(this, 2), 0, 0, 0);
-        play.setLayoutParams(plp);
+        int at = quick.indexOfChild(play);
+        quick.removeView(play);
+        LinearLayout group = Ui.row(this);
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(0xFF2E2E32);
+        box.setStroke(Math.max(1, Ui.dp(this, 1)), 0xFF55555C);
+        box.setCornerRadius(Ui.dp(this, 12));
+        group.setBackground(box);
+        group.setPadding(Ui.dp(this, 1), Ui.dp(this, 1), Ui.dp(this, 1), Ui.dp(this, 1));
+        group.addView(play, new LinearLayout.LayoutParams(Ui.dp(this, 56), ViewGroup.LayoutParams.MATCH_PARENT));
+        View line = new View(this);
+        line.setBackgroundColor(0xFF55555C);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Math.max(1, Ui.dp(this, 1)), ViewGroup.LayoutParams.MATCH_PARENT);
+        llp.setMargins(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        group.addView(line, llp);
         LinearLayout t = Ui.col(this);
         t.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 5));
-        t.addView(Ui.iconView(this, "chevronu", 16, Ui.TEXT));
-        TextView tv = Ui.text(this, String.valueOf(fps), 10, Ui.SUB);
+        t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        t.addView(Ui.iconView(this, "chevronu", 18, Ui.TEXT));
+        TextView tv = Ui.text(this, String.valueOf(fps), 11, Ui.VALUE);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
-        tv.setPadding(0, Ui.dp(this, 5), 0, 0);
+        tv.setPadding(0, Ui.dp(this, 4), 0, 0);
         t.addView(tv);
         t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { speedPicker(); } });
         t.setContentDescription("Loop speed");
-        Ui.tooltip(t, "Loop speed");
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 30), ViewGroup.LayoutParams.MATCH_PARENT);
-        lp.setMargins(0, 0, Ui.dp(this, 2), 0);
-        quick.addView(t, lp);
+        Ui.tooltip(t, "Loop speed and mode");
+        t.setBackground(Ui.ripple(sideRound(0x00000000, false)));
+        group.addView(t, new LinearLayout.LayoutParams(Ui.dp(this, 36), ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.setMargins(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
+        quick.addView(group, at, glp);
         quickItems.put("speed", t);
-        t.setBackground(Ui.ripple(Ui.rounded(0x00000000, Ui.dp(this, 10))));
+        grouped.add("play");
+        setQuickOn("play", loop);
+    }
+
+    final java.util.Set<String> grouped = new java.util.HashSet<>();
+
+    /** A rounded rectangle with only its left (or right) corners rounded, for the two halves of a split button. */
+    GradientDrawable sideRound(int color, boolean left) {
+        float r = Ui.dp(this, 11);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadii(left ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{0, 0, r, r, r, r, 0, 0});
+        return d;
     }
 
     void setQuickOn(String key, boolean on) {
         LinearLayout t = quickItems.get(key);
         if (t == null) return;
-        t.setBackground(Ui.ripple(Ui.rounded(on ? Ui.BTN_ON : 0x00000000, Ui.dp(this, 10))));
+        t.setBackground(Ui.ripple(grouped.contains(key) ? sideRound(on ? Ui.BTN_ON : 0x00000000, true) : Ui.rounded(on ? Ui.BTN_ON : 0x00000000, Ui.dp(this, 10))));
         ((TextView) t.getChildAt(1)).setTextColor(on ? Ui.TEXT : Ui.SUB);
     }
 
@@ -1240,8 +1268,6 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         setQuickOn("window", !railOpen && tool == DicomView.T_WL);
         setQuickOn("measure", railOpen);
         setQuickOn("play", loop);
-        LinearLayout arrow = quickItems.get("speed");
-        if (arrow != null) arrow.setBackground(Ui.ripple(Ui.rounded(loop ? Ui.BTN_ON : 0x00000000, Ui.dp(this, 10))));
         LinearLayout p = quickItems.get("play");
         ((ImageView) p.getChildAt(0)).setImageDrawable(new Icons(loop ? "pause" : "play", Ui.TEXT));
         ((TextView) p.getChildAt(1)).setText(loop ? "Pause" : "Play");

@@ -244,6 +244,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         split(q, "layout", "lay4", "Layout", "Viewports: pick rows and columns (up to 4 × 4)", null, this::layoutPopup);
         qItem(q, "prevf", "prevframe", "Back", "Previous frame (comma)", e -> frameStep(-1));
         split(q, "play", "movie", "Movie", "Play the series (Space). Arrow: speed, loop or rock, frame by frame", e -> setLoop(!loop), this::movieMenu);
+        ((Split) quick.get("play")).value = () -> { DeskView v = av(); return recordedSpeed && v != null && v.prov != null && Dsa.timed(v.prov) ? "Rec" : String.valueOf(fps); };
         qItem(q, "nextf", "nextframe", "Next", "Next frame (full stop)", e -> frameStep(1));
         q.add(sep());
         qItem(q, "scroll", "layers", "Stack", "Left button scrolls through images (S)", e -> selectTool(DeskView.T_SCROLL));
@@ -296,32 +297,80 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     }
 
     /**
-     * A toolbar button with a menu: clicking the icon runs the main action; the small arrow (or a right-click) opens the
-     * menu. Without a main action, any click opens the menu.
+     * A toolbar button with a menu, drawn as one visible, outlined button so it reads as clickable before it's touched.
+     * With a main action it has two parts split by a thin line: the left part runs the action (and fills blue while
+     * the tool is on), the right part (or a right-click) opens the menu; each part lights up on its own under the
+     * mouse. Without a main action, the whole button opens the menu. The arrow points down, the way the menu opens,
+     * and can show the current value under it (the loop speed, say).
      */
     static final class Split extends DeskUi.Btn {
+        static final int ARROW = 16;
+        static final Color EDGE = new Color(0x4A4A50), FILL = new Color(0x2E2E32);
         final java.util.function.Function<Component, JPopupMenu> menu;
-        int pressX;
+        final boolean hasMain;
+        java.util.function.Supplier<String> value;
+        int pressX, mouseX = -1;
         Split(String text, String icon, ActionListener main, java.util.function.Function<Component, JPopupMenu> menu) {
             super(text, icon, TOOL, null);
             this.menu = menu;
-            action = e -> { if (main == null || pressX > getWidth() - 16) showMenu(); else main.actionPerformed(e); };
+            this.hasMain = main != null;
+            action = e -> { if (!hasMain || pressX > getWidth() - ARROW - 3) showMenu(); else main.actionPerformed(e); };
             addMouseListener(new MouseAdapter() {
                 public void mousePressed(MouseEvent e) { pressX = e.getX(); if (SwingUtilities.isRightMouseButton(e)) showMenu(); }
+                public void mouseExited(MouseEvent e) { mouseX = -1; repaint(); }
+            });
+            addMouseMotionListener(new MouseMotionAdapter() {
+                public void mouseMoved(MouseEvent e) { mouseX = e.getX(); repaint(); }
             });
         }
-        void showMenu() { JPopupMenu m = menu.apply(this); if (m != null) m.show(this, 0, getHeight()); }
-        public Dimension getPreferredSize() { Dimension d = super.getPreferredSize(); return new Dimension(d.width + (compact ? 8 : 12), d.height); }
+        void showMenu() { JPopupMenu m = menu.apply(this); if (m != null) m.show(this, 0, getHeight() - 2); }
+        boolean overArrow() { return mouseX >= getWidth() - ARROW - 3; }
+        public Dimension getPreferredSize() {
+            if (compact) return new Dimension(40 + (hasMain ? ARROW : ARROW - 6), 54);
+            int tw = text == null ? 0 : getFontMetrics(getFont()).stringWidth(text);
+            return new Dimension(Math.max(44, tw + 16) + (hasMain ? ARROW + 2 : ARROW - 6), 54);
+        }
         protected void paintComponent(Graphics g0) {
-            Graphics2D g = (Graphics2D) g0.create();
-            g.translate(-6, 0);
-            super.paintComponent(g);
-            g.dispose();
             Graphics2D c = (Graphics2D) g0.create();
             DeskUi.aa(c);
-            int w = getWidth();
-            new DeskIcons("chevron", 11, hover ? DeskUi.TEXT : DeskUi.SUB).paintIcon(this, c, w - 14, compact ? (getHeight() - 11) / 2 : 13);
+            int w = getWidth(), h = getHeight(), top = 3, bh = h - 6, ax = w - ARROW - 3;
+            java.awt.geom.RoundRectangle2D box = new RoundRectangle2D.Float(1.5f, top + .5f, w - 3, bh - 1, 12, 12);
+            c.setColor(FILL);
+            c.fill(box);
+            Shape old = c.getClip();
+            c.clip(box);
+            boolean hm = hover && hasMain && !overArrow(), ha = hover && (overArrow() || !hasMain);
+            if (on && hasMain) { c.setColor(down && !overArrow() ? DeskUi.BTN_ON.darker() : DeskUi.BTN_ON); c.fillRect(0, 0, ax, h); }
+            else if (hm || (!hasMain && hover)) { c.setColor(down ? DeskUi.CARD : DeskUi.BTN_HOVER); c.fillRect(0, 0, hasMain ? ax : w, h); }
+            if (ha && hasMain) { c.setColor(down ? DeskUi.CARD : DeskUi.BTN_HOVER); c.fillRect(ax, 0, w - ax, h); }
+            if (on && !hasMain) { c.setColor(DeskUi.BTN_ON); c.fillRect(0, 0, w, h); }
+            c.setClip(old);
+            c.setColor(hover ? new Color(0x5C5C63) : EDGE);
+            c.setStroke(new BasicStroke(1f));
+            c.draw(box);
+            if (hasMain) { c.setColor(EDGE); c.fillRect(ax, top + 8, 1, bh - 16); }
             c.dispose();
+            // Icon and label, centred in the main part.
+            Graphics2D g = (Graphics2D) g0.create();
+            DeskUi.aa(g);
+            int mw = hasMain ? ax : w - ARROW + 4;
+            g.setFont(getFont());
+            FontMetrics fm = g.getFontMetrics();
+            boolean lit = on || hover;
+            if (iconName != null) new DeskIcons(iconName, 22, isEnabled() ? (lit ? DeskUi.TEXT : iconColor) : DeskUi.LINE).paintIcon(this, g, (mw - 22) / 2, compact ? (h - 22) / 2 : 7);
+            if (text != null && !compact) { g.setColor(lit ? DeskUi.TEXT : DeskUi.SUB); g.drawString(text, (mw - fm.stringWidth(text)) / 2, h - 9); }
+            // The arrow (and the current value under it).
+            int cx = hasMain ? ax + (w - ax) / 2 : w - ARROW / 2 - 4;
+            String v = value == null ? null : value.get();
+            int iy = compact ? (h - 11) / 2 : (v != null ? 11 : 13);
+            new DeskIcons("chevron", 11, ha || lit ? DeskUi.TEXT : DeskUi.SUB).paintIcon(this, g, cx - 5, iy);
+            if (v != null && !compact) {
+                g.setFont(DeskUi.font(10f, Font.PLAIN));
+                FontMetrics f2 = g.getFontMetrics();
+                g.setColor(DeskUi.VALUE);
+                g.drawString(v, cx - f2.stringWidth(v) / 2, h - 9);
+            }
+            g.dispose();
         }
     }
 
@@ -1607,11 +1656,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     /** The speed button next to Movie: the frame rate, or "Recorded" when the run plays at its recorded speed. */
     void updateSpeedLabel() {
-        DeskUi.Btn b = quick.get("speed");
-        if (b == null) return;
-        DeskView v = av();
-        boolean rec = recordedSpeed && v != null && v.prov != null && Dsa.timed(v.prov);
-        b.setText(rec ? "Recorded" : fps + " fps");
+        DeskUi.Btn b = quick.get("play");
+        if (b != null) b.repaint();
     }
 
     void setLoop(boolean on) {

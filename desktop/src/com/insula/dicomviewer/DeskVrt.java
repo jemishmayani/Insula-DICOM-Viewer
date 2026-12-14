@@ -89,7 +89,7 @@ final class DeskVrt extends JFrame {
         qItem(q, "display", "brightness", "Display", "Rendering mode, lighting, quality", e -> displayPanel());
         qItem(q, "undo", "undo", "Undo", "Undo the last edit (Ctrl+Z)", e -> undoLast());
         q.add(DeskViewer.sep());
-        qItem(q, "capture", "camera", "Capture", "Save, copy, or add images to the study", e -> captureMenu((Component) e.getSource()));
+        { DeskUi.Btn cb = new DeskViewer.Split("Capture", "camera", null, c -> { captureMenu(c); return null; }).tip("Save, copy, or add images to the study"); quick.put("capture", cb); q.add(cb); }
         qItem(q, "sessions", "save", "Sessions", "Save or continue a session inside the study", e -> sessions());
         qItem(q, "help", "info", "Help", "How 3D VRT works", e -> help());
         top.add(DeskUi.toolbar(q), BorderLayout.CENTER);

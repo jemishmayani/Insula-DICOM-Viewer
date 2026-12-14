@@ -46,7 +46,7 @@ GitHub Actions builds, tests, signs, and attaches the APK to a GitHub Release. W
 
 ## Desktop installers
 
-`desktop/VERSION` must equal the tag's version (CI checks it). On every push, the `desktop` job builds the JAR, runs the smoke test on Linux, and makes installers on Windows (.msi and portable .zip), macOS (Apple silicon and Intel .dmg), and Linux (.deb, .AppImage, and portable .tar.gz). For a version tag, `publish-desktop` attaches them with `SHA256SUMS-desktop.txt` to the release after `publish-prebuilt` has published the APK.
+`desktop/VERSION` must equal the tag's version (CI checks it). On every push, the `desktop` job builds the JAR, runs the smoke test on Linux, and makes installers on Windows (.msi and portable .zip), macOS (Apple silicon and Intel .dmg), and Linux (.deb, .AppImage, and portable .tar.gz). For a version tag, each system's job attaches its own installers and a `SHA256SUMS-desktop-<system>.txt` to the release as soon as they are built (once `publish-prebuilt` has created the release), so a queued runner (Apple-silicon Macs often wait) delays only its own files.
 
 The installers aren't code-signed. Signing removes the SmartScreen and Gatekeeper warnings: Windows needs a code-signing certificate (passed to WiX/signtool), macOS an Apple Developer ID and notarization (`jpackage --mac-sign` plus `notarytool`). Both can be added to `desktop/package.sh` with repository secrets.
 

@@ -219,8 +219,8 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         q.add(linkBtn);
         q.add(DeskUi.tool("Reset", "reset", "Reset planes to axial, coronal, and sagittal", e -> { resetOrientation(); DeskUi.toast(this, "Planes reset."); }));
         q.add(DeskUi.tool("Save", "save", "Save planes as a new series in this study", e -> saveSeriesDialog()));
-        q.add(DeskUi.tool("Export", "share", "Save or copy this view", e -> exportMenu((Component) e.getSource())));
-        q.add(DeskUi.tool("More", "menu", "More options", e -> moreMenu((Component) e.getSource())));
+        q.add(new DeskViewer.Split("Export", "share", null, c -> { exportMenu(c); return null; }).tip("Save or copy this view"));
+        q.add(new DeskViewer.Split("More", "menu", null, c -> { moreMenu(c); return null; }).tip("More options"));
         bar.add(DeskUi.toolbar(q), BorderLayout.CENTER);
         return bar;
     }

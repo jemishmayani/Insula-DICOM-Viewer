@@ -362,6 +362,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         Ui.actionRow(this, c, "orbit", "3D VRT (Beta): tissues, cuts, sessions", new View.OnClickListener() { public void onClick(View v) { drawer.close(); vrt(activeSeries()); } });
         Ui.actionRow(this, c, "tags", "DICOM tags", new View.OnClickListener() { public void onClick(View v) { drawer.close(); tags(); } });
         Ui.actionRow(this, c, "layers", "Spine and rib labels (Beta)", new View.OnClickListener() { public void onClick(View v) { drawer.close(); spineMenu(); } });
+        Ui.actionRow(this, c, "contrast", "Display filter: smooth, sharpen, edges", new View.OnClickListener() { public void onClick(View v) { drawer.close(); filterMenu(); } });
         Ui.actionRow(this, c, "ellipse", "Time–intensity curve of a region", new View.OnClickListener() { public void onClick(View v) { drawer.close(); ticCurve(); } });
         Ui.actionRow(this, c, "ruler", "Calibrate with the selected line", new View.OnClickListener() { public void onClick(View v) { drawer.close(); calibrate(); } });
         Ui.actionRow(this, c, "server", "Send series to PACS", new View.OnClickListener() { public void onClick(View v) { drawer.close(); Library.Series se = activeSeries(); if (se != null) MainActivity.sendToPacs(ViewerActivity.this, se.images, "series"); } });
@@ -1952,6 +1953,18 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 });
             }
         }.start();
+    }
+
+    void filterMenu() {
+        final DicomView v = views[active];
+        String[] labels = new String[Filters.NAMES.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = (v.filter == i ? "✓ " : "") + Filters.NAMES[i];
+        new AlertDialog.Builder(this).setTitle("Display filter").setItems(labels, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) {
+                v.setFilter(w);
+                if (w > 0) Ui.toast(ViewerActivity.this, Filters.NAMES[w] + ": display only; measurements use the original pixels.");
+            }
+        }).show();
     }
 
     void showTic(final Tic.Curve c, String name) {

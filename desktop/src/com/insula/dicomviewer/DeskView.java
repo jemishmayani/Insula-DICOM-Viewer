@@ -278,6 +278,7 @@ class DeskView extends JComponent {
     void doRender() {
         dirty = false;
         if (img == null) { bmp = null; return; }
+        RawImage img = shown();
         long n = (long) img.w * img.h;
         int step = !interacting ? 1 : n > 10_000_000 ? 3 : n > 2_500_000 ? 2 : 1;
         previewStep = step;
@@ -290,6 +291,20 @@ class DeskView extends JComponent {
         bmp = ensure(bmp, img.w, img.h);
         img.render(((DataBufferInt) bmp.getRaster().getDataBuffer()).getData(), wc, ww, invert);
     }
+
+    /** Display filter (Filters.SMOOTH, SHARPEN, EDGE); measurements always use the original pixels. */
+    public int filter;
+    RawImage filtSrc, filtOut;
+    int filtKind;
+
+    /** The image to draw: the original, or a filtered copy (cached for the current image). */
+    RawImage shown() {
+        if (filter == 0 || img == null || img.rgb) return img;
+        if (filtSrc != img || filtKind != filter) { filtOut = Filters.apply(img, filter); filtSrc = img; filtKind = filter; }
+        return filtOut;
+    }
+
+    public void setFilter(int f) { filter = f; render(); }
 
     List<Ann> annotations() {
         Library.SliceRef r = prov == null ? null : prov.ref(index);

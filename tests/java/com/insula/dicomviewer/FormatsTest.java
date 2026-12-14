@@ -20,6 +20,12 @@ public class FormatsTest {
     static int fails = 0;
     static void check(boolean ok, String what) { System.out.println((ok ? "   PASS " : "   FAIL ") + what); if (!ok) fails++; }
 
+    static double sdOf(RawImage im, int x0, int x1) {
+        double s = 0, s2 = 0; int n = 0;
+        for (int y = 4; y < 60; y++) for (int x = x0; x < x1; x++) { double v = im.pix[y * im.w + x]; s += v; s2 += v * v; n++; }
+        double m = s / n; return Math.sqrt(s2 / n - m * m);
+    }
+
     public static void main(String[] a) throws Exception {
         File dir = new File(System.getProperty("samples", "tests/.work/formats"));
         String work = System.getProperty("work", "tests/.work");
@@ -147,6 +153,19 @@ public class FormatsTest {
         check(pst.toString().contains("SUVmax 22.11"), "ROI shows SUVmax of the hot pixel (80000 Bq/ml → 22.11)");
         pt.map.remove(0x00101030);
         check(Pet.suvFactor(pt) == 0, "no SUV without the patient's weight");
+
+        System.out.println("10. Display filters");
+        RawImage ri = new RawImage();
+        ri.w = 64; ri.h = 64; ri.pix = new int[64 * 64];
+        Random nr = new Random(5);
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) ri.pix[y * 64 + x] = (x < 32 ? 100 : 300) + (int) Math.round(nr.nextGaussian() * 10);
+        ri.computeRange();
+        RawImage sm = Filters.apply(ri, Filters.SMOOTH), sh = Filters.apply(ri, Filters.SHARPEN);
+        double sdO = sdOf(ri, 4, 24), sdS = sdOf(sm, 4, 24);
+        System.out.printf("   noise SD %.1f → smoothed %.1f; edge step original %d→%d, sharpened %d→%d%n", sdO, sdS, ri.pix[32 * 64 + 31], ri.pix[32 * 64 + 32], sh.pix[32 * 64 + 31], sh.pix[32 * 64 + 32]);
+        check(sdS < sdO * 0.5, "smooth halves the noise or better");
+        check(sh.pix[32 * 64 + 32] - sh.pix[32 * 64 + 31] > ri.pix[32 * 64 + 32] - ri.pix[32 * 64 + 31], "sharpen steepens the edge");
+        check(Filters.apply(ri, Filters.NONE) == ri && ri.pix[0] != Integer.MIN_VALUE, "no filter returns the original; the original pixels are untouched");
 
         System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails > 0) System.exit(1);

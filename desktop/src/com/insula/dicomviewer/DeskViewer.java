@@ -460,6 +460,12 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.addSeparator();
         m.add(DeskLibrary.item("Default, from the file   (0)", (KeyStroke) null, e -> { av().defaultWindow(); markWl(av()); buildPresetRow(); }));
         m.add(DeskLibrary.item("Full range", (KeyStroke) null, e -> { av().autoWindow(); markWl(av()); buildPresetRow(); }));
+        JMenu fm = DeskLibrary.menu("Display filter" + (av().filter > 0 ? ": " + Filters.NAMES[av().filter] : ""));
+        for (int f = 0; f < Filters.NAMES.length; f++) {
+            int ff = f;
+            fm.add(check(Filters.NAMES[f], av().filter == f, b -> { av().setFilter(ff); if (ff > 0) DeskUi.toast(this, Filters.NAMES[ff] + " filter on this viewport: display only; measurements use the original pixels."); }));
+        }
+        m.add(fm);
         JMenu all = DeskLibrary.menu("All presets");
         for (Windows.Preset p : Windows.ALL) all.add(DeskLibrary.item(p.label(), (KeyStroke) null, e -> applyPreset(p)));
         m.add(all);

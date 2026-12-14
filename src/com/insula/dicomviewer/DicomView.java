@@ -363,6 +363,7 @@ public class DicomView extends View {
     void doRender() {
         dirty = false;
         if (img == null) { bmp = null; return; }
+        RawImage img = shown();
         long n = (long) img.w * img.h;
         int step = !interacting ? 1 : n > 10_000_000 ? 3 : n > 2_500_000 ? 2 : 1;
         previewStep = step;
@@ -382,6 +383,20 @@ public class DicomView extends View {
     }
 
     /** Annotations on the current image: stored per SOP instance for real series, in memory for reconstructions. */
+    /** Display filter (Filters.SMOOTH, SHARPEN, EDGE); measurements always use the original pixels. */
+    public int filter;
+    RawImage filtSrc, filtOut;
+    int filtKind;
+
+    /** The image to draw: the original, or a filtered copy (cached for the current image). */
+    RawImage shown() {
+        if (filter == 0 || img == null || img.rgb) return img;
+        if (filtSrc != img || filtKind != filter) { filtOut = Filters.apply(img, filter); filtSrc = img; filtKind = filter; }
+        return filtOut;
+    }
+
+    public void setFilter(int f) { filter = f; render(); }
+
     public List<Ann> annotations() {
         Library.SliceRef r = prov == null ? null : prov.ref(index);
         if (r != null) return AnnStore.list(AnnStore.key(r));

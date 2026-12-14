@@ -5,6 +5,7 @@
 #
 # Builds the desktop app (Windows, macOS, Linux) as one runnable JAR from the shared core and the desktop sources.
 # Needs only a JDK 17 or newer (and Python 3 to regenerate the icons). No third-party libraries are downloaded.
+# With JDK 22 or newer the optional GPU renderer for 3D is included too.
 #   ./desktop/build.sh            -> desktop/out/InsulaDICOMViewer-<version>.jar
 #   java -jar desktop/out/InsulaDICOMViewer-<version>.jar
 # Installers (.msi, .dmg, .deb) are made from this JAR with jpackage: see desktop/package.sh.
@@ -29,6 +30,20 @@ if ! javac -nowarn -Xlint:none --release 17 -encoding UTF-8 -d "$CLS" @"$OUT/sou
   echo "COMPILE FAILED"; exit 1
 fi
 
+# GPU renderer for 3D (GlDesk): uses Java's foreign-function interface, so it is compiled for Java 22. With an older
+# JDK it is left out and 3D uses the processor, as before.
+JAVAC_GPU=${JAVAC_GPU:-javac}
+GPU_FEATURE=$("$JAVAC_GPU" -version 2>&1 | grep -E '^javac [0-9]' | sed -E 's/^javac ([0-9]+).*/\1/' | head -1)
+if [ "${GPU_FEATURE:-0}" -ge 22 ] 2>/dev/null; then
+  if ! "$JAVAC_GPU" -nowarn -Xlint:none --release 22 -encoding UTF-8 -cp "$CLS" -d "$CLS" $(find desktop/src-gpu -name '*.java') > "$OUT/javac-gpu.log" 2>&1; then
+    cat "$OUT/javac-gpu.log"; echo "COMPILE FAILED (GPU renderer)"; exit 1
+  fi
+  mkdir -p "$CLS/shaders" && cp res/raw/vrt_vert.glsl res/raw/vrt_frag.glsl "$CLS/shaders/"
+  echo "GPU renderer included (Java $GPU_FEATURE)."
+else
+  echo "GPU renderer skipped: needs JDK 22 or newer (found ${GPU_FEATURE:-none}). 3D will use the processor."
+fi
+
 echo "Adding resources..."
 cp desktop/packaging/insula.png "$CLS/logo.png"
 echo "$VERSION" > "$CLS/insula-version.txt"
@@ -42,6 +57,7 @@ Main-Class: com.insula.dicomviewer.DeskMain
 Implementation-Title: Insula DICOM Viewer
 Implementation-Version: $VERSION
 Implementation-Vendor: Jemish Mayani
+Enable-Native-Access: ALL-UNNAMED
 MF
 JAR="$OUT/InsulaDICOMViewer-$VERSION.jar"
 jar --create --file "$JAR" --manifest "$OUT/manifest.txt" -C "$CLS" .

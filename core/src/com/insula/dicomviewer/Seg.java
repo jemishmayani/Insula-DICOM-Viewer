@@ -71,6 +71,17 @@ final class Seg {
         p.softPeak = base + soft * 5 + 2.5;
         p.bloodPeak = base + blood * 5 + 2.5;
         p.contrast = s[blood] > 1.6 * Math.max(1, s[valley]) && s[blood] > total * 0.0015 && blood > soft;
+        // In real scans the blood-pool peak is broad and low, and spongy bone fills the dip before it. Contrast-filled
+        // blood is uniform and bone is speckled, so look again counting only voxels whose 3 x 3 x 3 neighbourhood
+        // varies by less than 35 HU (SD): there the blood pool stands well clear of the dip.
+        long[] hu2 = uniformHistogram(v, base, bins);
+        long[] s2 = smooth(hu2);
+        long tot2 = 0; for (long c : hu2) tot2 += c;
+        int soft2 = argmax(s2, bin(-20), bin(100)), blood2 = argmax(s2, bin(150), bin(650));
+        int valley2 = argmin(s2, soft2, blood2);
+        boolean contrast2 = tot2 > 0 && blood2 > soft2 + bin(60) - bin(0) && s2[blood2] > 2.5 * Math.max(1, s2[valley2]) && s2[blood2] > tot2 * 0.0004;
+        if (contrast2 && !p.contrast) { p.contrast = true; p.bloodPeak = base + blood2 * 5 + 2.5; p.softPeak = base + soft2 * 5 + 2.5; }
+        else if (contrast2) { p.bloodPeak = base + blood2 * 5 + 2.5; }
         if (p.contrast) {
             // Between the peaks (not at the valley, which partial-volume blur fills in): 45% of the way to the blood pool.
             p.vessel = clamp(p.softPeak + 0.45 * (p.bloodPeak - p.softPeak), 130, 300);
@@ -81,9 +92,29 @@ final class Seg {
             p.vessel = 300;
             p.boneSeed = 500;
             p.calcium = 600;
-            p.summary = "No contrast enhancement detected: dense structures are treated as bone. Adjust the thresholds if this is a contrast study.";
+            p.summary = "No contrast enhancement detected: vessels cannot be told apart from soft tissue, so dense structures are treated as bone and the vessel class stays empty. Adjust the thresholds if this is a contrast study.";
         }
         return p;
+    }
+
+    /** Histogram (5 HU bins from base) of voxels in uniform tissue: neighbourhood SD under 35 HU. Sampled. */
+    static long[] uniformHistogram(Vol3D v, int base, int bins) {
+        long[] h = new long[bins];
+        int nx = v.nx, ny = v.ny, nz = v.nz, sxy = nx * ny;
+        short[] H = v.hu;
+        int step = Math.max(1, (int) Math.round(Math.cbrt(v.n() / 1_500_000.0)));
+        for (int k = 1; k < nz - 1; k += step) for (int j = 1; j < ny - 1; j += step) for (int i = 1; i < nx - 1; i += step) {
+            int x = (k * ny + j) * nx + i, c = H[x];
+            if (c < base || c >= base + bins * 5) continue;
+            double sum = 0, sum2 = 0;
+            for (int dk = -1; dk <= 1; dk++) for (int dj = -1; dj <= 1; dj++) {
+                int row = x + dk * sxy + dj * nx;
+                for (int di = -1; di <= 1; di++) { int q = H[row + di]; sum += q; sum2 += (double) q * q; }
+            }
+            double m = sum / 27, var = sum2 / 27 - m * m;
+            if (var < 35 * 35) h[(c - base) / 5]++;
+        }
+        return h;
     }
 
     static int bin(int hu) { return (hu + 200) / 5; }
@@ -218,29 +249,36 @@ final class Seg {
         //    bone grows from the cortex, vessel grows from dense tissue more than 2 voxels (through dense tissue) from
         //    any bone, one layer at a time, and each voxel joins whichever front reaches it first. Thin bone edges are
         //    reached by bone first; a vessel pressed against bone loses only its single contact layer.
-        byte[] dist = new byte[n];                         // geodesic layers from bone through dense tissue (0 = not reached)
-        IntQueue fb = new IntQueue(1 << 14);
-        for (int x = 0; x < n; x++) if (L[x] == BONE) fb.add(x);
-        for (int layer = 1; layer <= BAND && !fb.isEmpty(); layer++) {
-            IntQueue next = new IntQueue(1 << 14);
-            while (!fb.isEmpty()) {
-                int x = fb.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
-                int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
-                for (int y : nb) if (y >= 0 && L[y] == DENSE && dist[y] == 0) { dist[y] = (byte) layer; next.add(y); }
+        if (p.contrast && !Double.isNaN(p.bloodPeak)) { contrastVessels(v, p, q, comp); calciumNearVessels(v, q); }
+        else if (p.ct) {
+            // No contrast: blood is about 40 HU, the same as muscle, so nothing dense is a vessel. Spongy bone and the
+            // blurred edges of cortex are what is left; they go to bone (calcifications were found above).
+            for (int x = 0; x < n; x++) if (L[x] == DENSE) L[x] = BONE;
+        } else {
+            byte[] dist = new byte[n];                         // geodesic layers from bone through dense tissue (0 = not reached)
+            IntQueue fb = new IntQueue(1 << 14);
+            for (int x = 0; x < n; x++) if (L[x] == BONE) fb.add(x);
+            for (int layer = 1; layer <= BAND && !fb.isEmpty(); layer++) {
+                IntQueue next = new IntQueue(1 << 14);
+                while (!fb.isEmpty()) {
+                    int x = fb.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                    int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
+                    for (int y : nb) if (y >= 0 && L[y] == DENSE && dist[y] == 0) { dist[y] = (byte) layer; next.add(y); }
+                }
+                fb = next;
             }
-            fb = next;
-        }
-        // Seeds: all bone, and dense voxels beyond the 2-layer band. Multi-source FIFO growth = nearest seed wins.
-        IntQueue grow = new IntQueue(1 << 16);
-        for (int x = 0; x < n; x++) {
-            if (L[x] == BONE) grow.add(x);
-            else if (L[x] == DENSE && dist[x] == 0) { L[x] = VESSEL; grow.add(x); }
-        }
-        while (!grow.isEmpty()) {
-            int x = grow.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
-            byte c = L[x];
-            int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
-            for (int y : nb) if (y >= 0 && L[y] == DENSE) { L[y] = c; grow.add(y); }
+            // Seeds: all bone, and dense voxels beyond the 2-layer band. Multi-source FIFO growth = nearest seed wins.
+            IntQueue grow = new IntQueue(1 << 16);
+            for (int x = 0; x < n; x++) {
+                if (L[x] == BONE) grow.add(x);
+                else if (L[x] == DENSE && dist[x] == 0) { L[x] = VESSEL; grow.add(x); }
+            }
+            while (!grow.isEmpty()) {
+                int x = grow.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                byte c = L[x];
+                int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
+                for (int y : nb) if (y >= 0 && L[y] == DENSE) { L[y] = c; grow.add(y); }
+            }
         }
         // Dense specks under 8 mm3 inside soft tissue are noise, not vessels.
         for (int start = 0; start < n; start++) {
@@ -261,6 +299,298 @@ final class Seg {
         for (int x = 0; x < n; x++) if (L[x] == OUT) L[x] = BG;
         if (p.ct) removeExternal(v, prog);
         if (prog != null) prog.update("Done", 100);
+    }
+
+    /**
+     * Contrast studies: decides each remaining dense voxel between vessel and bone. Vessels grow from seeds that look
+     * like the blood pool (uniform, within the blood pool's density range, and surrounded by dense tissue: the aorta,
+     * heart chambers, large arteries); bone grows from the cortex and marrow found so far. Both fronts advance one layer
+     * at a time with no limit, and each voxel joins whichever reaches it first, so the spongy bone of ribs, vertebral
+     * bodies, and the pelvis (lighter than cortex, and in the same range as contrast) goes to bone. Dense pieces that
+     * neither front reaches are bone if large (a rib cut off by the field of view) and vessel if small (a vessel
+     * fragment cut off by partial volume).
+     */
+    static void contrastVessels(Vol3D v, Params p, IntQueue q, IntList comp) {
+        final byte[] L = v.labels;
+        final short[] H = v.hu;
+        final int nx = v.nx, ny = v.ny, nz = v.nz, n = v.n(), sxy = nx * ny;
+        double voxMm3 = v.sx * v.sy * v.sz;
+        double lo = Math.max(p.vessel + 30, p.bloodPeak - 130), hi = p.bloodPeak + 200;
+        // Vessel seeds: blood-like voxels whose 3 x 3 x 3 neighbourhood is dense and uniform.
+        IntQueue grow = new IntQueue(1 << 16);
+        byte[] seed = new byte[n];
+        for (int k = 1; k < nz - 1; k++) for (int j = 1; j < ny - 1; j++) for (int i = 1; i < nx - 1; i++) {
+            int x = (k * ny + j) * nx + i;
+            if (L[x] != DENSE || H[x] < lo || H[x] > hi) continue;
+            double sum = 0, sum2 = 0;
+            boolean ok = true;
+            for (int dk = -1; dk <= 1 && ok; dk++) for (int dj = -1; dj <= 1 && ok; dj++) {
+                int row = x + dk * sxy + dj * nx;
+                for (int di = -1; di <= 1; di++) {
+                    int y = row + di, c = H[y];
+                    if (c < p.vessel || L[y] == BONE) { ok = false; break; }
+                    sum += c; sum2 += (double) c * c;
+                }
+            }
+            if (!ok) continue;
+            double m = sum / 27, var = sum2 / 27 - m * m;
+            if (var < 45 * 45) seed[x] = 1;
+        }
+        // Seed regions smaller than 30 mm3 are uniform patches of marrow, not blood.
+        for (int s0 = 0; s0 < n; s0++) {
+            if (seed[s0] != 1) continue;
+            comp.clear();
+            seed[s0] = 2; q.add(s0);
+            while (!q.isEmpty()) {
+                int x = q.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                comp.add(x);
+                int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
+                for (int y : nb) if (y >= 0 && seed[y] == 1) { seed[y] = 2; q.add(y); }
+            }
+            boolean keep = comp.size * voxMm3 >= 30;
+            double[] sur = keep ? surround(v, p, seed, comp, 8) : new double[]{0, 1};
+            double soft = sur[0];
+            if (keep) {
+                // A compact block (a vertebral body is about 40 x 30 x 25 mm) needs less rim to count as marrow than a
+                // long vessel does.
+                int[] mn = {nx, ny, nz}, mx = {-1, -1, -1};
+                for (int c = 0; c < comp.size; c++) {
+                    int x = comp.a[c], i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                    mn[0] = Math.min(mn[0], i); mx[0] = Math.max(mx[0], i); mn[1] = Math.min(mn[1], j); mx[1] = Math.max(mx[1], j); mn[2] = Math.min(mn[2], k); mx[2] = Math.max(mx[2], k);
+                }
+                double ex = (mx[0] - mn[0] + 1) * v.sx, ey = (mx[1] - mn[1] + 1) * v.sy, ez = (mx[2] - mn[2] + 1) * v.sz;
+                double big = Math.max(ex, Math.max(ey, ez)), small = Math.min(ex, Math.min(ey, ez));
+                boolean compact = big < 50 && big < 2.2 * small && comp.size * voxMm3 < 20000;
+                if (soft < SEED_SOFT || sur[1] > SEED_RIM || (compact && sur[1] > 0.045)) keep = false;
+            }
+            if (DEBUG && comp.size * voxMm3 >= 500) {
+                long ci = 0, cj = 0, ck = 0; double hs = 0, hs2 = 0;
+                int[] mn = {nx, ny, nz}, mxx = {0, 0, 0};
+                for (int c = 0; c < comp.size; c++) { int x = comp.a[c]; int i = x % nx, j = (x / nx) % ny, k = x / sxy; ci += i; cj += j; ck += k; hs += H[x]; hs2 += (double) H[x] * H[x];
+                    mn[0] = Math.min(mn[0], i); mn[1] = Math.min(mn[1], j); mn[2] = Math.min(mn[2], k); mxx[0] = Math.max(mxx[0], i); mxx[1] = Math.max(mxx[1], j); mxx[2] = Math.max(mxx[2], k); }
+                double mean = hs / comp.size, sd = Math.sqrt(Math.max(0, hs2 / comp.size - mean * mean));
+                System.out.println(String.format("    seed region %6.1f mL at (%d,%d,%d) size %.0fx%.0fx%.0f mm, HU %.0f +- %.0f: %.0f%% soft around, rim %.0f%%%s", comp.size * voxMm3 / 1000,
+                        ci / comp.size, cj / comp.size, ck / comp.size, (mxx[0] - mn[0] + 1) * v.sx, (mxx[1] - mn[1] + 1) * v.sy, (mxx[2] - mn[2] + 1) * v.sz, mean, sd, soft * 100, sur[1] * 100, keep ? "" : "  -> rejected"));
+            }
+            boolean marrow = !keep && comp.size * voxMm3 >= 30 && sur[1] > SEED_RIM;
+            for (int c = 0; c < comp.size; c++) { int x = comp.a[c]; if (keep) { L[x] = VESSEL; grow.add(x); } else if (marrow) L[x] = BONE; }
+        }
+        // Second look for marrow, lighter than blood: uniform dense regions away from the vessel seeds that are wrapped
+        // in a brighter rim (vertebral bodies whose cortex is too thin, at this resolution, to count as bone).
+        java.util.Arrays.fill(seed, (byte) 0);
+        for (int k = 2; k < nz - 2; k++) for (int j = 2; j < ny - 2; j++) for (int i = 2; i < nx - 2; i++) {
+            int x = (k * ny + j) * nx + i;
+            if (L[x] != DENSE || H[x] > hi) continue;
+            double sum = 0, sum2 = 0;
+            boolean ok = true;
+            for (int dk = -2; dk <= 2 && ok; dk++) for (int dj = -2; dj <= 2 && ok; dj++) {
+                int row = x + dk * sxy + dj * nx;
+                for (int di = -2; di <= 2; di++) {
+                    int y = row + di;
+                    if (L[y] == VESSEL) { ok = false; break; }          // keep clear of the vessels found
+                    if (Math.abs(dk) <= 1 && Math.abs(dj) <= 1 && Math.abs(di) <= 1) {
+                        int c = H[y];
+                        if (c < p.vessel) { ok = false; break; }
+                        sum += c; sum2 += (double) c * c;
+                    }
+                }
+            }
+            if (!ok) continue;
+            double m = sum / 27, var = sum2 / 27 - m * m;
+            if (var < 45 * 45) seed[x] = 1;
+        }
+        for (int s0 = 0; s0 < n; s0++) {
+            if (seed[s0] != 1) continue;
+            comp.clear();
+            seed[s0] = 2; q.add(s0);
+            while (!q.isEmpty()) {
+                int x = q.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                comp.add(x);
+                int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
+                for (int y : nb) if (y >= 0 && seed[y] == 1) { seed[y] = 2; q.add(y); }
+            }
+            if (comp.size * voxMm3 < 30) continue;
+            double[] sur = surround(v, p, seed, comp, 8);
+            if (DEBUG && comp.size * voxMm3 >= 500) System.out.println(String.format("    marrow candidate %6.1f mL: rim %.0f%%%s", comp.size * voxMm3 / 1000, sur[1] * 100, sur[1] > SEED_RIM ? "  -> bone" : ""));
+            if (sur[1] > SEED_RIM) for (int c = 0; c < comp.size; c++) L[comp.a[c]] = BONE;
+        }
+        // Thin cortex, at this resolution lighter than the bone-core threshold but clearly denser than blood: extended
+        // pieces denser than the blood pool + 160 HU, away from the vessel seeds (so bright noise inside the aorta
+        // doesn't count), are bone too. Small or compact pieces stay undecided (calcified plaque, dense contrast).
+        double cortexLo = p.bloodPeak + 160;
+        if (cortexLo < p.boneSeed) {
+            java.util.Arrays.fill(seed, (byte) 0);
+            for (int k = 2; k < nz - 2; k++) for (int j = 2; j < ny - 2; j++) for (int i = 2; i < nx - 2; i++) {
+                int x = (k * ny + j) * nx + i;
+                if (L[x] != DENSE || H[x] < cortexLo) continue;
+                boolean nearVessel = false;
+                for (int dk = -2; dk <= 2 && !nearVessel; dk++) for (int dj = -2; dj <= 2 && !nearVessel; dj++) {
+                    int row = x + dk * sxy + dj * nx;
+                    for (int di = -2; di <= 2; di++) if (L[row + di] == VESSEL) { nearVessel = true; break; }
+                }
+                if (!nearVessel) seed[x] = 1;
+            }
+            for (int s0 = 0; s0 < n; s0++) {
+                if (seed[s0] != 1) continue;
+                comp.clear();
+                seed[s0] = 2; q.add(s0);
+                int[] lo3 = {nx, ny, nz}, hi3 = {-1, -1, -1};
+                while (!q.isEmpty()) {
+                    int x = q.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                    comp.add(x);
+                    lo3[0] = Math.min(lo3[0], i); hi3[0] = Math.max(hi3[0], i); lo3[1] = Math.min(lo3[1], j); hi3[1] = Math.max(hi3[1], j); lo3[2] = Math.min(lo3[2], k); hi3[2] = Math.max(hi3[2], k);
+                    int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
+                    for (int y : nb) if (y >= 0 && seed[y] == 1) { seed[y] = 2; q.add(y); }
+                }
+                double extent = Math.max((hi3[0] - lo3[0] + 1) * v.sx, Math.max((hi3[1] - lo3[1] + 1) * v.sy, (hi3[2] - lo3[2] + 1) * v.sz));
+                if (comp.size * voxMm3 >= 100 && extent >= 15) for (int c = 0; c < comp.size; c++) L[comp.a[c]] = BONE;
+            }
+        }
+        // Rings: in each axial slice, dense tissue enclosing a lighter hole (at least 40 mm2) is bone around marrow: a
+        // vertebral body or rib whose cortex is thin and whose marrow is lighter than contrast. Holes touching a vessel
+        // seed are skipped (a thrombus inside an aneurysm wall). The dense voxels round the hole become bone seeds.
+        byte[] m2 = new byte[sxy];
+        IntQueue q3 = new IntQueue(1 << 12);
+        IntList hole = new IntList(1 << 10);
+        double pxMm2 = v.sx * v.sy;
+        for (int k = 0; k < nz; k++) {
+            int off = k * sxy;
+            for (int x = 0; x < sxy; x++) { byte l = L[off + x]; m2[x] = (byte) (H[off + x] >= p.vessel && l != BG && l != OUT ? 1 : 0); }
+            for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+                if (i != 0 && j != 0 && i != nx - 1 && j != ny - 1) continue;
+                int x = j * nx + i;
+                if (m2[x] == 0) { m2[x] = 2; q3.add(x); }
+            }
+            while (!q3.isEmpty()) {
+                int x = q3.poll(), i = x % nx, j = x / nx;
+                if (i > 0 && m2[x - 1] == 0) { m2[x - 1] = 2; q3.add(x - 1); }
+                if (i < nx - 1 && m2[x + 1] == 0) { m2[x + 1] = 2; q3.add(x + 1); }
+                if (j > 0 && m2[x - nx] == 0) { m2[x - nx] = 2; q3.add(x - nx); }
+                if (j < ny - 1 && m2[x + nx] == 0) { m2[x + nx] = 2; q3.add(x + nx); }
+            }
+            for (int h0 = 0; h0 < sxy; h0++) {
+                if (m2[h0] != 0) continue;
+                hole.clear();
+                m2[h0] = 3; q3.add(h0);
+                boolean nearVessel = false;
+                while (!q3.isEmpty()) {
+                    int x = q3.poll(), i = x % nx, j = x / nx;
+                    hole.add(x);
+                    for (int dj = -2; dj <= 2 && !nearVessel; dj++) for (int di = -2; di <= 2; di++) {
+                        int ii = i + di, jj = j + dj;
+                        if (ii >= 0 && jj >= 0 && ii < nx && jj < ny && L[off + jj * nx + ii] == VESSEL) { nearVessel = true; break; }
+                    }
+                    if (i > 0 && m2[x - 1] == 0) { m2[x - 1] = 3; q3.add(x - 1); }
+                    if (i < nx - 1 && m2[x + 1] == 0) { m2[x + 1] = 3; q3.add(x + 1); }
+                    if (j > 0 && m2[x - nx] == 0) { m2[x - nx] = 3; q3.add(x - nx); }
+                    if (j < ny - 1 && m2[x + nx] == 0) { m2[x + nx] = 3; q3.add(x + nx); }
+                }
+                if (nearVessel || hole.size * pxMm2 < 40) continue;
+                for (int c = 0; c < hole.size; c++) {
+                    int x = hole.a[c], i = x % nx, j = x / nx;
+                    for (int dj = -2; dj <= 2; dj++) for (int di = -2; di <= 2; di++) {
+                        int ii = i + di, jj = j + dj;
+                        if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+                        int y = off + jj * nx + ii;
+                        if (L[y] == DENSE) L[y] = BONE;
+                    }
+                }
+            }
+        }
+        // Competitive growth through dense tissue: bone from bone, vessel from the seeds, one layer at a time each.
+        IntQueue boneFront = new IntQueue(1 << 16);
+        for (int x = 0; x < n; x++) if (L[x] == BONE) boneFront.add(x);
+        IntQueue[] fronts = {boneFront, grow};
+        byte[] cls = {BONE, VESSEL};
+        boolean moved = true;
+        while (moved) {
+            moved = false;
+            for (int f = 0; f < 2; f++) {
+                IntQueue cur = fronts[f], next = new IntQueue(1 << 14);
+                while (!cur.isEmpty()) {
+                    int x = cur.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                    int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
+                    for (int y : nb) if (y >= 0 && L[y] == DENSE) { L[y] = cls[f]; next.add(y); moved = true; }
+                }
+                fronts[f] = next;
+            }
+        }
+        // Dense pieces neither front reached.
+        for (int s0 = 0; s0 < n; s0++) {
+            if (L[s0] != DENSE) continue;
+            comp.clear();
+            L[s0] = CORE; q.add(s0);
+            while (!q.isEmpty()) {
+                int x = q.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                comp.add(x);
+                int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < nz - 1 ? x + sxy : -1};
+                for (int y : nb) if (y >= 0 && L[y] == DENSE) { L[y] = CORE; q.add(y); }
+            }
+            // Large pieces are bone (a rib cut off by the field of view). Smaller ones go with whatever lies closest
+            // around them, bone or vessel (end plates of a vertebra beside the aorta are nearer the vertebra).
+            long nb = 0, nv = 0;
+            for (int c = 0; c < comp.size; c++) {
+                int x = comp.a[c], i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                for (int d = 1; d <= 3; d++) {
+                    int[][] dirs = {{d, 0, 0}, {-d, 0, 0}, {0, d, 0}, {0, -d, 0}, {0, 0, d}, {0, 0, -d}};
+                    for (int[] e : dirs) {
+                        int ii = i + e[0], jj = j + e[1], kk = k + e[2];
+                        if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) continue;
+                        byte l = L[(kk * ny + jj) * nx + ii];
+                        if (l == BONE) nb++; else if (l == VESSEL) nv++;
+                    }
+                }
+            }
+            byte c = (byte) (comp.size * voxMm3 >= 1500 || nb > nv ? BONE : VESSEL);
+            for (int k = 0; k < comp.size; k++) L[comp.a[k]] = c;
+        }
+    }
+
+    static boolean DEBUG = Boolean.getBoolean("insula.seg.debug");
+    /** A blood-pool seed region must be mostly (this share) surrounded by soft tissue or fat, as vessels are. */
+    static double SEED_SOFT = 0.5;
+    /** ...and not mostly wrapped in a brighter rim (cortex around marrow). */
+    static double SEED_RIM = 0.08;
+
+    /**
+     * Share of a region's surroundings that is soft tissue rather than bone: from its surface, step outwards along the
+     * axes (through dense tissue) and note which comes first, soft tissue or fat (below the vessel threshold) or bone
+     * found so far. The aorta and heart chambers are wrapped in soft tissue; a vertebral body's marrow is wrapped in
+     * cortex.
+     */
+    static double surroundSoft(Vol3D v, Params p, byte[] mark, IntList comp, int maxSteps) { return surround(v, p, mark, comp, maxSteps)[0]; }
+
+    /**
+     * {soft share, rim share}: from the region's surface, steps outwards along the axes. Soft share: rays reaching soft
+     * tissue or fat before any bone found so far. Rim share: rays crossing a rim at least 120 HU brighter than the region
+     * before soft tissue, as cortex wraps marrow; a vessel's wall only fades outwards.
+     */
+    static double[] surround(Vol3D v, Params p, byte[] mark, IntList comp, int maxSteps) {
+        int nx = v.nx, ny = v.ny, nz = v.nz, sxy = nx * ny;
+        double mean = 0;
+        for (int c = 0; c < comp.size; c++) mean += v.hu[comp.a[c]];
+        mean /= Math.max(1, comp.size);
+        long soft = 0, bone = 0, rim = 0, rays = 0;
+        int stepC = Math.max(1, comp.size / 40000);
+        int[][] dirs = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        for (int c = 0; c < comp.size; c += stepC) {
+            int x = comp.a[c], i = x % nx, j = (x / nx) % ny, k = x / sxy;
+            for (int[] e : dirs) {
+                int ii = i + e[0], jj = j + e[1], kk = k + e[2];
+                if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) continue;
+                if (mark[(kk * ny + jj) * nx + ii] != 0) continue;   // not on the surface in this direction
+                int peak = Integer.MIN_VALUE;
+                for (int st = 0; st < maxSteps; st++) {
+                    if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) break;
+                    int y = (kk * ny + jj) * nx + ii;
+                    if (v.labels[y] == BONE) { bone++; break; }   // touching bone is not a rim (vessels lie on bones)
+                    if (v.hu[y] < p.vessel) { soft++; rays++; if (peak >= mean + 120) rim++; break; }
+                    peak = Math.max(peak, v.hu[y]);
+                    ii += e[0]; jj += e[1]; kk += e[2];
+                }
+            }
+        }
+        return new double[]{soft + bone == 0 ? 1 : soft / (double) (soft + bone), rays == 0 ? 0 : rim / (double) rays};
     }
 
     static boolean isDense(byte b) { return b == DENSE || b == CORE; }
@@ -631,7 +961,33 @@ final class Seg {
         long bytes() { return idx.length * 5L; }
     }
 
-    static void undo(Vol3D v, Edit e) { for (int c = 0; c < e.idx.length; c++) v.labels[e.idx[c]] = e.old[c]; }
+    /**
+     * With contrast, a calcification worth showing is in a vessel wall. Small dense specks elsewhere (rib and vertebral
+     * edges, costal cartilage) go to bone, so "Vessels only" shows no bone fragments.
+     */
+    static void calciumNearVessels(Vol3D v, IntQueue q) {
+        byte[] L = v.labels;
+        int nx = v.nx, ny = v.ny, nz = v.nz, sxy = nx * ny, n = v.n();
+        int reach = Math.max(1, (int) Math.ceil(3.0 / Math.min(v.sx, Math.min(v.sy, v.sz))));
+        byte[] d = new byte[n];
+        java.util.Arrays.fill(d, (byte) 127);
+        while (!q.isEmpty()) q.poll();
+        for (int x = 0; x < n; x++) if (L[x] == VESSEL) { d[x] = 0; q.add(x); }
+        while (!q.isEmpty()) {
+            int x = q.poll(), dd = d[x] + 1;
+            if (dd > reach) continue;
+            int i = x % nx, j = (x / nx) % ny, k = x / sxy;
+            if (i > 0 && d[x - 1] > dd) { d[x - 1] = (byte) dd; q.add(x - 1); }
+            if (i < nx - 1 && d[x + 1] > dd) { d[x + 1] = (byte) dd; q.add(x + 1); }
+            if (j > 0 && d[x - nx] > dd) { d[x - nx] = (byte) dd; q.add(x - nx); }
+            if (j < ny - 1 && d[x + nx] > dd) { d[x + nx] = (byte) dd; q.add(x + nx); }
+            if (k > 0 && d[x - sxy] > dd) { d[x - sxy] = (byte) dd; q.add(x - sxy); }
+            if (k < nz - 1 && d[x + sxy] > dd) { d[x + sxy] = (byte) dd; q.add(x + sxy); }
+        }
+        for (int x = 0; x < n; x++) if (L[x] == CALCIUM && d[x] > reach) L[x] = BONE;
+    }
+
+    static void undo(Vol3D v, Edit e) { for (int c = 0; c < e.idx.length; c++) v.labels[e.idx[c]] = e.old[c]; v.edits++; }
 
     static Edit set(Vol3D v, String what, IntList idx, boolean remove, int cls) {
         int[] a = java.util.Arrays.copyOf(idx.a, idx.size);
@@ -641,6 +997,7 @@ final class Seg {
             old[c] = v.labels[x];
             v.labels[x] = (byte) (remove ? (v.labels[x] | REMOVED) : ((v.labels[x] & REMOVED) | cls));
         }
+        v.edits++;
         return new Edit(what, a, old);
     }
 

@@ -157,6 +157,7 @@ final class VrtStore {
         byte[] z = element(ds, T_LABELS);
         int nx = s.json.getInt("nx"), ny = s.json.getInt("ny"), nz = s.json.getInt("nz");
         byte[] lab = inflate(z, nx * ny * nz);
+        v.edits++;
         if (nx == v.nx && ny == v.ny && nz == v.nz) { System.arraycopy(lab, 0, v.labels, 0, lab.length); return; }
         for (int k = 0; k < v.nz; k++) {
             int kk = Math.min(nz - 1, (int) ((k + 0.5) * nz / v.nz));

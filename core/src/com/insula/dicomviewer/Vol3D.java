@@ -14,6 +14,7 @@ final class Vol3D {
     final int nx, ny, nz;
     final short[] hu;            // modality values (HU for CT)
     final byte[] labels;         // tissue class per voxel; bit 7 = removed by the user
+    volatile int edits;          // bumped whenever labels change after segmentation, so a GPU copy knows to reload
     final double sx, sy, sz;     // voxel size in mm
     final double[] origin;       // patient position of voxel (0,0,0) centre
     final boolean ct;

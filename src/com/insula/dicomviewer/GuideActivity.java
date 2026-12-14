@@ -76,7 +76,7 @@ public class GuideActivity extends BaseActivity {
             {"link", "Link", "Keeps viewports on the same anatomy while you scroll. Within a study, positions match exactly; across studies, stacks are lined up by their centres until you use Align."},
             {"align", "Align linked viewports here", "Treats the slices now shown as the same anatomy, for comparing studies acquired in different positions."},
             {"loop", "Loop", "Plays the series as a movie (cine), useful for ultrasound, cardiac, or perfusion series."},
-            {"speed", "Loop speed", "Slider from 1 to 60 frames per second. The default is set in Settings. With Recorded speed on, series that record their timing (Frame Time or Frame Time Vector) play at that speed, including variable frame rates."},
+            {"speed", "Loop speed", "The small arrow next to Play: shows the speed and opens a list from 2 to 60 frames per second. The default is set in Settings. With Recorded speed on, series that record their timing (Frame Time or Frame Time Vector) play at that speed, including variable frame rates."},
             {"lay4", "Layouts", "One viewport, two stacked, two side by side, three stacked, three in a row, or a 2 × 2 grid. Empty viewports fill with the next series."},
             {"sliders", "Presets", "Standard CT windows such as brain, subdural, stroke, lung, mediastinum, abdomen, liver, bone, and angio, plus the file's default and full range."},
             {"contrast", "Invert", "Swaps black and white."},

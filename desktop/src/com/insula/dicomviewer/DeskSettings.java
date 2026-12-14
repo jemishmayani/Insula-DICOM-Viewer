@@ -157,6 +157,7 @@ final class DeskSettings {
                 r3.setSelectedIndex(Math.max(0, Math.min(3, p().getInt("mpr_3d_style", 0))));
                 r3.addActionListener(e -> p().edit().putInt("mpr_3d_style", r3.getSelectedIndex()).apply());
                 c.add(DeskUi.settingRow("3D view style", "Shown in the four-view layout.", r3));
+                c.add(toggle(DeskGpu.PREF, true, "Use the graphics card (GPU) for 3D VRT", "Tested once in a separate process before use, so a faulty driver can't crash Insula. " + DeskGpu.status()));
                 c.add(toggle("mpr_link_planes", true, "Link plane rotation", "Tilting one crosshair line turns both other planes together. Off: only the plane you drag turns."));
                 c.add(DeskUi.heading("3D VRT"));
                 c.add(noticeRow(parent, Notices.VRT));

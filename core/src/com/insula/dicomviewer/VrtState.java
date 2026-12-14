@@ -165,7 +165,7 @@ final class VrtState {
             case 2: cls[Seg.BONE].visible = cls[Seg.CALCIUM].visible = true; break;
             case 3: cls[Seg.SKIN].visible = cls[Seg.ORGAN].visible = cls[Seg.VESSEL].visible = cls[Seg.BONE].visible = cls[Seg.CALCIUM].visible = cls[Seg.SELECT].visible = true; cls[Seg.ORGAN].opacity = 0.12f; break;
             case 4: cls[Seg.LUNG].visible = cls[Seg.VESSEL].visible = true; cls[Seg.LUNG].opacity = 0.05f; break;
-            case 5: cls[Seg.VESSEL].visible = cls[Seg.CALCIUM].visible = cls[Seg.BONE].visible = cls[Seg.ORGAN].visible = cls[Seg.SELECT].visible = true; mode = MIP; winC = ct ? 300 : winC; winW = ct ? 900 : winW; break;
+            case 5: cls[Seg.VESSEL].visible = cls[Seg.CALCIUM].visible = cls[Seg.SELECT].visible = true; mode = MIP; winC = ct ? 300 : winC; winW = ct ? 900 : winW; break;
             case 6: cls[Seg.SKIN].visible = true; cls[Seg.SKIN].opacity = 0.9f; mode = SURFACE; break;
         }
     }

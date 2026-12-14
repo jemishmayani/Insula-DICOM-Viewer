@@ -49,7 +49,7 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 - On a computer: fast imports (several files at a time, copied without loading them into memory); progress windows can be minimised, and the Transfers page lists what's running with Show and Cancel
 
 **3D VRT**
-- GPU volume rendering (OpenGL ES 3.0) with automatic tissue separation for contrast CT: bone, vessels and chambers, calcium, soft tissue, lungs, skin
+- GPU volume rendering (OpenGL ES 3.0 on phones; OpenGL 3.3 on computers when the graphics card passes a one-time test, otherwise all processor cores) with automatic tissue separation for contrast CT: bone, vessels and chambers, calcium, soft tissue, lungs, skin. "Vessels only" shows vessels without bone
 - Manual refinement: per-tissue colour, opacity, and range; pick, cut, clip, undo; presets; VRT, MIP, MinIP, Surface
 - Sessions and captures saved into the study as DICOM; 36-view rotation series; quality chosen for the phone, with a CPU mode for older phones
 
@@ -155,7 +155,7 @@ Android installs an update over an existing install only when both APKs are sign
 
 ### Windows, macOS, and Linux
 
-Needs a JDK 17 or newer (21 recommended) and nothing else; no libraries are downloaded:
+Needs a JDK 17 or newer and nothing else; no libraries are downloaded. With JDK 22 or newer (25 recommended) the GPU renderer for 3D is included too:
 
 ```bash
 ./desktop/build.sh            # -> desktop/out/InsulaDICOMViewer-<version>.jar

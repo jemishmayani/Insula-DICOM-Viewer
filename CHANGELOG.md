@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.0
+- **3D VRT: better tissue separation** on contrast CT, checked on two real CTA scans (a cardiac CTA and an abdominal aortic aneurysm). "Vessels only" now shows the heart, aorta, and arteries without ribs, vertebrae, pelvis, or soft tissue:
+  - Contrast is now detected from uniform tissue only, so it is no longer missed when blood and spongy bone have similar densities
+  - Vessels are grown from blood-like regions surrounded by soft tissue; vertebral bodies, whose marrow can be as dense as contrast-filled blood, are recognised by their cortical rim and kept in Bone, as are thin cortical shells
+  - With contrast, calcium is only kept next to vessels (plaque), so rib and vertebral edges no longer show as calcium in "Vessels only"
+  - Without contrast, vessels can't be told apart from soft tissue; dense tissue now goes to Bone and the vessel class stays empty (previously spongy bone appeared as "vessels")
+  - "Vessel MIP" no longer includes bone and organs
+- **3D VRT on the graphics card (computer app):** when the computer has a GPU with OpenGL 3.3 (Windows, macOS, Linux), 3D uses it, with the same shader as the phone app: sharper images at full window size and smoother turning. The graphics card is tested once in a separate process first, so a faulty driver can't crash Insula, and the processor takes over if anything fails. On or off in 3D › Display or Settings › MPR and 3D. No extra libraries: it uses Java's built-in foreign-function interface (Java 22 or newer; the installers include Java 25)
+- **Phone: loop speed in a dropdown arrow beside Play.** The arrow shows the frame rate and opens the speed list; the separate speed button and the Loop speed slider in More are gone (More keeps the Recorded speed switch)
+
 ## 1.12.0
 - **A reorganised viewer on computers:** tools grouped in one toolbar, as in PACS viewers: Panel, Layout, Movie; Stack, WL, Zoom, Pan, Tri; Measure, ROI, Annotate; Rotate, Sync, Scout; Smart, DSA, Compare, MPR/3D; Tools, Reset, Export, More. The small arrow next to a button opens its menu, and the button keeps the tool you last chose. Tools shows every tool at once. The measuring column on the right is gone
 - **Series cards** with clear borders: number and name on top, thumbnail, modality, image count, and numbered badges for the viewports that show each series; the patient and study sit at the top of the panel. **Drag** a card onto any viewport, or a viewport's header onto another to swap them

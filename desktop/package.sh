@@ -42,8 +42,9 @@ COMMON=(
   --description "Free, open-source DICOM viewer: MPR, 3D, measurements, PACS. Not for primary diagnosis."
   --input "$IN" --main-jar InsulaDICOMViewer.jar --main-class com.insula.dicomviewer.DeskMain
   --add-modules "$MODULES"
-  --jlink-options "--strip-debug --no-man-pages --no-header-files --strip-native-commands"
-  --java-options "-XX:MaxRAMPercentage=60 -Dfile.encoding=UTF-8"
+  # bin/java stays in the runtime: the one-time GPU check for 3D runs in its own short process.
+  --jlink-options "--strip-debug --no-man-pages --no-header-files"
+  --java-options "-XX:MaxRAMPercentage=60 -Dfile.encoding=UTF-8 --enable-native-access=ALL-UNNAMED"
   --temp "$WORK/tmp"
 )
 # Installers also register .dcm files and are written to the output folder.

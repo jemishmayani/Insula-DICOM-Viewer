@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.12.0. Last updated 14 December 2026.*
+*Insula DICOM Viewer 1.13.0. Last updated 14 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -102,6 +102,17 @@ Mock servers stand in for real PACS; no real hospital system was used.
 
 A phantom is cleaner than patients: these results show the method handles those specific hard cases, not that real scans will be separated perfectly. The first version of the method failed three of these checks (lungs reached from the top face, aorta merged with spine through a broad contact, and fat at the threshold); the method was changed accordingly.
 
+**Real scans.** Four public CT volumes from the 3D Slicer sample data (originally from the OsiriX library) were separated and rendered with `tests/java/com/insula/dicomviewer/VrtRealData.java`; they are not in the repository because of their size. Results were inspected visually for each class and preset:
+
+| Scan | Contrast found | Vessels and chambers | Bone | Finding |
+|---|---|---|---|---|
+| Cardiac CTA (233 × 233 × 195, 2.1 mm) | Yes, blood 413 HU | 530 mL | 1970 mL | Heart, aorta, carotid, subclavian and renal arteries in Vessels; ribs, spine, sternum, shoulder girdle in Bone |
+| Abdominal aortic aneurysm CTA (244 × 178 × 241, 1.3 mm) | Yes, blood 383 HU | 474 mL | 707 mL | Aorta, aneurysm, iliac, renal and mesenteric arteries in Vessels; spine, ribs, pelvis in Bone. Short horizontal structures behind the aorta at each vertebral level remain in Vessels (probably lumbar arteries, possibly end plates) |
+| Chest CT without contrast | No | 0 mL | 473 mL | Nothing called vessel; previously spongy bone showed as "vessels" |
+| Head CT without contrast | No | 0 mL | 614 mL | Same |
+
+Before 1.13 contrast was missed on both CTAs (the blood and spongy-bone peaks overlap in the histogram) and "Vessels only" showed most of the skeleton. Four scans are a small sample: separation on other scanners, contrast phases, and anatomy remains to be checked.
+
 **Editing and sessions:** picking a connected structure, moving it between classes, hiding it, and undo (bit-exact restoration); scalpel cuts select the correct side of the volume; sessions round-trip camera, classes, clipping, and parameters; saved tissue maps reopen exactly (239 KB for 10 million voxels), open at other quality levels, and survive anonymized export; captures reopen pixel-exact as DICOM.
 
 **GPU shader.** The phone's GLSL ES 3.00 shader (`res/raw/vrt_frag.glsl`) is run on Mesa's llvmpipe OpenGL implementation and compared pixel by pixel with the Java renderer, which implements the same algorithm and is the fallback on phones without OpenGL ES 3.0:
@@ -113,6 +124,8 @@ A phantom is cleaner than patients: these results show the method handles those 
 | MIP, front | 0.00 | 0.00% |
 | Surface, left | 2.05 | 2.21% (edge pixels at the hard surface threshold) |
 | VRT, clipped | 0.42 | 0.14% |
+
+**GPU on a computer.** The computer app runs the same shader through the system OpenGL driver (desktop GLSL 3.30). On Mesa llvmpipe it matches the processor renderer to a mean difference of 0.2 on the built-in test volume, and 0.03 ("Vessels only") and 0.24 ("All tissues") on the aneurysm CTA at 600 × 600 pixels. Only the Linux (EGL) path has been run; the Windows (WGL) and macOS (CGL) paths are checked by the one-time test process on the user's computer before use.
 
 ## 7. Digital subtraction angiography (DSA)
 
@@ -157,10 +170,10 @@ The desktop smoke test opens the same kind of run in the viewer: it opens subtra
 - Interoperability with specific commercial PACS products
 - Rendering of JPEG Baseline through Android's BitmapFactory (device-only; the desktop decoder is verified above)
 - The desktop app on real Windows and macOS computers and on HiDPI screens: the automated smoke test (desktop/tests) runs on Linux on a virtual screen; Windows and macOS installers are built by CI but not driven automatically
-- 3D VRT on a computer is drawn by the processor; frame rates depend on the number of cores
+- 3D VRT on real graphics cards in computers (NVIDIA, AMD, Intel, Apple) and the Windows and macOS OpenGL paths: verified on Mesa only; the processor renderer takes over if the one-time GPU test fails
 - Performance on low-memory phones with very large series
 - 3D VRT on physical GPUs (Adreno, Mali, PowerVR): shader precision, memory limits, and frame rates. The shader is verified on Mesa only
-- Tissue separation on real patient scans
+- Tissue separation on more real patient scans (four checked so far, see section 6)
 - Triangulation between series acquired in different planes on real scans (verified on one series shown twice)
 - DSA on real angiography runs from different vendors (masks, shifts, and log subtraction are verified on a synthetic run only); the Android DSA controls on physical devices
 

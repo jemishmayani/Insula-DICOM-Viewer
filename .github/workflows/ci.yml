@@ -151,7 +151,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"   # 22+ compiles the GPU renderer for 3D (foreign-function interface); the app itself targets 17
 
       - name: Check the version
         run: |

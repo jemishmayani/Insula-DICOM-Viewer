@@ -21,7 +21,8 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
 /**
- * 3D volume rendering, Beta (desktop port of VrtActivity). Rendering runs on the processor across all cores (CpuVrt),
+ * 3D volume rendering, Beta (desktop port of VrtActivity). Rendering runs on the graphics card when it passes a
+ * one-time test (DeskGpu), otherwise on the processor across all cores (CpuVrt),
  * with a quick low-resolution pass while dragging and a sharp pass when the mouse is released.
  */
 final class DeskVrt extends JFrame {
@@ -117,7 +118,12 @@ final class DeskVrt extends JFrame {
         setMinimumSize(new Dimension(820, 560));
         setLocationRelativeTo(null);
         addWindowListener(new WindowAdapter() {
-            public void windowClosed(WindowEvent e) { spin.stop(); worker.shutdownNow(); renderer.shutdownNow(); vol = null; }
+            public void windowClosed(WindowEvent e) {
+                spin.stop(); worker.shutdownNow();
+                renderer.submit(() -> { if (gpu != null) { gpu.close(); gpu = null; } });
+                renderer.shutdown();
+                vol = null;
+            }
         });
         updateQuick();
     }
@@ -259,6 +265,41 @@ final class DeskVrt extends JFrame {
     // ---------------- rendering ----------------
     void redraw(boolean dragging) { stage.request(dragging); }
 
+    // GPU renderer (DeskGpu): created and used only on the renderer thread; null means the processor renders.
+    volatile DeskGpu.Renderer gpu;
+    volatile String gpuName;
+    boolean gpuTried;
+
+    int[] gpuRender(Vol3D v, VrtState s, int w, int h, double step) {
+        if (!gpuTried) {
+            gpuTried = true;
+            if (DeskGpu.wanted() && DeskGpu.check() != null) {
+                try { gpu = DeskGpu.create(); gpuName = gpu.name(); }
+                catch (Throwable t) { gpu = null; DeskActions.ui(() -> DeskUi.toast(this, "The graphics card couldn't start, so 3D uses the processor.")); }
+            }
+        }
+        DeskGpu.Renderer r = gpu;
+        if (r == null) return null;
+        try { return r.render(v, s, w, h, step); }
+        catch (Throwable t) {
+            r.close(); gpu = null; gpuName = null;
+            String m = t.getMessage();
+            DeskActions.ui(() -> DeskUi.toast(this, "Graphics card stopped (" + (m == null ? "error" : m) + "). 3D switched to the processor."));
+            return null;
+        }
+    }
+
+    /** Turns the GPU on or off for this window (on the renderer thread), then redraws. */
+    void setGpu(boolean on) {
+        DeskActions.prefs().edit().putBoolean(DeskGpu.PREF, on).apply();
+        renderer.submit(() -> {
+            if (gpu != null) { gpu.close(); gpu = null; gpuName = null; }
+            gpuTried = !on;
+            if (on) { DeskGpu.forget(); if (vol != null) gpuRender(vol, snapshot(), 64, 64, 1.0); }
+            DeskActions.ui(() -> { redraw(false); if (sideScroll.isVisible()) displayPanel(); });
+        });
+    }
+
     VrtState snapshot() { VrtState s = VrtState.fromJson(safeJson(st)); s.params = st.params; return s; }
 
     static org.json.JSONObject safeJson(VrtState s) { try { return s.json(); } catch (Exception e) { return new org.json.JSONObject(); } }
@@ -331,12 +372,14 @@ final class DeskVrt extends JFrame {
             Vol3D v = vol;
             if (v == null || getWidth() == 0) { repaint(); return; }
             int tok = ++token;
-            double f = dragging ? 0.3 : 0.6;
-            int w = Math.max(64, Math.min(dragging ? 360 : 760, (int) (getWidth() * f))), hh = Math.max(64, (int) Math.round(w * getHeight() / (double) getWidth()));
+            boolean fast = gpu != null;
+            double f = fast ? (dragging ? 0.6 : 1.0) : dragging ? 0.3 : 0.6;
+            int w = Math.max(64, Math.min(fast ? (dragging ? 900 : 1600) : dragging ? 360 : 760, (int) (getWidth() * f))), hh = Math.max(64, (int) Math.round(w * getHeight() / (double) getWidth()));
             VrtState s = snapshot();
             renderer.submit(() -> {
                 if (tok != token) return;
-                int[] px = new CpuVrt(v, s).render(w, hh, dragging ? 2.0 : 1.0);
+                int[] px = gpuRender(v, s, w, hh, dragging ? 1.5 : 1.0);
+                if (px == null) px = new CpuVrt(v, s).render(w, hh, dragging ? 2.0 : 1.0);
                 if (tok != token) return;
                 BufferedImage b = new BufferedImage(w, hh, BufferedImage.TYPE_INT_RGB);
                 b.setRGB(0, 0, w, hh, px, 0, w);
@@ -366,7 +409,7 @@ final class DeskVrt extends JFrame {
                 g.drawString(u, (getWidth() - fm.stringWidth(u)) / 2, pad + fm.getAscent());
                 g.drawString(d, (getWidth() - fm.stringWidth(d)) / 2, getHeight() - pad);
                 g.setFont(DeskUi.font(12, Font.PLAIN));
-                String badge = Vol3D.TIER_NAMES[tier] + " · CPU · " + vol.nx + "×" + vol.ny + "×" + vol.nz;
+                String badge = Vol3D.TIER_NAMES[tier] + (gpuName != null ? " · GPU · " : " · CPU · ") + vol.nx + "×" + vol.ny + "×" + vol.nz;
                 int bw = g.getFontMetrics().stringWidth(badge) + 20;
                 g.setColor(new Color(0, 0, 0, 0x88));
                 g.fillRoundRect(10, 10, bw, 26, 12, 12);
@@ -675,8 +718,13 @@ final class DeskVrt extends JFrame {
         bg.setSelectedIndex(st.bg == 0xFF000000 ? 0 : st.bg == 0xFFFFFFFF ? 2 : 1);
         bg.addActionListener(e -> { st.bg = bg.getSelectedIndex() == 0 ? 0xFF000000 : bg.getSelectedIndex() == 1 ? 0xFF505055 : 0xFFFFFFFF; redraw(false); });
         c.add(DeskUi.settingRow("Background", null, bg));
+        c.add(DeskUi.heading("Graphics card"));
+        c.add(DeskUi.settingRow("Use the graphics card (GPU)", "When the computer has one that works; otherwise the processor.", new DeskUi.Toggle(DeskGpu.wanted(), this::setGpu)));
+        note(c, gpuName != null ? "Rendering on " + gpuName + ": sharper and smoother while turning."
+                : DeskGpu.wanted() ? DeskGpu.status() + " The processor renders the same picture, a little slower."
+                : "Off: the processor renders, using all cores.");
         c.add(DeskUi.heading("Quality"));
-        note(c, "Now: " + Vol3D.TIER_NAMES[tier] + ". " + TIER_HELP[tier] + " Rendering uses all processor cores; images sharpen when you let go.");
+        note(c, "Now: " + Vol3D.TIER_NAMES[tier] + ". " + TIER_HELP[tier] + (gpuName != null ? "" : " Rendering uses all processor cores; images sharpen when you let go."));
         JComboBox<String> q = new JComboBox<>(new String[]{"High", "Standard", "Low"});
         q.setSelectedIndex(tier);
         q.addActionListener(e -> {

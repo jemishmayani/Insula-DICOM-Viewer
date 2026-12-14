@@ -89,7 +89,7 @@ final class DeskGuide {
             {"reset", "Reset", "Returns to straight axial, coronal, and sagittal planes and resets the 3D view."},
 
             {"#", "3D VRT (Beta)", "Volume rendering with automatic tissue separation. Beta: separation is rule-based and can be wrong, so check results and correct them with Tissues, Pick, and Cut; not for diagnosis."},
-            {"orbit", "Mouse", "Drag to rotate, wheel to zoom, right-drag or Shift+drag to move, double-click for the front view. On a computer, 3D is drawn by the processor on all its cores: a quick image while you drag, a sharp one when you let go."},
+            {"orbit", "Mouse", "Drag to rotate, wheel to zoom, right-drag or Shift+drag to move, double-click for the front view. On a computer, 3D uses the graphics card when it passes a one-time test, otherwise the processor on all its cores (a quick image while you drag, a sharp one when you let go). Display › Graphics card switches it."},
             {"tissue", "Automatic tissue separation", "Contrast CT is split into skin and fat, organs and soft tissue, vessels and heart chambers, bone, lungs, and calcium, with thresholds measured from the scan. The CT table is removed. For cardiac CTA the heart is isolated automatically; Undo shows everything again."},
             {"sliders", "Presets", "Coronary CTA, vessels only, bones, all tissues, lungs and airways, vessel MIP, and skin surface."},
             {"tissue", "Tissues", "For each class: show or hide it, click its colour to change it (double-click for any colour), and set opacity and the density range. You can rerun the separation with your own thresholds, or isolate the heart."},

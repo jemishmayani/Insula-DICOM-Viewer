@@ -81,7 +81,7 @@ Slices load in the background, so scrolling never pauses for a slow image: the p
 |---|---|
 | Scroll / Brightness / Measure | Chooses what a one-finger drag does. Brightness: left/right changes contrast (width), up/down changes brightness (level) |
 | Link | Keeps viewports at the same position while scrolling, when their series share a frame of reference |
-| Loop and Loop speed | Plays the series as a movie, from 1 to 60 frames per second. With **Recorded speed** on, runs that record their timing play as recorded, including variable frame rates |
+| Play and Loop speed | Plays the series as a movie. The arrow beside Play shows the speed and opens the list (2 to 60 frames per second). With **Recorded speed** on, runs that record their timing play as recorded, including variable frame rates |
 | Layouts | 1, 2 stacked, 2 side by side, 3 stacked, 3 in a row, or 2 × 2. Empty viewports fill with the next series |
 | Presets, Invert, Rotate, Flip H, Flip V | Image adjustments for the selected viewport |
 | Annotations / Measures | Show or hide arrows and labels, or measurements |
@@ -206,6 +206,10 @@ A separate mode for volume rendering with tissue separation, like the 3D tools o
 | Basic (CPU) | No OpenGL ES 3.0 | Drawn by the processor at reduced resolution: rotation is slow and the image sharpens after you let go |
 
 If the GPU runs out of memory, Insula drops a level automatically. You can choose a level in Display › Quality; higher than recommended may be slow or fail.
+
+**On a computer,** 3D uses the graphics card when it has OpenGL 3.3 and passes a one-time test (run in a separate process, so a faulty driver can't crash Insula); otherwise the processor draws the same picture on all its cores. Turn it on or off in 3D › Display › Graphics card or Settings › MPR and 3D, which also shows the card in use or why it isn't.
+
+**No contrast:** on CT without contrast, vessels have the same density as muscle, so they can't be separated; Insula leaves the vessel class empty and dense tissue is shown as bone.
 
 ## 6. PACS (DICOMweb)
 

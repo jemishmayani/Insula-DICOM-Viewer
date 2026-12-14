@@ -287,7 +287,6 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         loopSwitch = Ui.switchRow(this, c, "loop", "Loop", false, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { loop = on; h.removeCallbacks(cine); if (on) h.post(cine); updateQuick(); }
         });
-        fpsBar = Ui.slider(this, c, "speed", 0, "Loop speed", 1, 60, fps, "fps", new Ui.OnValue() { public void value(int v) { setFps(v); } });
         Ui.switchRow(this, c, "speed", "Recorded speed when the file has it", recordedSpeed, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { recordedSpeed = on; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", on).apply(); }
         });
@@ -549,13 +548,13 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         updateSpeedLabel();
     }
 
-    /** The speed button next to Play: the frame rate, or "Recorded" when the run plays at its recorded speed. */
+    /** The arrow next to Play shows the frame rate, or "Rec" when the run plays at its recorded speed. */
     void updateSpeedLabel() {
         LinearLayout sp = quickItems == null ? null : quickItems.get("speed");
         if (sp == null) return;
         DicomView v = views[active];
         boolean rec = recordedSpeed && v != null && v.prov != null && Dsa.timed(v.prov);
-        ((TextView) sp.getChildAt(1)).setText(rec ? "Recorded" : fps + " fps");
+        ((TextView) sp.getChildAt(1)).setText(rec ? "Rec" : fps + "");
     }
 
     /** Loop speed, picked right next to Play. */
@@ -954,7 +953,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         qItem("measure", "ruler", "Measure", new View.OnClickListener() { public void onClick(View v) { showPalette(!railOpen); } });
         qItem("presets", "sliders", "Presets", new View.OnClickListener() { public void onClick(View v) { presets(); } });
         qItem("play", "play", "Play", new View.OnClickListener() { public void onClick(View v) { if (loopSwitch != null) loopSwitch.setChecked(!loop); } });
-        qItem("speed", "speed", fps + " fps", new View.OnClickListener() { public void onClick(View v) { speedPicker(); } });
+        speedArrow();
         qItem("dsa", "dsa", "DSA", new View.OnClickListener() { public void onClick(View v) { dsaBar.toggle(); } });
         qItem("compare", "compare", "Compare", new View.OnClickListener() { public void onClick(View v) { compare(); } });
         qItem("vrt", "orbit", "3D Beta", new View.OnClickListener() { public void onClick(View v) { vrt(activeSeries()); } });
@@ -986,6 +985,34 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         setQuickOn(key, false);
     }
 
+    /**
+     * The dropdown arrow fused to the right of Play: shows the loop speed and opens the speed list. Play and the arrow
+     * share one rounded background, like a split button.
+     */
+    void speedArrow() {
+        LinearLayout play = quickItems.get("play");
+        LinearLayout.LayoutParams plp = (LinearLayout.LayoutParams) play.getLayoutParams();
+        plp.setMargins(Ui.dp(this, 2), 0, 0, 0);
+        play.setLayoutParams(plp);
+        LinearLayout t = Ui.col(this);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 5));
+        t.addView(Ui.iconView(this, "chevron", 16, Ui.TEXT));
+        TextView tv = Ui.text(this, String.valueOf(fps), 10, Ui.SUB);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setPadding(0, Ui.dp(this, 5), 0, 0);
+        t.addView(tv);
+        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { speedPicker(); } });
+        t.setContentDescription("Loop speed");
+        Ui.tooltip(t, "Loop speed");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 30), ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.setMargins(0, 0, Ui.dp(this, 2), 0);
+        quick.addView(t, lp);
+        quickItems.put("speed", t);
+        t.setBackground(Ui.ripple(Ui.rounded(0x00000000, Ui.dp(this, 10))));
+    }
+
     void setQuickOn(String key, boolean on) {
         LinearLayout t = quickItems.get(key);
         if (t == null) return;
@@ -999,6 +1026,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         setQuickOn("window", !railOpen && tool == DicomView.T_WL);
         setQuickOn("measure", railOpen);
         setQuickOn("play", loop);
+        LinearLayout arrow = quickItems.get("speed");
+        if (arrow != null) arrow.setBackground(Ui.ripple(Ui.rounded(loop ? Ui.BTN_ON : 0x00000000, Ui.dp(this, 10))));
         LinearLayout p = quickItems.get("play");
         ((ImageView) p.getChildAt(0)).setImageDrawable(new Icons(loop ? "pause" : "play", Ui.TEXT));
         ((TextView) p.getChildAt(1)).setText(loop ? "Pause" : "Play");

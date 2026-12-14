@@ -222,6 +222,9 @@ public final class DeskSmokeTest {
         idle(1500);
         closeDialogs();
         check(t.vol != null && t.stage.shown != null, "3D volume is built and rendered");
+        // GPU: on a runtime with Java 22+ and an OpenGL driver (Mesa in CI), 3D should run on it; otherwise say why.
+        System.out.println("  GPU: " + (t.gpuName != null ? t.gpuName : DeskGpu.status()));
+        if (System.getenv("INSULA_EXPECT_GPU") != null) check(t.gpuName != null, "3D renders on the GPU");
         on(t::tissuesPanel);
         idle(2500);
         shot("vrt");

@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.14.0. Last updated 15 December 2026.*
+*Insula DICOM Viewer 1.15.0. Last updated 15 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -212,3 +212,20 @@ Reference-software versions are pinned in `tests/requirements.txt`.
 Limits: two scans is far too few to know the error rate; the numbering is wrong when ribs are missed or extra, or with transitional anatomy, and partial spines without ribs or a sacrum are not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
 
 **MPR in the viewer.** Reformatted planes report patient positions, so reference lines, triangulation, and spine labels work across them (checked on the aneurysm CTA: axial, coronal, and sagittal reference lines meet at the same point).
+
+
+## 10. Added in 1.15.0
+
+**Mixed series** (`GroupingTest`, synthetic files from `make_mixed_series.py`): a CT series with a three-plane localizer splits into 20 axial slices and the 3 localizers (and the axial part then builds an MPR volume); a dual-echo MR series into one stack of 12 per echo; DWI into one stack per b-value; an MR spine series with stacks at 0°, 12°, and −15° into three stacks; a dynamic series (8 positions × 5 times) and a plain series stay whole.
+
+**PET SUV** (`FormatsTest`): 70 kg, 370 MBq F-18 injected 60 minutes before the series start, decay-corrected to START: factor matches the hand calculation to 1e-6; 5000 Bq/ml reads SUV 1.38 and 80000 Bq/ml SUVmax 22.11; no SUV without the weight. SUV is not shown on MPR reformats, whose 16-bit volume can clip high activity.
+
+**Time–intensity curve** (`GroupingTest`): a dynamic CT stack (3 positions × 6 times, 4 s apart) gives 6 points at the chosen slice only, 0–20 s from the acquisition times, means 101 → 351, peak at 20 s, trapezoid area exact.
+
+**Display filters** (`FormatsTest`): smoothing cuts noise SD from 10.1 to 2.8; sharpening steepens a step edge; the original pixels are untouched.
+
+**Password-protected ZIP**: written by Insula and opened by pyzipper (an independent implementation that checks each entry's HMAC): compressed, tiny, and random entries come back byte for byte, and a wrong password is rejected.
+
+**Desktop at 2× scaling**: the smoke test passes with the interface scaled 2× (`INSULA_SMOKE_SCALE=2`); the toolbar switches to icons when labels don't fit.
+
+**Second launch hand-off**: with Insula open, `Insula --study …` returns in about 0.1 s and the open window acts on it.

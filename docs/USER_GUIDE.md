@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.14.0*
+*Insula DICOM Viewer 1.15.0*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -223,6 +223,16 @@ If the GPU runs out of memory, Insula drops a level automatically. You can choos
 
 **No contrast:** on CT without contrast, vessels have the same density as muscle, so they can't be separated; Insula leaves the vessel class empty and dense tissue is shown as bone.
 
+### PET, curves, and filters (1.15)
+
+**SUV.** On PET images with the patient's weight and the injected dose, the pixel probe shows SUV (body weight) and regions show SUVmax and SUVmean. Check the weight and dose in the DICOM tags if a value looks wrong.
+
+**Time–intensity curve.** Draw an ellipse, circle, rectangle, or freehand region on a run of frames (angiography, ultrasound, cine) or on a dynamic stack, then ROI › Time–intensity curve (phone: More). It shows the mean in the region over time, the peak, time to peak, and the area under the curve; copy or save the values as CSV.
+
+**Display filters.** Window › Display filter (phone: More): smooth, sharpen, or edge enhance. They change only what you see; measurements and exports use the original pixels.
+
+**Mixed series.** A series that mixes localizers, orientations, echoes, or b-values appears as separate stacks (for example "T2 · Echo 1" and "T2 · Echo 2"). The files are unchanged.
+
 ## 6. PACS (DICOMweb)
 
 Insula connects to PACS servers that offer **DICOMweb**. Ask your hospital's IT team for the **DICOMweb (QIDO-RS/WADO-RS) base URL**, and whether it works from outside the hospital network.
@@ -254,6 +264,11 @@ Search by patient name (a trailing `*` is added automatically), patient ID, date
 **Anonymization** blanks names, IDs, birth dates, addresses, accession numbers, institution and physician names, and all private tags. It keeps UIDs and dates, and it **does not remove text burned into the pixels**. Check images before sharing.
 
 **Privacy settings:** app lock (device PIN or biometrics), screenshot blocking, hiding patient details in exports, and Teacher mode. See the [Privacy policy](PRIVACY.md).
+
+
+**Password-protected ZIP.** Anonymized exports ask for an optional password. With one, the ZIP is encrypted with AES-256 (opens in Windows File Explorer, 7-Zip, and macOS). Send the password separately from the file.
+
+**Opening studies from other programs (computer).** Hospital or reporting systems can open a study with `Insula --study <Study Instance UID>`, `--accession <number>` (optionally with `--patient <ID>`), or a link such as `insula://open?accession=A123`. If Insula is already open, the request goes to that window.
 
 ## 8. Settings and backup
 

@@ -57,6 +57,7 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 **Viewer**
 - MPR in the viewer (the original beside its other two planes, A/C/S plane buttons per viewport) and Advanced MPR (oblique, slabs, curved)
 - Layout panel with image tiles, viewport grids, study grids, presets, and saved default layouts per study type; automatic prior comparison
+- Mixed series split into stacks (localizers, orientations, echoes, b-values); PET SUV; time–intensity curves; display filters
 - Spine and rib labels (Beta, CT), triangulation, free rotation, scale bar, clean view, DICOM overlays, manual and ultrasound calibration, your own window presets
 - Smart tools by study type: recognizes spine, CVJ, brain, cardiac CTA, CTA, CTPA, trauma, neck, chest, and abdomen studies and offers suited window presets, MPR planes, MIP/MinIP slabs, 3D, and measurement shortcuts (ADI, BDI, Chamberlain, McGregor, canal diameter, Cobb, midline shift, hematoma ABC/2) with reference values for guidance
 - Window presets strip with the brightness tool; Study quality report (spacing, gaps, resolution, compression, dose settings, measured noise)

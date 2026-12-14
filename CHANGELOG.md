@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.15.0
+**Buttons that look like buttons**
+- Every toolbar button, on the computer and the phone, is now an outlined button with its icon and label centred, so it reads as clickable before it's touched. Buttons with options (Movie, Window, Zoom, Measure, ROI, Rotate, MPR, Layout, Export…) are split buttons: one outlined box with a thin line before the arrow part, which lights up on its own and shows the current value (the loop speed, say). On the phone, the arrow points up, the way its panel opens
+
+**Phone**
+- **MPR in the viewer** (the original beside its other two planes, with A, C, S buttons on each image) and a split MPR button whose arrow chooses the planes or opens Advanced MPR
+- **Layout panel**: Series grids, Image tiles (consecutive images scrolled together), Study grids (this study beside the patient's other studies), MPR, and Save as default per study type
+- **Progress window** redesigned: large percentage, items done and left, speed, time left, and Minimise to a small bar so the app stays usable during imports, downloads, and sends
+
+**Viewer**
+- **Mixed series are split into stacks**: localizers apart from the real images, one stack per orientation (three-plane scouts, MR stacks angled at each disc), per echo, per diffusion b-value, and per image size. Dynamic series that repeat positions over time stay together. Files are not changed
+- **PET SUV** (body weight): the pixel probe and regions show SUV and SUVmax, from the patient's weight and the injected dose decayed to the scan start
+- **Time–intensity curves**: the mean inside a region on every frame of a run (or every time point of a dynamic stack at this slice), against time, with peak, time to peak, area under the curve, and the values to copy or save as CSV (ROI › Time–intensity curve; on the phone, More)
+- **Display filters**: smooth, sharpen, and edge enhance (Window › Display filter; on the phone, More). Display only: measurements use the original pixels
+- Larger series: MPR and 3D take what memory is free (the image cache is dropped first when needed) and say when they reduce resolution to fit
+
+**Sharing and integration**
+- **Password-protected ZIP** for anonymized exports (AES-256, the WinZip format that Windows, 7-Zip, and macOS open)
+- **Computer: open from other programs**: `Insula --study <UID>`, `--accession <number> [--patient <ID>]`, `--patient <ID>`, files and folders, and `insula://open?study=…` links (registered for the current user on Windows; in the AppImage on Linux). A second launch hands its request to the open window instead of starting another copy
+
+**Releases**
+- Each system's installers are attached to the release as soon as they're built, so a slow Apple-silicon Mac runner no longer holds back the Windows and Linux files
+
 ## 1.14.0
 **Viewer**
 - **MPR in the viewer:** the MPR button shows the original series beside its other two planes, in the same window. Its arrow offers two views (the original and one plane, or the two other planes) and choosing a plane per viewport. Small A, C, and S buttons on each viewport switch its plane. Reference lines, triangulation, scale bars, and spine labels work across the planes. The former MPR window is now **Adv. MPR** (oblique planes, slabs, curved MPR), with its crosshair labelled Tri

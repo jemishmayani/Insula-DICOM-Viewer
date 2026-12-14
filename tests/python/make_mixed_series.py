@@ -14,7 +14,7 @@ from pydicom.uid import ExplicitVRLittleEndian, generate_uid
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 study = generate_uid(); n = [0]
 
-def img(series, num, desc, mod, orient, pos, rows=32, cols=32, itype="ORIGINAL\\PRIMARY\\AXIAL", echo=None, b=None, inst=1):
+def img(series, num, desc, mod, orient, pos, rows=32, cols=32, itype="ORIGINAL\\PRIMARY\\AXIAL", echo=None, b=None, inst=1, acq=None, value=None):
     meta = FileMetaDataset(); meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.4" if mod == "MR" else "1.2.840.10008.5.1.4.1.1.2"
     meta.MediaStorageSOPInstanceUID = generate_uid(); meta.TransferSyntaxUID = ExplicitVRLittleEndian
     ds = FileDataset(None, {}, file_meta=meta, preamble=b"\0" * 128)
@@ -28,7 +28,10 @@ def img(series, num, desc, mod, orient, pos, rows=32, cols=32, itype="ORIGINAL\\
     ds.BitsAllocated = 16; ds.BitsStored = 12; ds.HighBit = 11; ds.PixelRepresentation = 0
     if echo is not None: ds.EchoNumbers = echo
     if b is not None: ds.add_new(0x00189087, "FD", float(b))
-    ds.PixelData = (np.random.default_rng(n[0]).integers(0, 1000, rows * cols)).astype(np.uint16).tobytes()
+    if acq is not None: ds.AcquisitionTime = acq
+    px = np.random.default_rng(n[0]).integers(0, 1000, rows * cols).astype(np.uint16)
+    if value is not None: px[:] = value
+    ds.PixelData = px.tobytes()
     n[0] += 1
     ds.save_as(os.path.join(out, "%04d.dcm" % n[0]), enforce_file_format=True)
 
@@ -51,4 +54,7 @@ for t in range(5):
     for z in range(8): img(s, 5, "Perfusion", "MR", AX, [0, 0, z * 5], inst=t * 8 + z + 1)
 s = generate_uid()   # 6. plain axial
 for z in range(15): img(s, 6, "Plain", "CT", AX, [0, 0, z * 2], inst=z + 1)
+s = generate_uid()   # 7. perfusion with acquisition times: 3 positions x 6 time points 4 s apart; value = 100 + 50 * t
+for t in range(6):
+    for z in range(3): img(s, 7, "Perfusion timed", "CT", AX, [0, 0, z * 10], inst=t * 3 + z + 1, acq="1000%02d" % (t * 4), value=100 + 50 * t + z)
 print(n[0], "files")

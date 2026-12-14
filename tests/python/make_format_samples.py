@@ -64,4 +64,17 @@ sr.save_as(os.path.join(out, "dose.sr.dcm"), enforce_file_format=True)
 ov = get_testdata_file("examples_overlay.dcm")
 d = pydicom.dcmread(ov); a = d.overlay_array(0x6000)
 json.dump({"file": ov, "count": int(a.sum()), "first": [int(x) for x in np.argwhere(a)[0]]}, open(os.path.join(out, "overlay.json"), "w"))
+# 5. PET for SUV: 70 kg, 370 MBq F-18 (half-life 6586.2 s) at 10:00:00, series at 11:00:00, decay-corrected to START,
+#    a 16x16 image of 5000 Bq/ml stored as 500 with slope 10, and one hot pixel of 80000 Bq/ml.
+pt = base("1.2.840.10008.5.1.4.1.1.128", "PT")
+pt.Rows = pt.Columns = 16; pt.SamplesPerPixel = 1; pt.PhotometricInterpretation = "MONOCHROME2"
+pt.BitsAllocated = pt.BitsStored = 16; pt.HighBit = 15; pt.PixelRepresentation = 0
+px = np.full((16, 16), 500, np.uint16); px[8, 8] = 8000
+pt.PixelData = px.tobytes(); pt.RescaleSlope = 10; pt.RescaleIntercept = 0
+pt.Units = "BQML"; pt.DecayCorrection = "START"; pt.PatientWeight = 70
+pt.SeriesDate = "20261201"; pt.SeriesTime = "110000"; pt.PixelSpacing = [4, 4]
+rp = Dataset(); rp.RadiopharmaceuticalStartDateTime = "20261201100000"; rp.RadiopharmaceuticalStartTime = "100000"
+rp.RadionuclideTotalDose = 370e6; rp.RadionuclideHalfLife = 6586.2
+pt.RadiopharmaceuticalInformationSequence = Sequence([rp])
+pt.save_as(os.path.join(out, "pet.dcm"), enforce_file_format=True)
 print("ok")

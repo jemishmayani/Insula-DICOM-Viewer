@@ -19,6 +19,8 @@ public final class RawImage {
     public byte[] overlay;
     public int min, max;
     public String units = "";
+    /** PET: multiply a value (Bq/ml) by this for SUV (body weight); 0 when not available. */
+    public double suv;
 
     public void computeRange() {
         if (rgb || pix == null || pix.length == 0) { min = 0; max = 255; return; }

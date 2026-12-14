@@ -37,6 +37,8 @@ public final class Library {
         public double rowSp, colSp, thick, slope = 1, intercept = 0, wc = Double.NaN, ww = Double.NaN, sliceLoc = Double.NaN;
         /** Where the pixel size came from when not Pixel Spacing: "ultrasound region", or null. */
         public String calib;
+        /** Multiplier from stored PET values (Bq/ml) to SUV (body weight), or 0. */
+        public double suv;
     }
 
     public static final class ImageInfo {
@@ -48,6 +50,8 @@ public final class Library {
         public String imageType = "";
         public int echo;
         public double bValue = -1;
+        /** Acquisition (or content) time of day in seconds, NaN when absent; for time–intensity curves of dynamic stacks. */
+        public double acqTime = Double.NaN;
         public boolean burnedIn, hasPixels;
         public double frameTime;
         /** Frame Time Vector (0018,1065): ms from the previous frame to each frame (entry 0 is 0), or null. */
@@ -95,6 +99,9 @@ public final class Library {
             i.cols = ds.getInt(0x00280011, 0);
             i.burnedIn = "YES".equalsIgnoreCase(ds.getString(0x00280301));
             i.frameTime = ds.getDouble(0x00181063, 0);
+            String at = ds.str(0x00080032).trim();
+            if (at.isEmpty()) at = ds.str(0x00080033).trim();
+            if (at.length() >= 4) i.acqTime = Pet.tod(at);
             double[] ftv = ds.getDoubles(0x00181065);
             if (ftv != null && ftv.length > 1) i.frameTimes = ftv;
             i.pixelRelation = ds.str(0x00281040).trim().toUpperCase(java.util.Locale.ROOT);
@@ -213,6 +220,7 @@ public final class Library {
         if (g.orient != null && g.orient.length < 6) g.orient = null;
         g.sliceLoc = ds.getDouble(0x00201041, Double.NaN);
         if (g.slope == 0) g.slope = 1;
+        try { g.suv = Pet.suvFactor(ds); } catch (Exception ignored) { }
         return g;
     }
 
@@ -757,7 +765,8 @@ public final class Library {
                 double manual = manualCalibration(s.info.seriesUid);
                 if (manual > 0) { r.rowSp = r.colSp = manual; r.calib = "your calibration"; }
                 r.wc = g.wc; r.ww = g.ww;
-                r.units = "CT".equals(s.info.modality) ? "HU" : "";
+                r.units = "CT".equals(s.info.modality) ? "HU" : g.suv > 0 ? "Bq/ml" : "";
+                r.suv = g.suv;
                 r.computeRange();
                 synchronized (cache) {
                     cache.put(k, r);

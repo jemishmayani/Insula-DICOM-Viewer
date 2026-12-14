@@ -417,8 +417,22 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         JPopupMenu m = new JPopupMenu();
         for (Tl t : ROI) m.add(toolItem(t, null));
         m.addSeparator();
+        DeskView v = av();
+        boolean frames = v.prov != null && v.count() > 1;
+        JMenuItem tic = DeskLibrary.item("Time–intensity curve of the region…", "length", e -> DeskTic.show(this, v.prov, v.index, ticRegion(v), v.prov.seriesName()));
+        tic.setToolTipText("Mean inside the selected region (or the last one drawn on this image) on every frame, against time");
+        tic.setEnabled(frames);
+        m.add(tic);
         m.add(check("Show measurements", showMeas, b -> setShowMeas(b)));
         return m;
+    }
+
+    /** The region for a time–intensity curve: the selected one, or the last region drawn on this image. */
+    static Ann ticRegion(DeskView v) {
+        if (Tic.isRegion(v.selected)) return v.selected;
+        Ann last = null;
+        for (Ann a : v.annotations()) if (Tic.isRegion(a)) last = a;
+        return last;
     }
 
     JPopupMenu annotMenu(Component c) {

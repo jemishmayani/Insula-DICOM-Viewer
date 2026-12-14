@@ -362,6 +362,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         Ui.actionRow(this, c, "orbit", "3D VRT (Beta): tissues, cuts, sessions", new View.OnClickListener() { public void onClick(View v) { drawer.close(); vrt(activeSeries()); } });
         Ui.actionRow(this, c, "tags", "DICOM tags", new View.OnClickListener() { public void onClick(View v) { drawer.close(); tags(); } });
         Ui.actionRow(this, c, "layers", "Spine and rib labels (Beta)", new View.OnClickListener() { public void onClick(View v) { drawer.close(); spineMenu(); } });
+        Ui.actionRow(this, c, "ellipse", "Time–intensity curve of a region", new View.OnClickListener() { public void onClick(View v) { drawer.close(); ticCurve(); } });
         Ui.actionRow(this, c, "ruler", "Calibrate with the selected line", new View.OnClickListener() { public void onClick(View v) { drawer.close(); calibrate(); } });
         Ui.actionRow(this, c, "server", "Send series to PACS", new View.OnClickListener() { public void onClick(View v) { drawer.close(); Library.Series se = activeSeries(); if (se != null) MainActivity.sendToPacs(ViewerActivity.this, se.images, "series"); } });
         if (study != null && !DocSummary.nonImage(study).isEmpty())
@@ -1916,6 +1917,99 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         if (se == null) return;
         if (se.slices().size() < 10) { Ui.toast(this, "3D needs a stack of at least 10 slices. Choose a series with more images."); return; }
         startActivity(new Intent(this, VrtActivity.class).putExtra(VrtActivity.EXTRA_SERIES, se.uid));
+    }
+
+    // ---------------- time–intensity curve ----------------
+    void ticCurve() {
+        final DicomView v = views[active];
+        Ann roi = Tic.isRegion(v.selected) ? v.selected : null;
+        if (roi == null) for (Ann a : v.annotations()) if (Tic.isRegion(a)) roi = a;
+        if (v.prov == null || roi == null) { Ui.toast(this, "Draw an ellipse, circle, rectangle, or freehand region (Measure › ROI) on a run of frames first."); return; }
+        final Ann fr = roi;
+        final SliceProvider p = v.prov;
+        final int cur = v.index;
+        final Ui.Busy b = new Ui.Busy(this);
+        b.setMessage("Measuring every frame…");
+        b.setCancelable(false);
+        b.show();
+        new Thread() {
+            public void run() {
+                Tic.Curve c = null;
+                String err = null;
+                try {
+                    c = Tic.compute(p, cur, fr, new Tic.Progress() {
+                        public void update(final int d, final int t) { if (d % 5 == 0 || d == t) h.post(new Runnable() { public void run() { b.setMessage("Measuring frame " + d + " of " + t + " " + (d * 100 / Math.max(1, t)) + "%"); } }); }
+                    });
+                } catch (Exception e) { err = e.getMessage(); }
+                final Tic.Curve fc = c;
+                final String fe = err;
+                h.post(new Runnable() {
+                    public void run() {
+                        try { b.dismiss(); } catch (Exception ignored) { }
+                        if (fe != null) { Ui.toast(ViewerActivity.this, fe); return; }
+                        showTic(fc, p.seriesName());
+                    }
+                });
+            }
+        }.start();
+    }
+
+    void showTic(final Tic.Curve c, String name) {
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), 0);
+        TextView sum = Ui.text(this, c.summary(), 13, Ui.SUB);
+        box.addView(sum);
+        View chart = new View(this) {
+            final android.graphics.Paint lp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG), tp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas g) {
+                float d = getResources().getDisplayMetrics().density;
+                int w = getWidth(), hh = getHeight();
+                float l = 46 * d, r = 8 * d, t = 8 * d, bt = 28 * d;
+                double t0 = c.t[0], t1 = c.t[c.t.length - 1], v0 = Double.MAX_VALUE, v1 = -Double.MAX_VALUE;
+                for (double v : c.v) if (!Double.isNaN(v)) { v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+                if (v1 - v0 < 1e-9) { v0 -= 1; v1 += 1; }
+                double pad = (v1 - v0) * 0.08; v0 -= pad; v1 += pad;
+                if (t1 - t0 < 1e-9) t1 = t0 + 1;
+                tp.setTextSize(10.5f * d); tp.setColor(Ui.SUB);
+                lp.setStrokeWidth(Math.max(1, d / 2)); lp.setColor(0x22FFFFFF);
+                for (int k = 0; k <= 4; k++) {
+                    double v = v0 + (v1 - v0) * k / 4;
+                    float y = (float) (hh - bt - (hh - t - bt) * k / 4.0);
+                    g.drawLine(l, y, w - r, y, lp);
+                    String s = String.valueOf(Math.round(v));
+                    tp.setTextAlign(android.graphics.Paint.Align.RIGHT);
+                    g.drawText(s, l - 6 * d, y + 4 * d, tp);
+                }
+                tp.setTextAlign(android.graphics.Paint.Align.CENTER);
+                for (int k = 0; k <= 4; k++) {
+                    double tt = t0 + (t1 - t0) * k / 4;
+                    g.drawText(Measure.fmtVal(Math.round(tt * 10) / 10.0), l + (w - l - r) * k / 4f, hh - bt + 14 * d, tp);
+                }
+                g.drawText(c.timeLabel + (c.valueUnit.isEmpty() ? "" : "   ·   mean " + c.valueUnit), w / 2f, hh - 2 * d, tp);
+                android.graphics.Path path = new android.graphics.Path();
+                boolean st = false;
+                for (int k = 0; k < c.t.length; k++) {
+                    if (Double.isNaN(c.v[k])) continue;
+                    float x = (float) (l + (w - l - r) * (c.t[k] - t0) / (t1 - t0)), y = (float) (hh - bt - (hh - t - bt) * (c.v[k] - v0) / (v1 - v0));
+                    if (!st) { path.moveTo(x, y); st = true; } else path.lineTo(x, y);
+                }
+                lp.setColor(Ui.ACCENT); lp.setStrokeWidth(2 * d); lp.setStyle(android.graphics.Paint.Style.STROKE);
+                g.drawPath(path, lp);
+                lp.setStyle(android.graphics.Paint.Style.FILL);
+            }
+        };
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 220));
+        cl.topMargin = Ui.dp(this, 10);
+        box.addView(chart, cl);
+        new AlertDialog.Builder(this).setTitle("Time–intensity curve · " + name).setView(box)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Copy values", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Time–intensity curve", c.csv()));
+                        Ui.toast(ViewerActivity.this, "Copied as comma-separated values.");
+                    }
+                }).show();
     }
 
     // ---------------- MPR in the viewer ----------------

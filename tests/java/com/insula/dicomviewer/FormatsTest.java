@@ -131,6 +131,23 @@ public class FormatsTest {
         check(count == tris && d.length == 84 + 50 * tris, "valid binary STL (header count matches the triangles)");
         check(Math.abs(vol - truth) / truth < 0.05, "closed, outward-facing surface: volume within 5% of the true sphere");
 
+        System.out.println("9. PET SUV (body weight)");
+        Dicom.DataSet pt = Dicom.parse(Library.readFile(new File(dir, "pet.dcm")));
+        double f = Pet.suvFactor(pt);
+        double expect = 70000 / (370e6 * Math.pow(2, -3600 / 6586.2));
+        RawImage pi = PixelDecoder.decode(pt, 0);
+        Library.Geo pg = Library.geoFrom(pt, 0, false);
+        pi.slope = pg.slope; pi.intercept = pg.intercept; pi.suv = pg.suv; pi.units = "Bq/ml"; pi.rowSp = pg.rowSp; pi.colSp = pg.colSp;
+        String probe = Measure.valueAt(pi, 2.5f, 2.5f);
+        System.out.printf("   factor %.6e (expected %.6e); probe: %s%n", f, expect, probe);
+        check(Math.abs(f - expect) / expect < 1e-6, "SUV factor: weight ÷ dose decayed from injection to series start");
+        check(probe.startsWith("SUV 1.38"), "5000 Bq/ml reads as SUV 1.38");
+        java.util.List<String> pst = Measure.roiStats(pi, new Ann(Ann.T_RECT, new float[]{0, 0, 16, 16}));
+        System.out.println("   ROI: " + pst);
+        check(pst.toString().contains("SUVmax 22.11"), "ROI shows SUVmax of the hot pixel (80000 Bq/ml → 22.11)");
+        pt.map.remove(0x00101030);
+        check(Pet.suvFactor(pt) == 0, "no SUV without the patient's weight");
+
         System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails > 0) System.exit(1);
     }

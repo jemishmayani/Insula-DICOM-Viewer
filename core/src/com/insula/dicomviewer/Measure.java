@@ -121,6 +121,7 @@ public final class Measure {
         if (img == null || x < 0 || y < 0 || x >= img.w || y >= img.h) return "outside image";
         if (img.rgb) { int p = img.pix[y * img.w + x]; return "RGB " + ((p >> 16) & 255) + "," + ((p >> 8) & 255) + "," + (p & 255); }
         double v = img.value(x, y);
+        if (img.suv > 0) return String.format("SUV %.2f  (%s Bq/ml)", v * img.suv, fmtVal(v));
         return fmtVal(v) + (img.units.isEmpty() ? "" : " " + img.units);
     }
 
@@ -159,6 +160,7 @@ public final class Measure {
         if (n > 0) {
             double mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
             String u = img.units.isEmpty() ? "" : " " + img.units;
+            if (img.suv > 0) out.add(String.format("SUVmax %.2f  SUVmean %.2f", mx * img.suv, mean * img.suv));
             out.add(String.format("Mean %.1f%s  SD %.1f", mean, u, sd));
             out.add("Min " + fmtVal(mn) + "  Max " + fmtVal(mx) + "  n=" + n);
         }
@@ -196,6 +198,7 @@ public final class Measure {
         if (c > 0) {
             double mean = sum / c, sd = Math.sqrt(Math.max(0, sum2 / c - mean * mean));
             String u = img.units.isEmpty() ? "" : " " + img.units;
+            if (img.suv > 0) out.add(String.format("SUVmax %.2f  SUVmean %.2f", mx * img.suv, mean * img.suv));
             out.add(String.format("Mean %.1f%s  SD %.1f", mean, u, sd));
             out.add("Min " + fmtVal(mn) + "  Max " + fmtVal(mx) + "  n=" + c);
         }

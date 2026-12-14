@@ -62,6 +62,10 @@ backup() {
   $JAVA -cp "$CP" -Dwork="$WORK" -Dtestdata="$td" com.insula.dicomviewer.BackupTest
 }
 
+import_speed() {
+  $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.ImportSpeedTest
+}
+
 dsa() {
   mkdir -p "$WORK/dsa"
   python3 $T/python/make_dsa_phantom.py "$WORK/dsa/xa.dcm" || return 1
@@ -87,6 +91,7 @@ step "3D VRT: tissue separation, edits, sessions" $JAVA -Dwork="$WORK" -cp "$CP"
 step "3D VRT: GPU shader matches CPU renderer" python3 "$T/python/vrt_gpu_check.py" "$WORK/vrt" res/raw
 step "3D VRT: states and captures saved in the study" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.VrtStoreTest
 step "DSA: mask, log subtraction, pixel shift, timing" dsa
+step "Parallel import and start-up scan" import_speed
 step "Study types, presets, measurements, quality" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmartToolsTest
 step "Update checker (version compare, release parsing)" $JAVA -cp "$CP" com.insula.dicomviewer.UpdateCheckTest
 step "PACS: two institutions, password and token" with_server $T/python/mock_two_hospitals.py com.insula.dicomviewer.PacsProfilesTest

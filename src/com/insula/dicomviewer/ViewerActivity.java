@@ -1264,7 +1264,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     void anon(final Library.Series se) {
         if (se == null) return;
         new AlertDialog.Builder(this).setTitle("Export anonymized series")
-                .setMessage("Identifying fields and private tags are blanked. Text burned into the pixels is not removed.")
+                .setMessage(Notices.ANONYMIZE.brief)
                 .setPositiveButton("Export", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         pd = new Ui.Busy(ViewerActivity.this);
@@ -1283,7 +1283,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                                     public void run() {
                                         if (pd != null) pd.dismiss();
                                         if (fn == 0) { Ui.toast(ViewerActivity.this, "Export failed."); return; }
-                                        if (warn[0]) Ui.toast(ViewerActivity.this, "Warning: burned-in text may show patient details.");
+                                        if (warn[0]) Ui.notice(ViewerActivity.this, Notices.BURNED_IN, null, null);
                                         saveOrShare(out.getName(), "application/zip", out);
                                     }
                                 });

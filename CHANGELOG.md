@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.12.0
+- **A reorganised viewer on computers:** tools grouped in one toolbar, as in PACS viewers: Panel, Layout, Movie; Stack, WL, Zoom, Pan, Tri; Measure, ROI, Annotate; Rotate, Sync, Scout; Smart, DSA, Compare, MPR/3D; Tools, Reset, Export, More. The small arrow next to a button opens its menu, and the button keeps the tool you last chose. Tools shows every tool at once. The measuring column on the right is gone
+- **Series cards** with clear borders: number and name on top, thumbnail, modality, image count, and numbered badges for the viewports that show each series; the patient and study sit at the top of the panel. **Drag** a card onto any viewport, or a viewport's header onto another to swap them
+- **Layouts up to 4 × 4**, picked on a grid; Ctrl+1 to 9 selects a viewport
+- **Triangulation (T):** click or drag on an image, and every other viewport showing the same scan jumps to the slice through that point and marks it
+- New tools: circle and freehand ROI, curve length, ratio of two lengths and cardiothoracic ratio (CTR), text labels, magnifier, actual-pixel and 2×/4× zoom, a 1 cm grid, scout lines for the first and last slices, and the same window in every viewport. The phone app shows the new marks
+- **Faster imports:** several files at a time, each identified from its header and copied by the system rather than read into memory (about twice as fast in testing); the library also loads faster at start-up
+- **Progress windows can be minimised:** the task keeps running as a small pill at the bottom of the window, and the Transfers page lists what's running with Show and Cancel. Imports can be cancelled. The progress window no longer shows as a white box on some Windows computers
+- **Settings redesigned:** sections on the left (Viewer, MPR and 3D, Privacy and safety, PACS, Backup and transfer, Storage, Help, About). About now shows what's new, details of this copy, notices, project links, and licences
+- **Shorter safety and privacy notices,** on phone and computer: one line when it matters, with Read the full notice for the details; all of them are listed under Privacy and safety
+- Fixed: on some Windows computers with display scaling, images were drawn too large and off to one side. Hardware-accelerated drawing is now off by default on Windows (Settings › Viewer to turn it back on)
+
 ## 1.11.0
 - **DSA (digital subtraction angiography)** for angiography (XA) and fluoroscopy (RF) runs, on phone and computer: each frame minus a mask frame, live while you scroll or play. The mask comes from the file (Mask Subtraction Sequence) or any frame you choose, and can be averaged over several frames. Logarithmic subtraction for runs that store X-ray intensities, as angiography systems do, so vessel contrast is the same over bone and soft tissue. Automatic pixel shift to remove movement artefacts, manual shift by dragging or in quarter pixels (Alt+arrows on a computer), and landmarking. Runs whose file asks for subtracted viewing open subtracted
 - **Recorded playback speed:** runs play at the speed they were acquired, including variable frame rates (Frame Time Vector). Choosing a fixed speed in Loop speed turns it off

@@ -314,25 +314,40 @@ public final class Library {
 
     public static synchronized Series series(String uid) { return seriesMap.get(uid); }
 
-    public static void scan(Progress p) {
-        File[] fs = dir.listFiles();
-        if (fs == null) fs = new File[0];
-        int i = 0;
-        for (File f : fs) {
-            i++;
-            if (!f.getName().endsWith(".dcm")) continue;
-            try {
-                Dicom.DataSet ds = null;
-                long len = f.length();
-                try {
-                    ds = Dicom.parse(readHead(f, 262144));
-                    if (!ds.has(Dicom.PIXEL_DATA) && len > 262144) ds = null;
-                } catch (Throwable t) { ds = null; }
-                if (ds == null) ds = Dicom.parse(readFile(f));
-                add(ImageInfo.from(f, ds));
-            } catch (Throwable ignored) { }
-            if (p != null && (i % 10 == 0 || i == fs.length)) p.update(i, fs.length, "Loading library");
+    /** Reads the library at start-up, several files at a time (header only, unless the header is very long). */
+    public static void scan(final Progress p) {
+        File[] all = dir.listFiles();
+        final File[] fs = all == null ? new File[0] : all;
+        final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger(), done = new java.util.concurrent.atomic.AtomicInteger();
+        int threads = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
+        if (fs.length < 64) threads = 1;
+        Thread[] ts = new Thread[threads];
+        for (int t = 0; t < threads; t++) {
+            ts[t] = new Thread(new Runnable() {
+                public void run() {
+                    int i;
+                    while ((i = next.getAndIncrement()) < fs.length) {
+                        File f = fs[i];
+                        if (f.getName().endsWith(".dcm")) {
+                            try {
+                                Dicom.DataSet ds = null;
+                                long len = f.length();
+                                try {
+                                    ds = Dicom.parse(readHead(f, 262144));
+                                    if (!ds.has(Dicom.PIXEL_DATA) && len > 262144) ds = null;
+                                } catch (Throwable x) { ds = null; }
+                                if (ds == null) ds = Dicom.parse(readFile(f));
+                                add(ImageInfo.from(f, ds));
+                            } catch (Throwable ignored) { }
+                        }
+                        int d = done.incrementAndGet();
+                        if (p != null && (d % 50 == 0 || d == fs.length)) p.update(d, fs.length, "Loading library");
+                    }
+                }
+            }, "insula-scan-" + t);
+            ts[t].start();
         }
+        for (Thread t : ts) { try { t.join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
         scanned = true;
     }
 
@@ -353,27 +368,93 @@ public final class Library {
         return true;
     }
 
-    /** stats: [0]=imported, [1]=skipped (not DICOM / unreadable), [2]=duplicates */
-    public static ImageInfo importBytes(byte[] d, int[] stats) {
-        Dicom.DataSet ds;
-        try { ds = Dicom.parse(d); } catch (Throwable t) { stats[1]++; return null; }
-        if (!ds.looksValid()) { stats[1]++; return null; }
+    /** Counts into a stats array shared by several import threads. */
+    static void bump(int[] stats, int k) { synchronized (stats) { stats[k]++; } }
+
+    /** SOP UIDs being written right now, so two threads importing the same image don't write the same file. */
+    static final Set<String> importing = new HashSet<>();
+
+    /** Reserves a SOP UID for import; false if it is already in the library or being imported. */
+    static boolean claim(String sop) {
+        synchronized (Library.class) {
+            if (bySop.containsKey(sop) || importing.contains(sop)) return false;
+            importing.add(sop);
+            return true;
+        }
+    }
+
+    static void release(String sop) { synchronized (Library.class) { importing.remove(sop); } }
+
+    /** Checks a parsed object before import; returns its SOP UID, or null (and counts why) if it isn't importable. */
+    static String importable(Dicom.DataSet ds, int[] stats, int hash) {
+        if (!ds.looksValid()) { bump(stats, 1); return null; }
         String cls = ds.getString(0x00020002);
         if (cls == null) cls = ds.getString(0x00080016);
-        if ("1.2.840.10008.1.3.10".equals(cls)) { stats[1]++; return null; } // DICOMDIR: referenced files are imported directly
+        if ("1.2.840.10008.1.3.10".equals(cls)) { bump(stats, 1); return null; } // DICOMDIR: referenced files are imported directly
         String sop = ds.getString(0x00080018);
-        if (sop == null || sop.isEmpty()) sop = "noid-" + Integer.toHexString(Arrays.hashCode(d));
-        synchronized (Library.class) { if (bySop.containsKey(sop)) { stats[2]++; return null; } }
-        File f = new File(dir, safe(sop) + ".dcm");
+        if (sop == null || sop.isEmpty()) sop = "noid-" + Integer.toHexString(hash);
+        return sop;
+    }
+
+    /** stats: [0]=imported, [1]=skipped (not DICOM / unreadable), [2]=duplicates. Safe to call from several threads. */
+    public static ImageInfo importBytes(byte[] d, int[] stats) {
+        Dicom.DataSet ds;
+        try { ds = Dicom.parse(d); } catch (Throwable t) { bump(stats, 1); return null; }
+        String sop = importable(ds, stats, Arrays.hashCode(d));
+        if (sop == null) return null;
+        if (!claim(sop)) { bump(stats, 2); return null; }
         try {
-            FileOutputStream fo = new FileOutputStream(f);
-            fo.write(d);
-            fo.close();
-        } catch (IOException e) { stats[1]++; return null; }
-        ImageInfo info = ImageInfo.from(f, ds);
-        if (info.sopUid.isEmpty()) info.sopUid = sop;
-        if (add(info)) stats[0]++; else stats[2]++;
-        return info;
+            File f = new File(dir, safe(sop) + ".dcm");
+            try {
+                FileOutputStream fo = new FileOutputStream(f);
+                fo.write(d);
+                fo.close();
+            } catch (IOException e) { bump(stats, 1); return null; }
+            ImageInfo info = ImageInfo.from(f, ds);
+            if (info.sopUid.isEmpty()) info.sopUid = sop;
+            if (add(info)) bump(stats, 0); else bump(stats, 2);
+            return info;
+        } finally { release(sop); }
+    }
+
+    /**
+     * Imports one file from disk. Reads only its header to identify it, then copies the file into the library without
+     * holding it in memory: much faster than reading and writing whole files. ZIPs and study sets go through
+     * importStream. Safe to call from several threads.
+     */
+    public static ImageInfo importFile(File src, int[] stats, List<byte[]> manifests) throws IOException {
+        long len = src.length();
+        byte[] head = readHead(src, 262144);
+        if (head.length >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4) {
+            try (InputStream in = new FileInputStream(src)) { importStream(in, stats, null, manifests); }
+            return null;
+        }
+        if (!looksDicom(head, head.length)) { bump(stats, 1); return null; }
+        Dicom.DataSet ds = null;
+        try {
+            ds = Dicom.parse(head);
+            if (!ds.has(Dicom.PIXEL_DATA) && len > head.length) ds = null;   // header longer than 256 KB
+        } catch (Throwable t) { ds = null; }
+        if (ds == null) {
+            byte[] all = readFile(src);
+            return importBytes(all, stats);
+        }
+        String sop = importable(ds, stats, Arrays.hashCode(head) * 31 + (int) len);
+        if (sop == null) return null;
+        if (!claim(sop)) { bump(stats, 2); return null; }
+        try {
+            File f = new File(dir, safe(sop) + ".dcm");
+            try (FileInputStream in = new FileInputStream(src); FileOutputStream out = new FileOutputStream(f)) {
+                java.nio.channels.FileChannel ic = in.getChannel(), oc = out.getChannel();
+                long pos = 0;
+                while (pos < len) { long n = ic.transferTo(pos, len - pos, oc); if (n <= 0) break; pos += n; }
+                if (pos < len) throw new IOException("Copy stopped early");
+            } catch (IOException e) { f.delete(); bump(stats, 1); return null; }
+            ImageInfo info = ImageInfo.from(f, ds);
+            if (info.sopUid.isEmpty()) info.sopUid = sop;
+            if (add(info)) bump(stats, 0); else bump(stats, 2);
+            return info;
+        } finally { release(sop); }
     }
 
     public static void importStream(InputStream in, int[] stats, Progress p) throws IOException { importStream(in, stats, p, null); }
@@ -395,13 +476,13 @@ public final class Library {
                 String nm = e.getName();
                 if (nm.endsWith(Backup.SET_MANIFEST)) { byte[] mf = readAll(z); if (manifests != null) manifests.add(mf); continue; }
                 byte[] d = readAll(z);
-                if (looksDicom(d, d.length)) importBytes(d, stats); else stats[1]++;
+                if (looksDicom(d, d.length)) importBytes(d, stats); else bump(stats, 1);
                 n++;
                 if (p != null && n % 5 == 0) p.update(stats[0], -1, "Importing ZIP");
             }
             return;
         }
-        if (!looksDicom(head, r)) { stats[1]++; return; }
+        if (!looksDicom(head, r)) { bump(stats, 1); return; }
         importBytes(readAll(b), stats);
     }
 

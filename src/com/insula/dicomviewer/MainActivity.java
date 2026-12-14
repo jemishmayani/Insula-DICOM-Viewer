@@ -822,10 +822,7 @@ public class MainActivity extends BaseActivity {
     }
 
     void exportAnon(final List<File> files) {
-        new AlertDialog.Builder(this).setTitle("Export anonymized copy")
-                .setMessage("Names, IDs, birth dates, addresses, accession numbers, institution and physician names, and all private tags are blanked. UIDs and study dates are kept.\n\nText burned into the image pixels is not removed. Check the images before sharing.")
-                .setPositiveButton("Export", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { runAnon(files); } })
-                .setNegativeButton("Cancel", null).show();
+        Ui.notice(this, Notices.ANONYMIZE, "Export", new Runnable() { public void run() { runAnon(files); } });
     }
 
     void runAnon(final List<File> files) {
@@ -844,7 +841,7 @@ public class MainActivity extends BaseActivity {
                     public void run() {
                         if (pd != null) { pd.dismiss(); pd = null; }
                         if (fe != null || fn == 0) { Ui.toast(MainActivity.this, "Export failed" + (fe != null ? ": " + fe : ".")); return; }
-                        if (warn[0]) Ui.toast(MainActivity.this, "Warning: some images declare burned-in text that may show patient details.");
+                        if (warn[0]) Ui.notice(MainActivity.this, Notices.BURNED_IN, null, null);
                         saveOrShare(out.getName(), "application/zip", out);
                     }
                 });

@@ -20,35 +20,67 @@ import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
-/** A study window: series panel, up to four linked viewports, tools, presets, comparison, and exports. */
+/**
+ * A study window: a series panel (cards you can click or drag onto a viewport), up to sixteen linked viewports, and a
+ * toolbar with the tools in groups, each with a menu of its own (the small arrow next to it).
+ */
 final class DeskViewer extends JFrame implements DeskView.Listener {
+    static final int MAX = 16;
+    /** Layouts by number, as rows × columns (kept for older callers). */
     static final int[][] LAYOUTS = {{1, 1}, {2, 1}, {1, 2}, {3, 1}, {1, 3}, {2, 2}};
-    static final String[] LAYOUT_ICONS = {"lay1", "lay2v", "lay2h", "lay3v", "lay3h", "lay4"};
-    static final String[] LAYOUT_NAMES = {"Single", "Two stacked", "Two side by side", "Three stacked", "Three in a row", "Grid of four"};
-    static final Object[][] MEASURE_TOOLS = {
-            {DeskView.T_SELECT, "select", "Select and edit (M)"},
-            {DeskView.T_LENGTH, "length", "Length (L)"},
-            {DeskView.T_ANGLE, "angle", "Angle (A)"},
-            {DeskView.T_COBB, "cobb", "Cobb angle (C)"},
-            {DeskView.T_PTLINE, "ptline", "Point to line: midline shift, Chamberlain (D)"},
-            {DeskView.T_ABC, "abc", "Hematoma volume, ABC/2 (B)"},
-            {DeskView.T_ELLIPSE, "ellipse", "Ellipse ROI: area, mean, SD (E)"},
-            {DeskView.T_RECT, "rect", "Rectangle ROI: area, mean, SD (R)"},
-            {DeskView.T_PROBE, "probe", "Pixel value / HU (V)"},
-            {DeskView.T_ARROW, "arrow", "Arrow with label (N)"},
-            {DeskView.T_ERASE, "eraser", "Eraser: click a mark (X)"},
+    static final int[][] PRESET_GRIDS = {{1, 1}, {1, 2}, {2, 1}, {2, 2}, {1, 3}, {3, 1}, {2, 3}, {3, 3}, {3, 4}, {4, 4}};
+
+    /** A mouse tool in a toolbar group. */
+    static final class Tl {
+        final int id; final String icon, name, key, tip;
+        Tl(int id, String icon, String name, String key, String tip) { this.id = id; this.icon = icon; this.name = name; this.key = key; this.tip = tip; }
+    }
+    static final Tl[] MEASURE = {
+            new Tl(DeskView.T_LENGTH, "length", "Length", "L", "Drag from one end to the other"),
+            new Tl(DeskView.T_PATH, "curve", "Curve length", "U", "Drag along a curved structure"),
+            new Tl(DeskView.T_PTLINE, "ptline", "Point to line", "D", "Draw a line, then click a point: midline shift, Chamberlain"),
+            new Tl(DeskView.T_RATIO, "ratio", "Ratio of two lengths", "", "Draw the first line, then the second; shows first ÷ second"),
+            new Tl(DeskView.T_ANGLE, "angle", "Angle", "A", "Drag the first arm, then click the end of the second"),
+            new Tl(DeskView.T_COBB, "cobb", "Cobb angle", "C", "Draw two lines; the angle between them"),
+            new Tl(DeskView.T_ABC, "abc", "Hematoma volume (ABC/2)", "B", "Draw the longest diameter, then the one at right angles"),
     };
+    static final Tl[] ROI = {
+            new Tl(DeskView.T_ELLIPSE, "ellipse", "Ellipse", "E", "Area, mean, SD, min and max"),
+            new Tl(DeskView.T_CIRCLE, "circle", "Circle", "O", "Drag from the centre outwards"),
+            new Tl(DeskView.T_RECT, "rect", "Rectangle", "R", "Area, mean, SD, min and max"),
+            new Tl(DeskView.T_FREEHAND, "freehand", "Freehand", "H", "Trace round a region; it closes when you let go"),
+            new Tl(DeskView.T_PROBE, "probe", "Pixel value", "V", "The value (HU on CT) under a point"),
+    };
+    static final Tl[] ANNOTATE = {
+            new Tl(DeskView.T_ARROW, "arrow", "Arrow with label", "N", "Drag from the tip"),
+            new Tl(DeskView.T_TEXT, "text", "Text", "Shift+N", "Click where the text goes"),
+            new Tl(DeskView.T_SELECT, "select", "Select and edit", "M", "Move, resize, label, or delete marks"),
+            new Tl(DeskView.T_ERASE, "eraser", "Eraser", "X", "Click a mark to remove it"),
+    };
+    /** Every drawing tool as {id, icon, tip}, for the MPR window's tool rail. */
+    static final Object[][] MEASURE_TOOLS = railTools();
+
+    static Object[][] railTools() {
+        List<Object[]> l = new ArrayList<>();
+        l.add(new Object[]{DeskView.T_SELECT, "select", "Select and edit (M)"});
+        for (Tl[] g : new Tl[][]{MEASURE, ROI}) for (Tl t : g) l.add(new Object[]{t.id, t.icon, t.name + (t.key.isEmpty() ? "" : " (" + t.key + ")")});
+        l.add(new Object[]{DeskView.T_ARROW, "arrow", "Arrow with label (N)"});
+        l.add(new Object[]{DeskView.T_TEXT, "text", "Text"});
+        l.add(new Object[]{DeskView.T_ERASE, "eraser", "Eraser: click a mark (X)"});
+        return l.toArray(new Object[0][]);
+    }
     static final Map<String, DeskViewer> OPEN = new HashMap<>();
 
     final Library.Study study;
     final List<Library.Series> seriesList = new ArrayList<>();
-    final DeskView[] views = new DeskView[4];
-    final JPanel[] ports = new JPanel[4];
-    final DeskUi.Btn[] headers = new DeskUi.Btn[4];
-    int layout = 0, active = 0, fps = 10, tool = DeskView.T_SCROLL, maximized = -1;
-    boolean link = true, loop, crossRefs = true, showAnn = true, showMeas = true, teacher, syncing;
-    final double[] align = new double[4];
-    final boolean[] wlTouched = new boolean[4];
+    final DeskView[] views = new DeskView[MAX];
+    final JPanel[] ports = new JPanel[MAX];
+    final DeskUi.Btn[] headers = new DeskUi.Btn[MAX];
+    int rows = 1, cols = 1, layout = 0, active = 0, fps = 10, tool = DeskView.T_SCROLL, maximized = -1;
+    int lastMeasure = DeskView.T_LENGTH, lastRoi = DeskView.T_ELLIPSE, lastAnnot = DeskView.T_ARROW, zoomTool = DeskView.T_ZOOM;
+    boolean link = true, loop, crossRefs = true, refEnds, syncWl, showAnn = true, showMeas = true, teacher, syncing, panelShown = true, triTold;
+    final double[] align = new double[MAX];
+    final boolean[] wlTouched = new boolean[MAX];
     String studyType = StudyType.GENERAL;
     StudyType.Profile profile = StudyType.profile(StudyType.GENERAL, "");
     StudyType.Shortcut activeShortcut;
@@ -58,7 +90,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     String resultRef = "";
     final JPanel grid = new JPanel();
     JPanel quickRow;
-    /** The series list; it follows the panel's width so thumbnails are never cut off. */
+    JComponent seriesPane, titleBox;
+    PatientCard patientCard;
+    final DragGlass glass = new DragGlass();
+    /** The series list; it follows the panel's width so cards are never cut off. */
     final JPanel strip = new TrackingPanel();
 
     static class TrackingPanel extends JPanel implements Scrollable {
@@ -71,9 +106,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     }
     final JPanel presetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
     final JPanel hintBar = new JPanel(new BorderLayout(10, 0)), selBar = new JPanel(new BorderLayout(10, 0));
-    final JLabel hintText = DeskUi.label("", 13.5f, DeskUi.TEXT), selText = DeskUi.label("", 14, DeskUi.TEXT), title = DeskUi.title("", 16);
+    final JLabel hintText = DeskUi.label("", 13.5f, DeskUi.TEXT), selText = DeskUi.label("", 14, DeskUi.TEXT), title = DeskUi.title("", 15);
     final Map<String, DeskUi.Btn> quick = new HashMap<>();
-    final Map<Integer, DeskUi.Btn> toolBtns = new HashMap<>();
     DeskUi.Btn keyBtn, labelBtn;
     final javax.swing.Timer cine = new javax.swing.Timer(100, e -> step());
     final DeskDsa dsaUi = new DeskDsa(this);
@@ -105,6 +139,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         teacher = DeskActions.prefs().getBoolean("teacher", false);
         fps = DeskActions.prefs().getInt("fps", 10);
         recordedSpeed = DeskActions.prefs().getBoolean("cine_recorded", true);
+        crossRefs = DeskActions.prefs().getBoolean("cross_refs", true);
+        panelShown = DeskActions.prefs().getBoolean("series_panel", true);
         saveWl.setRepeats(false);
 
         JPanel root = new JPanel(new BorderLayout());
@@ -119,7 +155,6 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         north.add(hintBar);
         root.add(north, BorderLayout.NORTH);
         root.add(seriesPanel(), BorderLayout.WEST);
-        root.add(measureRail(), BorderLayout.EAST);
         grid.setBackground(DeskUi.BG);
         grid.setBorder(new EmptyBorder(4, 4, 4, 4));
         root.add(grid, BorderLayout.CENTER);
@@ -144,7 +179,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         south.add(presetRow);
         root.add(south, BorderLayout.SOUTH);
         setContentPane(root);
-        for (int k = 0; k < 4; k++) buildPort(k);
+        setGlassPane(glass);
+        for (int k = 0; k < MAX; k++) buildPort(k);
         keys(root);
 
         Library.Series first = startSeries != null ? Library.series(startSeries) : (seriesList.isEmpty() ? null : seriesList.get(0));
@@ -154,6 +190,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         selectTool(DeskView.T_SCROLL);
         setActive(0);
         updateTitle();
+        setPanel(panelShown);
         Library.ImageInfo fi = first != null ? first.first() : null;
         if (fi != null && fi.frameTime > 0) setFps((int) Math.max(1, Math.min(60, Math.round(1000 / fi.frameTime))));
         detectStudyType(first);
@@ -165,58 +202,66 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         if (b.width < 1600) setExtendedState(MAXIMIZED_BOTH);
         addWindowListener(new WindowAdapter() {
             public void windowClosed(WindowEvent e) { cine.stop(); saveWindows(); OPEN.remove(study.uid); }
-            public void windowOpened(WindowEvent e) { if (!DeskActions.prefs().getBoolean("desk_viewer_tips", false)) SwingUtilities.invokeLater(() -> tips()); }
+            public void windowOpened(WindowEvent e) { if (!DeskActions.prefs().getBoolean("desk_viewer_tips2", false)) SwingUtilities.invokeLater(() -> tips()); }
         });
     }
 
-    // ---------------- construction ----------------
+    // ---------------- toolbar ----------------
     JComponent topBar() {
-        JPanel bar = new JPanel(new BorderLayout(10, 0));
+        JPanel bar = new JPanel(new BorderLayout(6, 0));
         bar.setBackground(DeskUi.BAR);
-        bar.setBorder(new EmptyBorder(6, 12, 6, 8));
-        // The title gives way to the toolbar on narrow windows (it ends with "…"; the full text is in the tooltip).
+        bar.setBorder(new EmptyBorder(3, 6, 3, 6));
+        // The patient's name sits in the series panel; with the panel hidden it moves here.
         JPanel left = new JPanel(new BorderLayout()) {
             public Dimension getPreferredSize() {
                 Dimension d = super.getPreferredSize();
-                int room = DeskViewer.this.getWidth() - (quickRow == null ? 1000 : quickRow.getPreferredSize().width) - 50;
-                return new Dimension(Math.min(d.width, Math.max(260, room)), d.height);
+                int room = DeskViewer.this.getWidth() - (quickRow == null ? 1000 : quickRow.getPreferredSize().width) - 40;
+                return new Dimension(Math.min(d.width, Math.max(180, room)), d.height);
             }
         };
         left.setOpaque(false);
+        left.setBorder(new EmptyBorder(0, 8, 0, 4));
         title.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        title.setToolTipText("Study details");
         title.addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { DeskActions.studyInfo(DeskViewer.this, study, teacher); } });
         left.add(title, BorderLayout.CENTER);
+        titleBox = left;
         bar.add(left, BorderLayout.WEST);
-        JPanel q = DeskUi.row(2);
+        JPanel q = DeskUi.row(0);
         quickRow = q;
-        qItem(q, "smart", "smart", "Smart", "Tools suited to this study", e -> showSmart());
+        qItem(q, "panel", "sidebar", "Panel", "Show or hide the series panel", e -> setPanel(!panelShown));
+        split(q, "layout", "lay4", "Layout", "Viewports: pick rows and columns (up to 4 × 4)", null, this::layoutPopup);
+        split(q, "play", "movie", "Movie", "Play the series as a loop (Space). Arrow: speed", e -> setLoop(!loop), this::movieMenu);
         q.add(sep());
-        qItem(q, "scroll", "layers", "Scroll", "Left button scrolls through images (S)", e -> selectTool(DeskView.T_SCROLL));
-        qItem(q, "window", "brightness", "Window", "Left button sets brightness and contrast (W). The right button always does.", e -> selectTool(DeskView.T_WL));
+        qItem(q, "scroll", "layers", "Stack", "Left button scrolls through images (S)", e -> selectTool(DeskView.T_SCROLL));
+        split(q, "window", "brightness", "WL", "Left button sets window level and width (W). The right button always does. Arrow: presets", e -> selectTool(DeskView.T_WL), this::wlMenu);
+        split(q, "zoom", "search", "Zoom", "Left button zooms (Z). Ctrl+wheel always does. Arrow: magnifier, fit, actual pixels", e -> selectTool(zoomTool), this::zoomMenu);
         qItem(q, "pan", "move", "Pan", "Left button moves the image (P). The middle button always does.", e -> selectTool(DeskView.T_PAN));
-        qItem(q, "zoom", "search", "Zoom", "Left button zooms (Z). Ctrl+wheel always does.", e -> selectTool(DeskView.T_ZOOM));
+        qItem(q, "tri", "tri", "Tri", "Triangulation (T): click or drag on an image; the other viewports jump to the same point", e -> selectTool(DeskView.T_TRI));
         q.add(sep());
-        qItem(q, "presets", "sliders", "Presets", "Window presets", e -> presetsMenu((Component) e.getSource()));
-        qItem(q, "play", "play", "Play", "Play the series as a loop (Space)", e -> setLoop(!loop));
+        split(q, "measure", "length", "Measure", "Lengths and angles. Arrow: every measuring tool", e -> selectTool(lastMeasure), this::measureMenu);
+        split(q, "roi", "ellipse", "ROI", "Regions: area, mean, SD. Arrow: ellipse, circle, rectangle, freehand, pixel value", e -> selectTool(lastRoi), this::roiMenu);
+        split(q, "annot", "arrow", "Annotate", "Arrows and text. Arrow: select, eraser", e -> selectTool(lastAnnot), this::annotMenu);
+        q.add(sep());
+        split(q, "rotate", "rotate", "Rotate", "Rotate 90° clockwise (Shift+R). Arrow: flip, rotate left", e -> rotate(90), this::rotateMenu);
+        split(q, "sync", "sync", "Sync", "Scroll viewports together. Arrow: align, sync window", e -> setLink(!link), this::syncMenu);
+        split(q, "scout", "crossref", "Scout", "Reference lines: where other viewports' slices cut this image", e -> setScout(!crossRefs, refEnds), this::scoutMenu);
+        q.add(sep());
+        qItem(q, "smart", "smart", "Smart", "Tools suited to this study", e -> showSmart());
         qItem(q, "dsa", "dsa", "DSA", "Digital subtraction angiography: each frame minus a mask frame (Shift+S)", e -> dsaUi.toggle());
         qItem(q, "compare", "compare", "Compare", "Show a prior or later study side by side", e -> compare());
-        qItem(q, "layout", "lay4", "Layout", "Number of viewports", e -> layoutMenu((Component) e.getSource()));
-        qItem(q, "link", "link", "Link", "Scroll linked viewports together", e -> setLink(!link));
-        qItem(q, "align", "align", "Align", "Treat the slices shown now as the same anatomy", e -> alignHere());
+        split(q, "3d", "cube", "MPR/3D", "Multiplanar reconstruction. Arrow: MIP, MinIP, 3D", e -> mpr(activeSeries(), -1, -1, 0), this::threeDMenu);
         q.add(sep());
-        qItem(q, "mpr", "cube", "MPR", "Multiplanar reconstruction: three planes", e -> mpr(activeSeries(), -1, -1, 0));
-        qItem(q, "vrt", "orbit", "3D Beta", "3D volume rendering (Beta)", e -> vrt(activeSeries(), null));
+        qItem(q, "tools", "tools", "Tools", "Every tool in one place", e -> toolsPanel((Component) e.getSource()));
         qItem(q, "reset", "reset", "Reset", "Reset zoom, pan, rotation, and windows", e -> resetAll());
-        qItem(q, "export", "share", "Export", "Save, copy, or export images", e -> exportMenu((Component) e.getSource()));
-        qItem(q, "more", "menu", "More", "More options", e -> moreMenu((Component) e.getSource()));
-        bar.add(DeskUi.toolbar(q), BorderLayout.CENTER);
+        split(q, "export", "share", "Export", "Save, copy, or export images", null, this::exportMenu);
+        split(q, "more", "menu", "More", "Display options, details, help", null, this::moreMenu);
+        bar.add(DeskUi.toolbar(q, FlowLayout.LEFT), BorderLayout.CENTER);
         return bar;
     }
 
     static JComponent sep() {
         JComponent s = new JComponent() {
-            protected void paintComponent(Graphics g) { g.setColor(DeskUi.LINE); g.fillRect(getWidth() / 2, 10, 1, getHeight() - 20); }
+            protected void paintComponent(Graphics g) { g.setColor(DeskUi.LINE); g.fillRect(getWidth() / 2, 12, 1, getHeight() - 24); }
         };
         s.setPreferredSize(new Dimension(9, 54));
         return s;
@@ -228,59 +273,381 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         q.add(b);
     }
 
-    JComponent measureRail() {
-        JPanel r = DeskUi.col();
-        r.setOpaque(true);
-        r.setBackground(DeskUi.BAR);
-        r.setBorder(new EmptyBorder(8, 5, 8, 5));
-        for (Object[] t : MEASURE_TOOLS) {
-            int id = (Integer) t[0];
-            DeskUi.Btn b = new DeskUi.Btn(null, (String) t[1], DeskUi.Btn.GHOST, e -> selectTool(id)) {
-                public Dimension getPreferredSize() { return new Dimension(40, 40); }
-            };
-            b.tip((String) t[2]);
-            b.setAlignmentX(0.5f);
-            toolBtns.put(id, b);
-            r.add(b);
-            r.add(Box.createVerticalStrut(2));
-        }
-        JComponent s = new JComponent() { protected void paintComponent(Graphics g) { g.setColor(DeskUi.LINE); g.fillRect(6, getHeight() / 2, getWidth() - 12, 1); } };
-        s.setPreferredSize(new Dimension(40, 12));
-        s.setMaximumSize(new Dimension(40, 12));
-        r.add(s);
-        r.add(railBtn("undo", "Undo (Ctrl+Z)", e -> { if (!av().undo()) DeskUi.toast(this, "Nothing to undo on this image."); }));
-        keyBtn = railBtn("star", "Mark as key image (K)", e -> toggleKey());
-        r.add(keyBtn);
-        r.add(railBtn("clearimg", "Clear marks on this image", e -> {
-            if (av().annotations().isEmpty()) return;
-            if (DeskUi.confirm(this, "Clear marks", "Remove every measurement and annotation on this image? You can undo this.", "Clear")) av().clearSlice();
-        }));
-        r.add(Box.createVerticalGlue());
-        return r;
+    void split(JPanel q, String key, String icon, String label, String tip, ActionListener a, java.util.function.Function<Component, JPopupMenu> menu) {
+        Split b = new Split(label, icon, a, menu);
+        b.tip(tip);
+        quick.put(key, b);
+        q.add(b);
     }
 
-    DeskUi.Btn railBtn(String icon, String tip, ActionListener a) {
-        DeskUi.Btn b = new DeskUi.Btn(null, icon, DeskUi.Btn.GHOST, a) { public Dimension getPreferredSize() { return new Dimension(40, 40); } };
-        b.tip(tip);
-        b.setAlignmentX(0.5f);
-        return b;
+    /**
+     * A toolbar button with a menu: clicking the icon runs the main action; the small arrow (or a right-click) opens the
+     * menu. Without a main action, any click opens the menu.
+     */
+    static final class Split extends DeskUi.Btn {
+        final java.util.function.Function<Component, JPopupMenu> menu;
+        int pressX;
+        Split(String text, String icon, ActionListener main, java.util.function.Function<Component, JPopupMenu> menu) {
+            super(text, icon, TOOL, null);
+            this.menu = menu;
+            action = e -> { if (main == null || pressX > getWidth() - 16) showMenu(); else main.actionPerformed(e); };
+            addMouseListener(new MouseAdapter() {
+                public void mousePressed(MouseEvent e) { pressX = e.getX(); if (SwingUtilities.isRightMouseButton(e)) showMenu(); }
+            });
+        }
+        void showMenu() { JPopupMenu m = menu.apply(this); if (m != null) m.show(this, 0, getHeight()); }
+        public Dimension getPreferredSize() { Dimension d = super.getPreferredSize(); return new Dimension(d.width + (compact ? 8 : 12), d.height); }
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create();
+            g.translate(-6, 0);
+            super.paintComponent(g);
+            g.dispose();
+            Graphics2D c = (Graphics2D) g0.create();
+            DeskUi.aa(c);
+            int w = getWidth();
+            new DeskIcons("chevron", 11, hover ? DeskUi.TEXT : DeskUi.SUB).paintIcon(this, c, w - 14, compact ? (getHeight() - 11) / 2 : 13);
+            c.dispose();
+        }
+    }
+
+    static JMenuItem header(String t) {
+        JMenuItem i = new JMenuItem(t.toUpperCase(Locale.getDefault()));
+        i.setEnabled(false);
+        i.setFont(DeskUi.font(11.5f, Font.BOLD));
+        return i;
+    }
+
+    JMenuItem toolItem(Tl t, Runnable after) {
+        String label = t.name + (t.key.isEmpty() ? "" : "   (" + t.key + ")");
+        JMenuItem it = DeskLibrary.item(label, t.icon, e -> { selectTool(t.id); if (after != null) after.run(); });
+        it.setToolTipText(t.tip);
+        if (tool == t.id) it.setFont(it.getFont().deriveFont(Font.BOLD));
+        return it;
+    }
+
+    JPopupMenu measureMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        m.add(header("Distance"));
+        for (int i = 0; i < 4; i++) m.add(toolItem(MEASURE[i], null));
+        JMenuItem ctr = DeskLibrary.item("Cardiothoracic ratio (CTR)", "ratio", e -> startCtr());
+        ctr.setToolTipText("Draw the widest heart diameter, then the widest inner chest diameter");
+        m.add(ctr);
+        m.add(header("Angle"));
+        m.add(toolItem(MEASURE[4], null));
+        m.add(toolItem(MEASURE[5], null));
+        m.add(header("Volume"));
+        m.add(toolItem(MEASURE[6], null));
+        m.addSeparator();
+        m.add(DeskLibrary.item("Undo   (Ctrl+Z)", "undo", e -> { if (!av().undo()) DeskUi.toast(this, "Nothing to undo on this image."); }));
+        m.add(DeskLibrary.item("Clear marks on this image", "clearimg", e -> clearMarks()));
+        m.add(check("Show measurements", showMeas, b -> setShowMeas(b)));
+        return m;
+    }
+
+    JPopupMenu roiMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        for (Tl t : ROI) m.add(toolItem(t, null));
+        m.addSeparator();
+        m.add(check("Show measurements", showMeas, b -> setShowMeas(b)));
+        return m;
+    }
+
+    JPopupMenu annotMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        for (Tl t : ANNOTATE) m.add(toolItem(t, null));
+        m.addSeparator();
+        DeskView v = av();
+        if (v.prov != null) {
+            boolean key = v.prov.keyImages().contains(v.index);
+            m.add(DeskLibrary.item(key ? "Unmark key image   (K)" : "Mark as key image   (K)", key ? "starfill" : "star", e -> toggleKey()));
+        }
+        m.add(check("Show annotations", showAnn, b -> setShowAnn(b)));
+        return m;
+    }
+
+    JPopupMenu wlMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        m.add(DeskLibrary.item("Window tool   (W)", "brightness", e -> selectTool(DeskView.T_WL)));
+        List<Windows.Preset> here = presetsHere();
+        if (!here.isEmpty()) {
+            m.add(header("For this study"));
+            int i = 1;
+            for (Windows.Preset p : here) { int k = i++; m.add(DeskLibrary.item(p.label() + "   (" + k + ")", (KeyStroke) null, e -> applyPreset(p))); }
+        }
+        m.addSeparator();
+        m.add(DeskLibrary.item("Default, from the file   (0)", (KeyStroke) null, e -> { av().defaultWindow(); markWl(av()); buildPresetRow(); }));
+        m.add(DeskLibrary.item("Full range", (KeyStroke) null, e -> { av().autoWindow(); markWl(av()); buildPresetRow(); }));
+        JMenu all = DeskLibrary.menu("All presets");
+        for (Windows.Preset p : Windows.ALL) all.add(DeskLibrary.item(p.label(), (KeyStroke) null, e -> applyPreset(p)));
+        m.add(all);
+        m.addSeparator();
+        m.add(check("Invert   (I)", av().invert, b -> { DeskView d = av(); d.invert = b; d.render(); }));
+        m.add(check("Same window in every viewport", syncWl, b -> { syncWl = b; if (b) copyWindowFrom(av()); }));
+        return m;
+    }
+
+    JPopupMenu zoomMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        m.add(DeskLibrary.item("Zoom tool   (Z)", "search", e -> selectTool(DeskView.T_ZOOM)));
+        m.add(DeskLibrary.item("Magnifier   (G)", "magnify", e -> selectTool(DeskView.T_MAGNIFY)));
+        m.addSeparator();
+        m.add(DeskLibrary.item("Fit to window   (F)", "fit", e -> av().resetView()));
+        m.add(DeskLibrary.item("Actual pixels (1:1)", "pixels", e -> av().setPixelZoom(1)));
+        m.add(DeskLibrary.item("2 × actual pixels", (KeyStroke) null, e -> av().setPixelZoom(2)));
+        m.add(DeskLibrary.item("4 × actual pixels", (KeyStroke) null, e -> av().setPixelZoom(4)));
+        JMenu mag = DeskLibrary.menu("Magnifier power: ×" + fmt1(views[0].magnifyFactor));
+        for (float f : new float[]{2f, 2.5f, 3f, 4f}) mag.add(DeskLibrary.item("×" + fmt1(f), (KeyStroke) null, e -> { for (DeskView v : views) v.magnifyFactor = f; }));
+        m.add(mag);
+        return m;
+    }
+
+    static String fmt1(float f) { return f == Math.rint(f) ? String.valueOf((int) f) : String.valueOf(f); }
+
+    JPopupMenu rotateMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        m.add(DeskLibrary.item("Rotate right 90°   (Shift+R)", "rotate", e -> rotate(90)));
+        m.add(DeskLibrary.item("Rotate left 90°", (KeyStroke) null, e -> rotate(270)));
+        m.add(DeskLibrary.item("Rotate 180°", (KeyStroke) null, e -> rotate(180)));
+        m.addSeparator();
+        m.add(DeskLibrary.item("Flip horizontally   (Shift+H)", "fliph", e -> { DeskView d = av(); d.flipH = !d.flipH; d.repaint(); }));
+        m.add(DeskLibrary.item("Flip vertically   (Shift+V)", "flipv", e -> { DeskView d = av(); d.flipV = !d.flipV; d.repaint(); }));
+        m.addSeparator();
+        m.add(DeskLibrary.item("Original orientation", "reset", e -> { DeskView d = av(); d.rot = 0; d.flipH = d.flipV = false; d.repaint(); }));
+        return m;
+    }
+
+    JPopupMenu syncMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        m.add(check("Scroll viewports together", link, b -> setLink(b)));
+        m.add(DeskLibrary.item("Align linked viewports here", "align", e -> alignHere()));
+        m.add(check("Same window in every viewport", syncWl, b -> { syncWl = b; if (b) copyWindowFrom(av()); }));
+        return m;
+    }
+
+    JPopupMenu scoutMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        ButtonGroup g = new ButtonGroup();
+        String[] names = {"Off", "Current slice", "Current, first and last slices"};
+        int cur = !crossRefs ? 0 : refEnds ? 2 : 1;
+        for (int i = 0; i < 3; i++) {
+            int k = i;
+            JRadioButtonMenuItem r = new JRadioButtonMenuItem(names[i], i == cur);
+            r.addActionListener(e -> setScout(k > 0, k == 2));
+            g.add(r);
+            m.add(r);
+        }
+        return m;
+    }
+
+    JPopupMenu threeDMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        m.add(DeskLibrary.item("MPR (3 planes)", "cube", e -> mpr(activeSeries(), -1, -1, 0)));
+        m.add(DeskLibrary.item("MIP slab, 10 mm", "mip", e -> mpr(activeSeries(), -1, Volume.MIP, 10)));
+        m.add(DeskLibrary.item("MinIP slab, 10 mm", "minip", e -> mpr(activeSeries(), -1, Volume.MINIP, 10)));
+        m.addSeparator();
+        m.add(DeskLibrary.item("3D VRT (Beta)", "orbit", e -> vrt(activeSeries(), null)));
+        return m;
+    }
+
+    JPopupMenu movieMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        m.add(DeskLibrary.item(loop ? "Pause   (Space)" : "Play   (Space)", loop ? "pause" : "play", e -> setLoop(!loop)));
+        m.addSeparator();
+        boolean timed = av().prov != null && Dsa.timed(av().prov);
+        if (timed) m.add(check("Recorded speed (from the file)", recordedSpeed, b -> { recordedSpeed = b; DeskActions.prefs().edit().putBoolean("cine_recorded", b).apply(); }));
+        m.add(header("Speed: " + fps + " frames per second"));
+        for (int f : new int[]{2, 5, 10, 15, 20, 24, 30, 45, 60}) {
+            JMenuItem it = DeskLibrary.item(f + " fps", (KeyStroke) null, e -> { setFps(f); if (timed && recordedSpeed) { recordedSpeed = false; DeskActions.prefs().edit().putBoolean("cine_recorded", false).apply(); } });
+            if (f == fps) it.setFont(it.getFont().deriveFont(Font.BOLD));
+            m.add(it);
+        }
+        return m;
+    }
+
+    /** A popup with a 4 × 4 grid to pick rows and columns, and common layouts. */
+    JPopupMenu layoutPopup(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.setOpaque(true);
+        p.setBackground(DeskUi.CARD);
+        p.setBorder(new EmptyBorder(10, 12, 10, 12));
+        JLabel lab = DeskUi.label("Viewports: " + rows + " × " + cols, 13, DeskUi.SUB);
+        GridPicker gp = new GridPicker(rows, cols, (r, k) -> { m.setVisible(false); applyGrid(r, k); }, lab);
+        p.add(gp, BorderLayout.CENTER);
+        p.add(lab, BorderLayout.SOUTH);
+        m.add(p);
+        m.addSeparator();
+        for (int i = 0; i < LAYOUTS.length; i++) {
+            int k = i;
+            JMenuItem it = DeskLibrary.item(LAYOUT_NAMES[i], LAYOUT_ICONS[i], e -> applyLayout(k));
+            if (LAYOUTS[i][0] == rows && LAYOUTS[i][1] == cols) it.setFont(it.getFont().deriveFont(Font.BOLD));
+            m.add(it);
+        }
+        return m;
+    }
+
+    static final String[] LAYOUT_ICONS = {"lay1", "lay2v", "lay2h", "lay3v", "lay3h", "lay4"};
+    static final String[] LAYOUT_NAMES = {"Single", "Two stacked", "Two side by side", "Three stacked", "Three in a row", "Grid of four"};
+
+    interface GridPick { void pick(int rows, int cols); }
+
+    /** Hover to choose rows × columns, click to apply. */
+    static final class GridPicker extends JComponent {
+        static final int N = 4, CELL = 26, GAP = 4;
+        int hr, hc;
+        GridPicker(int r, int c, GridPick pick, JLabel lab) {
+            hr = r; hc = c;
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            MouseAdapter ma = new MouseAdapter() {
+                int[] cell(MouseEvent e) { return new int[]{Math.max(1, Math.min(N, e.getY() / (CELL + GAP) + 1)), Math.max(1, Math.min(N, e.getX() / (CELL + GAP) + 1))}; }
+                public void mouseMoved(MouseEvent e) { int[] k = cell(e); hr = k[0]; hc = k[1]; lab.setText("Viewports: " + hr + " × " + hc); repaint(); }
+                public void mouseReleased(MouseEvent e) { int[] k = cell(e); pick.pick(k[0], k[1]); }
+            };
+            addMouseListener(ma);
+            addMouseMotionListener(ma);
+        }
+        public Dimension getPreferredSize() { return new Dimension(N * (CELL + GAP), N * (CELL + GAP)); }
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create();
+            DeskUi.aa(g);
+            for (int r = 0; r < N; r++) for (int c = 0; c < N; c++) {
+                boolean on = r < hr && c < hc;
+                g.setColor(on ? DeskUi.BTN_ON : DeskUi.BTN);
+                g.fill(new RoundRectangle2D.Float(c * (CELL + GAP), r * (CELL + GAP), CELL, CELL, 6, 6));
+            }
+            g.dispose();
+        }
+    }
+
+    /** Every tool in one panel, grouped, for finding things without remembering which menu they're in. */
+    void toolsPanel(Component anchor) {
+        JPopupMenu m = new JPopupMenu();
+        JPanel p = DeskUi.col();
+        p.setOpaque(true);
+        p.setBackground(DeskUi.CARD);
+        p.setBorder(new EmptyBorder(6, 10, 10, 10));
+        Object[][] groups = {
+                {"Measure", new Object[][]{
+                        {"Length", "length", (Runnable) () -> selectTool(DeskView.T_LENGTH)}, {"Curve", "curve", (Runnable) () -> selectTool(DeskView.T_PATH)},
+                        {"Angle", "angle", (Runnable) () -> selectTool(DeskView.T_ANGLE)}, {"Cobb", "cobb", (Runnable) () -> selectTool(DeskView.T_COBB)},
+                        {"Ratio", "ratio", (Runnable) () -> selectTool(DeskView.T_RATIO)}, {"CTR", "ratio", (Runnable) this::startCtr},
+                        {"Pt to line", "ptline", (Runnable) () -> selectTool(DeskView.T_PTLINE)}, {"ABC/2", "abc", (Runnable) () -> selectTool(DeskView.T_ABC)}}},
+                {"Regions and labels", new Object[][]{
+                        {"Ellipse", "ellipse", (Runnable) () -> selectTool(DeskView.T_ELLIPSE)}, {"Circle", "circle", (Runnable) () -> selectTool(DeskView.T_CIRCLE)},
+                        {"Rectangle", "rect", (Runnable) () -> selectTool(DeskView.T_RECT)}, {"Freehand", "freehand", (Runnable) () -> selectTool(DeskView.T_FREEHAND)},
+                        {"Pixel value", "probe", (Runnable) () -> selectTool(DeskView.T_PROBE)}, {"Arrow", "arrow", (Runnable) () -> selectTool(DeskView.T_ARROW)},
+                        {"Text", "text", (Runnable) () -> selectTool(DeskView.T_TEXT)}, {"Eraser", "eraser", (Runnable) () -> selectTool(DeskView.T_ERASE)}}},
+                {"Image", new Object[][]{
+                        {"Invert", "contrast", (Runnable) () -> { DeskView d = av(); d.invert = !d.invert; d.render(); }},
+                        {"Rotate", "rotate", (Runnable) () -> rotate(90)},
+                        {"Flip H", "fliph", (Runnable) () -> { DeskView d = av(); d.flipH = !d.flipH; d.repaint(); }},
+                        {"Flip V", "flipv", (Runnable) () -> { DeskView d = av(); d.flipV = !d.flipV; d.repaint(); }},
+                        {"Magnify", "magnify", (Runnable) () -> selectTool(DeskView.T_MAGNIFY)},
+                        {"1:1 pixels", "pixels", (Runnable) () -> av().setPixelZoom(1)},
+                        {"Fit", "fit", (Runnable) () -> av().resetView()},
+                        {"Grid", "grid", (Runnable) () -> setGrid(!views[0].grid)}}},
+                {"Series and study", new Object[][]{
+                        {"Key image", "star", (Runnable) this::toggleKey}, {"Undo", "undo", (Runnable) () -> { if (!av().undo()) DeskUi.toast(this, "Nothing to undo on this image."); }},
+                        {"Clear marks", "clearimg", (Runnable) this::clearMarks}, {"Tags", "tags", (Runnable) this::tags},
+                        {"Triangulate", "tri", (Runnable) () -> selectTool(DeskView.T_TRI)}, {"Align", "align", (Runnable) this::alignHere},
+                        {"Quality", "quality", (Runnable) () -> DeskActions.showQuality(this, activeSeries())},
+                        {"Details", "info", (Runnable) () -> DeskActions.studyInfo(this, study, teacher)}}},
+        };
+        for (Object[] g : groups) {
+            JLabel h = DeskUi.label(((String) g[0]).toUpperCase(Locale.getDefault()), 11.5f, DeskUi.SUB);
+            h.setFont(DeskUi.font(11.5f, Font.BOLD));
+            h.setBorder(new EmptyBorder(8, 4, 4, 0));
+            h.setAlignmentX(0);
+            p.add(h);
+            JPanel row = new JPanel(new GridLayout(0, 4, 4, 4));
+            row.setOpaque(false);
+            row.setAlignmentX(0);
+            for (Object o : (Object[]) g[1]) {
+                Object[] t = (Object[]) o;
+                DeskUi.Btn b = new DeskUi.Btn((String) t[0], (String) t[1], DeskUi.Btn.TOOL, e -> { m.setVisible(false); ((Runnable) t[2]).run(); }) {
+                    public Dimension getPreferredSize() { return new Dimension(80, 58); }
+                };
+                row.add(b);
+            }
+            p.add(row);
+        }
+        m.add(p);
+        m.show(anchor, Math.min(0, anchor.getWidth() - p.getPreferredSize().width), anchor.getHeight());
+    }
+
+    // ---------------- series panel ----------------
+    static int panelWidth() {
+        int s = DeskActions.prefs().getInt("series_size", 1);
+        return s == 0 ? 160 : s == 2 ? 250 : 200;
     }
 
     JComponent seriesPanel() {
-        strip.setBorder(new EmptyBorder(8, 8, 8, 8));
+        JPanel p = new JPanel(new BorderLayout());
+        p.setBackground(DeskUi.BAR);
+        p.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, DeskUi.LINE));
+        patientCard = new PatientCard();
+        p.add(patientCard, BorderLayout.NORTH);
+        strip.setBorder(new EmptyBorder(4, 8, 8, 8));
         JScrollPane sp = DeskUi.scroll(strip);
         sp.getViewport().setBackground(DeskUi.BAR);
         sp.setBackground(DeskUi.BAR);
-        sp.setPreferredSize(new Dimension(150, 10));
         sp.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        return sp;
+        p.add(sp, BorderLayout.CENTER);
+        p.setPreferredSize(new Dimension(panelWidth(), 10));
+        seriesPane = p;
+        return p;
+    }
+
+    void setPanel(boolean on) {
+        panelShown = on;
+        if (seriesPane != null) seriesPane.setVisible(on);
+        if (titleBox != null) titleBox.setVisible(!on);
+        DeskActions.prefs().edit().putBoolean("series_panel", on).apply();
+        if (quick.get("panel") != null) quick.get("panel").setOn(on);
+        getContentPane().revalidate();
+        getContentPane().repaint();
+    }
+
+    /** The patient and study at the top of the series panel; click for study details. */
+    final class PatientCard extends JComponent {
+        PatientCard() {
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setToolTipText("Study details");
+            addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { DeskActions.studyInfo(DeskViewer.this, study, teacher); } });
+        }
+        public Dimension getPreferredSize() { return new Dimension(panelWidth(), 96); }
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create();
+            DeskUi.aa(g);
+            int w = getWidth(), x = 12;
+            g.setColor(DeskUi.CARD);
+            g.fill(new RoundRectangle2D.Float(8, 8, w - 16, getHeight() - 12, 12, 12));
+            g.setColor(DeskUi.ACCENT);
+            g.fill(new RoundRectangle2D.Float(8, 8, 4, getHeight() - 12, 4, 4));
+            x = 20;
+            int maxW = w - x - 12;
+            g.setFont(DeskUi.font(14f, Font.BOLD));
+            g.setColor(DeskUi.TEXT);
+            int y = 30;
+            g.drawString(DeskLibrary.clip(teacher ? "Teaching case" : study.patientName.isEmpty() ? "(no name)" : study.displayName(false), g.getFontMetrics(), maxW), x, y);
+            g.setFont(DeskUi.font(12f, Font.PLAIN));
+            g.setColor(DeskUi.SUB);
+            FontMetrics fm = g.getFontMetrics();
+            String l2 = teacher ? study.ageSex() : (study.patientId.isEmpty() ? "" : "ID " + study.patientId + "   ") + study.ageSex();
+            String l3 = study.desc.isEmpty() ? study.modalities() : study.desc;
+            String l4 = Library.fmtDateLong(study.date) + "   ·   " + seriesList.size() + " series";
+            y += 19; g.drawString(DeskLibrary.clip(l2.trim(), fm, maxW), x, y);
+            y += 17; g.setColor(DeskUi.TEXT); g.drawString(DeskLibrary.clip(l3, fm, maxW), x, y);
+            y += 17; g.setColor(DeskUi.SUB); g.drawString(DeskLibrary.clip(l4, fm, maxW), x, y);
+            g.dispose();
+        }
     }
 
     void buildPort(int k) {
         DeskView v = new DeskView();
         v.listener = this;
         v.showBorder = true;
-        v.emptyText = "Choose a series from the list on the left, or from the menu above this viewport.";
+        v.emptyText = "Drag a series here from the panel on the left, or choose one from the menu above this viewport.";
         JPanel port = new JPanel(new BorderLayout());
         port.setBackground(Color.BLACK);
         JPanel head = new JPanel(new BorderLayout());
@@ -289,7 +656,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             public Dimension getPreferredSize() { Dimension d = super.getPreferredSize(); return new Dimension(Math.min(d.width, 520), 28); }
         };
         h.setFont(DeskUi.font(13f, Font.BOLD));
-        h.tip("Choose the series shown here");
+        h.tip("Choose the series shown here. Drag this bar onto another viewport to swap them.");
         headers[k] = h;
         JPanel hl = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
         hl.setOpaque(false);
@@ -298,7 +665,27 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         DeskUi.Btn max = new DeskUi.Btn(null, "maximize", DeskUi.Btn.GHOST, e -> toggleMaximize(k)) { public Dimension getPreferredSize() { return new Dimension(30, 28); } };
         max.tip("Show only this viewport, or all of them again (double-click the header)");
         head.add(max, BorderLayout.EAST);
-        head.addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { setActive(k); if (e.getClickCount() == 2) toggleMaximize(k); } });
+        head.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+        MouseAdapter drag = new MouseAdapter() {
+            Point p0;
+            boolean dragging;
+            public void mousePressed(MouseEvent e) { p0 = e.getPoint(); dragging = false; }
+            public void mouseClicked(MouseEvent e) { if (e.getSource() == head) { setActive(k); if (e.getClickCount() == 2) toggleMaximize(k); } }
+            public void mouseDragged(MouseEvent e) {
+                if (views[k].prov == null || p0 == null) return;
+                if (!dragging && e.getPoint().distance(p0) < 6) return;
+                dragging = true;
+                glass.move((Component) e.getSource(), e.getPoint(), seriesOf(views[k]), k);
+            }
+            public void mouseReleased(MouseEvent e) { if (dragging) { dragging = false; glass.drop((Component) e.getSource(), e.getPoint()); } }
+        };
+        head.addMouseListener(drag);
+        head.addMouseMotionListener(drag);
+        h.addMouseMotionListener(drag);
+        h.addMouseListener(new MouseAdapter() {
+            public void mousePressed(MouseEvent e) { drag.mousePressed(e); }
+            public void mouseReleased(MouseEvent e) { drag.mouseReleased(e); }
+        });
         port.add(head, BorderLayout.NORTH);
         port.add(v, BorderLayout.CENTER);
         views[k] = v;
@@ -317,58 +704,212 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         strip.repaint();
     }
 
-    /** A series thumbnail in the left panel: click shows it in the active viewport, right-click for options. */
+    /** Viewports (1-based numbers) that show a series. */
+    List<Integer> shownIn(Library.Series se) {
+        List<Integer> l = new ArrayList<>();
+        int n = maximized >= 0 ? 0 : visibleCount();
+        for (int k = 0; k < n; k++) if (seriesOf(views[k]) == se) l.add(k + 1);
+        if (maximized >= 0 && seriesOf(views[maximized]) == se) l.add(maximized + 1);
+        return l;
+    }
+
+    /**
+     * A series card: number and description on top, the thumbnail, then modality, image count, and which viewports
+     * show it. Click shows it in the selected viewport; drag it onto any viewport; right-click for more.
+     */
     final class Thumb extends JComponent {
+        static final int HEAD = 26, FOOT = 26;
         final Library.Series se;
         boolean hover;
+        Point p0;
+        boolean dragging;
         Thumb(Library.Series se) {
             this.se = se;
-            setToolTipText("<html>" + DeskUi.esc(se.label()) + "<br>" + se.modality + ", " + se.slices().size() + " images<br>Click: show in the selected viewport. Right-click: more.</html>");
+            setToolTipText("<html><b>" + DeskUi.esc(se.number + "  " + se.label()) + "</b><br>" + se.modality + ", " + se.slices().size()
+                    + " images<br>Click: show in the selected viewport. Drag onto any viewport. Right-click: more.</html>");
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            addMouseListener(new MouseAdapter() {
+            MouseAdapter ma = new MouseAdapter() {
                 public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
                 public void mouseExited(MouseEvent e) { hover = false; repaint(); }
-                public void mousePressed(MouseEvent e) { if (e.isPopupTrigger()) seriesOptions(se, e); }
+                public void mousePressed(MouseEvent e) { p0 = e.getPoint(); dragging = false; if (e.isPopupTrigger()) seriesOptions(se, e); }
+                public void mouseDragged(MouseEvent e) {
+                    if (!SwingUtilities.isLeftMouseButton(e) || p0 == null) return;
+                    if (!dragging && e.getPoint().distance(p0) < 6) return;
+                    dragging = true;
+                    glass.move(Thumb.this, e.getPoint(), se, -1);
+                }
                 public void mouseReleased(MouseEvent e) {
+                    if (dragging) { dragging = false; glass.drop(Thumb.this, e.getPoint()); return; }
                     if (e.isPopupTrigger()) seriesOptions(se, e);
                     else if (SwingUtilities.isLeftMouseButton(e)) load(active, se);
                 }
-            });
+            };
+            addMouseListener(ma);
+            addMouseMotionListener(ma);
         }
-        public Dimension getPreferredSize() { return new Dimension(128, 150); }
-        public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, 150); }
+        int thumbH() { return Math.round((panelWidth() - 34) * 0.78f); }
+        public Dimension getPreferredSize() { return new Dimension(panelWidth() - 24, HEAD + thumbH() + FOOT + 8); }
+        public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
         protected void paintComponent(Graphics g0) {
             Graphics2D g = (Graphics2D) g0.create();
-            g.translate(Math.max(0, (getWidth() - 128) / 2), 0);
             DeskUi.aa(g);
+            int w = getWidth(), h = getHeight();
             boolean sel = activeSeries() == se;
-            int s = 124;
+            List<Integer> in = shownIn(se);
+            RoundRectangle2D card = new RoundRectangle2D.Float(1, 1, w - 2, h - 2, 12, 12);
+            g.setColor(DeskUi.CARD);
+            g.fill(card);
+            // header
+            Shape old = g.getClip();
+            g.clip(card);
+            g.setColor(sel ? DeskUi.BTN_ON : new Color(0x3A3A3F));
+            g.fillRect(0, 0, w, HEAD);
+            g.setClip(old);
+            g.setFont(DeskUi.font(12.5f, Font.BOLD));
+            FontMetrics fm = g.getFontMetrics();
+            g.setColor(DeskUi.TEXT);
+            g.drawString(DeskLibrary.clip(se.number + "   " + (se.desc.isEmpty() ? se.modality : se.desc), fm, w - 18), 9, (HEAD - fm.getHeight()) / 2 + fm.getAscent() + 1);
+            // thumbnail
+            int tx = 6, ty = HEAD + 4, tw = w - 12, th = h - HEAD - FOOT - 6;
             g.setColor(Color.BLACK);
-            g.fill(new RoundRectangle2D.Float(2, 2, s, s, 10, 10));
-            Object th = Library.thumbnail(se, () -> SwingUtilities.invokeLater(this::repaint));
-            if (th instanceof BufferedImage) {
-                BufferedImage b = (BufferedImage) th;
-                double sc = Math.min((s - 6) / (double) b.getWidth(), (s - 6) / (double) b.getHeight());
+            g.fillRect(tx, ty, tw, th);
+            Object img = Library.thumbnail(se, () -> SwingUtilities.invokeLater(this::repaint));
+            if (img instanceof BufferedImage) {
+                BufferedImage b = (BufferedImage) img;
+                double sc = Math.min((tw - 4) / (double) b.getWidth(), (th - 4) / (double) b.getHeight());
                 int dw = (int) (b.getWidth() * sc), dh = (int) (b.getHeight() * sc);
                 g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                g.drawImage(b, 2 + (s - dw) / 2, 2 + (s - dh) / 2, dw, dh, null);
+                g.drawImage(b, tx + (tw - dw) / 2, ty + (th - dh) / 2, dw, dh, null);
             }
-            g.setStroke(new BasicStroke(sel ? 3 : 1));
-            g.setColor(sel ? DeskUi.ACCENT : hover ? DeskUi.SUB : DeskUi.LINE);
-            g.draw(new RoundRectangle2D.Float(2, 2, s, s, 10, 10));
-            String n = String.valueOf(se.slices().size());
-            g.setFont(DeskUi.font(12, Font.BOLD));
-            FontMetrics fm = g.getFontMetrics();
-            int bw = fm.stringWidth(n) + 12;
-            g.setColor(new Color(0xDD303033, true));
-            g.fill(new RoundRectangle2D.Float(s - bw - 2, s - 20, bw, 18, 6, 6));
+            // footer: modality, viewport badges, image count
+            int fy = h - FOOT + 2;
+            g.setFont(DeskUi.font(11f, Font.BOLD));
+            fm = g.getFontMetrics();
+            String mod = se.modality.isEmpty() ? "?" : se.modality;
+            int mw = fm.stringWidth(mod) + 12;
+            g.setColor(DeskUi.LINE);
+            g.fill(new RoundRectangle2D.Float(8, fy + 3, mw, 17, 8, 8));
             g.setColor(DeskUi.TEXT);
-            g.drawString(n, s - bw + 4, s - 20 + (18 - fm.getHeight()) / 2 + fm.getAscent());
-            g.setFont(DeskUi.font(12, Font.PLAIN));
-            g.setColor(sel ? DeskUi.TEXT : DeskUi.SUB);
-            g.drawString(DeskLibrary.clip(se.number + "  " + (se.desc.isEmpty() ? se.modality : se.desc), g.getFontMetrics(), s), 4, s + 18);
+            g.drawString(mod, 14, fy + 3 + (17 - fm.getHeight()) / 2 + fm.getAscent());
+            int bx = 8 + mw + 6;
+            for (int k : in) {
+                if (bx + 18 > w - 60) break;
+                g.setColor(views[k - 1] == av() ? DeskUi.ACCENT : new Color(0x2F5A86));
+                g.fill(new java.awt.geom.Ellipse2D.Float(bx, fy + 3, 17, 17));
+                g.setColor(Color.WHITE);
+                String n = String.valueOf(k);
+                g.drawString(n, bx + (17 - fm.stringWidth(n)) / 2f, fy + 3 + (17 - fm.getHeight()) / 2 + fm.getAscent());
+                bx += 20;
+            }
+            g.setFont(DeskUi.font(11.5f, Font.PLAIN));
+            fm = g.getFontMetrics();
+            String cnt = se.slices().size() + (se.slices().size() == 1 ? " image" : " images");
+            g.setColor(DeskUi.SUB);
+            g.drawString(cnt, w - 9 - fm.stringWidth(cnt), fy + 3 + (17 - fm.getHeight()) / 2 + fm.getAscent());
+            // border
+            g.setStroke(new BasicStroke(sel ? 2.2f : in.isEmpty() ? 1f : 1.5f));
+            g.setColor(sel ? DeskUi.ACCENT : hover ? DeskUi.SUB : !in.isEmpty() ? new Color(0x2F5A86) : DeskUi.LINE);
+            g.draw(card);
             g.dispose();
         }
+    }
+
+    /**
+     * Drag and drop between the series panel and the viewports: a series card onto a viewport shows it there; one
+     * viewport's header onto another swaps their series.
+     */
+    final class DragGlass extends JComponent {
+        Library.Series se;
+        int from = -1, target = -1;
+        Point at;
+
+        DragGlass() { setOpaque(false); }
+
+        void move(Component src, Point p, Library.Series s, int fromPort) {
+            if (s == null) return;
+            se = s;
+            from = fromPort;
+            at = SwingUtilities.convertPoint(src, p, this);
+            target = portAt(at);
+            if (!isVisible()) setVisible(true);
+            repaint();
+        }
+
+        void drop(Component src, Point p) {
+            Point q = SwingUtilities.convertPoint(src, p, this);
+            int t = portAt(q);
+            Library.Series s = se;
+            int f = from;
+            se = null; target = -1; at = null;
+            setVisible(false);
+            if (t < 0 || s == null) return;
+            if (f >= 0) { if (t != f) swapPorts(f, t); }
+            else { setActive(t); load(t, s); }
+        }
+
+        int portAt(Point p) {
+            if (p == null) return -1;
+            if (maximized >= 0) return contains(maximized, p) ? maximized : -1;
+            for (int k = 0; k < visibleCount(); k++) if (contains(k, p)) return k;
+            return -1;
+        }
+
+        boolean contains(int k, Point p) {
+            JPanel pt = ports[k];
+            if (!pt.isShowing()) return false;
+            Rectangle r = SwingUtilities.convertRectangle(pt.getParent(), pt.getBounds(), this);
+            return r.contains(p);
+        }
+
+        protected void paintComponent(Graphics g0) {
+            if (se == null || at == null) return;
+            Graphics2D g = (Graphics2D) g0.create();
+            DeskUi.aa(g);
+            if (target >= 0) {
+                Rectangle r = SwingUtilities.convertRectangle(ports[target].getParent(), ports[target].getBounds(), this);
+                g.setColor(new Color(0x21, 0x96, 0xF3, 50));
+                g.fill(new RoundRectangle2D.Float(r.x + 2, r.y + 2, r.width - 4, r.height - 4, 12, 12));
+                g.setColor(DeskUi.ACCENT);
+                g.setStroke(new BasicStroke(3f));
+                g.draw(new RoundRectangle2D.Float(r.x + 2, r.y + 2, r.width - 4, r.height - 4, 12, 12));
+                String t = from >= 0 ? (target == from ? "" : "Swap with viewport " + (target + 1)) : "Show in viewport " + (target + 1);
+                if (!t.isEmpty()) {
+                    g.setFont(DeskUi.font(15f, Font.BOLD));
+                    FontMetrics fm = g.getFontMetrics();
+                    int tw = fm.stringWidth(t) + 28;
+                    float cx = r.x + r.width / 2f, cy = r.y + r.height / 2f;
+                    g.setColor(new Color(0, 0, 0, 190));
+                    g.fill(new RoundRectangle2D.Float(cx - tw / 2f, cy - 20, tw, 40, 20, 20));
+                    g.setColor(Color.WHITE);
+                    g.drawString(t, cx - fm.stringWidth(t) / 2f, cy - fm.getHeight() / 2f + fm.getAscent());
+                }
+            }
+            // the card being dragged
+            String name = se.number + "  " + (se.desc.isEmpty() ? se.modality : se.desc);
+            g.setFont(DeskUi.font(13f, Font.BOLD));
+            FontMetrics fm = g.getFontMetrics();
+            int bw = Math.min(260, fm.stringWidth(name) + 60), bh = 44, x = at.x + 14, y = at.y + 10;
+            g.setColor(new Color(0x30, 0x30, 0x33, 235));
+            g.fill(new RoundRectangle2D.Float(x, y, bw, bh, 12, 12));
+            g.setColor(DeskUi.ACCENT);
+            g.setStroke(new BasicStroke(1.5f));
+            g.draw(new RoundRectangle2D.Float(x, y, bw, bh, 12, 12));
+            Object th = Library.thumbnail(se, null);
+            if (th instanceof BufferedImage) g.drawImage((BufferedImage) th, x + 6, y + 6, 32, 32, null);
+            g.setColor(DeskUi.TEXT);
+            g.drawString(DeskLibrary.clip(name, fm, bw - 54), x + 46, y + (bh - fm.getHeight()) / 2 + fm.getAscent());
+            g.dispose();
+        }
+    }
+
+    /** Exchanges the series of two viewports. */
+    void swapPorts(int a, int b) {
+        Library.Series sa = seriesOf(views[a]), sb = seriesOf(views[b]);
+        if (sa == null) return;
+        load(b, sa);
+        if (sb != null) load(a, sb); else { views[a].setProvider(null, 0); updateHeaders(); }
+        setActive(b);
+        strip.repaint();
     }
 
     void keys(JComponent root) {
@@ -396,7 +937,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0), () -> DeskGuide.open(this));
         Object[][] tools = {{'S', DeskView.T_SCROLL}, {'W', DeskView.T_WL}, {'P', DeskView.T_PAN}, {'Z', DeskView.T_ZOOM}, {'M', DeskView.T_SELECT},
                 {'L', DeskView.T_LENGTH}, {'A', DeskView.T_ANGLE}, {'C', DeskView.T_COBB}, {'D', DeskView.T_PTLINE}, {'B', DeskView.T_ABC},
-                {'E', DeskView.T_ELLIPSE}, {'R', DeskView.T_RECT}, {'V', DeskView.T_PROBE}, {'N', DeskView.T_ARROW}, {'X', DeskView.T_ERASE}};
+                {'E', DeskView.T_ELLIPSE}, {'R', DeskView.T_RECT}, {'V', DeskView.T_PROBE}, {'N', DeskView.T_ARROW}, {'X', DeskView.T_ERASE},
+                {'T', DeskView.T_TRI}, {'O', DeskView.T_CIRCLE}, {'H', DeskView.T_FREEHAND}, {'U', DeskView.T_PATH}, {'G', DeskView.T_MAGNIFY}};
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_N, InputEvent.SHIFT_DOWN_MASK), () -> selectTool(DeskView.T_TEXT));
         for (Object[] t : tools) { int id = (Integer) t[1]; bind(root, key((Character) t[0]), () -> selectTool(id)); }
         bind(root, key('I'), () -> { DeskView d = av(); d.invert = !d.invert; d.render(); });
         bind(root, key('F'), () -> av().resetView());
@@ -409,7 +952,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             bind(root, KeyStroke.getKeyStroke(ar[0], InputEvent.ALT_DOWN_MASK), () -> dsaUi.nudge(ar[1] * 0.25, ar[2] * 0.25));
             bind(root, KeyStroke.getKeyStroke(ar[0], InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), () -> dsaUi.nudge(ar[1], ar[2]));
         }
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.SHIFT_DOWN_MASK), () -> { DeskView d = av(); d.rot = (d.rot + 90) % 360; d.repaint(); });
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.SHIFT_DOWN_MASK), () -> rotate(90));
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.SHIFT_DOWN_MASK), () -> { DeskView d = av(); d.flipH = !d.flipH; d.repaint(); });
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.SHIFT_DOWN_MASK), () -> { DeskView d = av(); d.flipV = !d.flipV; d.repaint(); });
         bind(root, key('0'), () -> { av().defaultWindow(); markWl(av()); buildPresetRow(); });
@@ -417,10 +960,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             int k = i;
             bind(root, key((char) ('0' + i)), () -> {
                 List<Windows.Preset> l = presetsHere();
-                if (k - 1 < l.size()) { Windows.Preset p = l.get(k - 1); av().setWindow(p.level, p.width); markWl(av()); buildPresetRow(); }
+                if (k - 1 < l.size()) applyPreset(l.get(k - 1));
             });
         }
-        for (int i = 0; i < 4; i++) { int k = i; bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_1 + i, mod), () -> { if (k < visibleCount()) setActive(k); }); }
+        for (int i = 0; i < 9; i++) { int k = i; bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_1 + i, mod), () -> { if (k < visibleCount()) setActive(k); }); }
     }
 
     static KeyStroke key(char c) { return KeyStroke.getKeyStroke(KeyEvent.getExtendedKeyCodeForChar(c), 0); }
@@ -433,7 +976,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     // ---------------- state ----------------
     DeskView av() { return views[active]; }
-    int visibleCount() { return LAYOUTS[layout][0] * LAYOUTS[layout][1]; }
+    int visibleCount() { return rows * cols; }
 
     static Library.Series seriesOf(DeskView v) { return Dsa.seriesOf(v.prov); }
     Library.Series activeSeries() { return seriesOf(views[active]); }
@@ -450,6 +993,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         views[k].showAnnotations = showAnn;
         views[k].showMeasures = showMeas;
         views[k].hidePhi = teacher;
+        views[k].triMark = null;
         updateHeaders();
         strip.repaint();
         if (link) syncFrom(views[active]);
@@ -478,12 +1022,12 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     }
 
     void updateHeaders() {
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < MAX; k++) {
             Library.Series se = seriesOf(views[k]);
             String t = views[k].prov == null ? "Choose series" : views[k].prov.seriesName();
             boolean other = se != null && se.study != study;
             if (other) t += "  ·  " + Library.fmtDateLong(se.study.date);
-            if (se != null) t = se.number + "  " + t;
+            if (se != null) t = se.number + "  " + t + "  ·  " + views[k].count() + (views[k].count() == 1 ? " image" : " images");
             headers[k].setText(t);
             headers[k].iconColor = DeskUi.SUB;
             headers[k].setForeground(other ? DeskUi.WARN : DeskUi.TEXT);
@@ -495,12 +1039,19 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         title.setToolTipText("<html>" + DeskUi.esc(title.getText()) + "<br>Click for study details</html>");
         setTitle(teacher ? "Insula: teaching case" : study.displayName(false));
         for (DeskView v : views) { v.hidePhi = teacher; v.repaint(); }
+        if (patientCard != null) patientCard.repaint();
     }
 
-    void applyLayout(int l) {
-        layout = l;
+    void applyLayout(int l) { applyGrid(LAYOUTS[l][0], LAYOUTS[l][1]); }
+
+    /** Shows rows × columns viewports, filling empty ones with series not shown yet. */
+    void applyGrid(int r, int c) {
+        rows = Math.max(1, Math.min(4, r));
+        cols = Math.max(1, Math.min(4, c));
+        layout = -1;
+        for (int i = 0; i < LAYOUTS.length; i++) if (LAYOUTS[i][0] == rows && LAYOUTS[i][1] == cols) layout = i;
         maximized = -1;
-        int rows = LAYOUTS[l][0], cols = LAYOUTS[l][1], n = rows * cols;
+        int n = rows * cols;
         for (int k = 0; k < n; k++) {
             if (views[k].prov != null) continue;
             for (Library.Series se : seriesList) {
@@ -514,6 +1065,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         updateHeaders();
         updateRefs();
         updateQuick();
+        strip.repaint();
     }
 
     void layoutGrid() {
@@ -522,7 +1074,6 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             grid.setLayout(new GridLayout(1, 1, 4, 4));
             grid.add(ports[maximized]);
         } else {
-            int rows = LAYOUTS[layout][0], cols = LAYOUTS[layout][1];
             grid.setLayout(new GridLayout(rows, cols, 4, 4));
             for (int k = 0; k < rows * cols; k++) grid.add(ports[k]);
         }
@@ -535,11 +1086,12 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         maximized = maximized == k ? -1 : k;
         setActive(k);
         layoutGrid();
+        strip.repaint();
     }
 
     void setActive(int i) {
         active = i;
-        for (int k = 0; k < 4; k++) { views[k].active = k == i && visibleCount() > 1; views[k].repaint(); }
+        for (int k = 0; k < MAX; k++) { views[k].active = k == i && visibleCount() > 1; views[k].repaint(); }
         onSelection(views[i], views[i].selected);
         strip.repaint();
         updateKey();
@@ -550,10 +1102,97 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     void selectTool(int t) {
         tool = t;
-        for (Map.Entry<Integer, DeskUi.Btn> e : toolBtns.entrySet()) e.getValue().setOn(e.getKey() == t);
+        String icon = null, group = null;
+        for (Tl x : MEASURE) if (x.id == t) { lastMeasure = t; icon = x.icon; group = "measure"; }
+        for (Tl x : ROI) if (x.id == t) { lastRoi = t; icon = x.icon; group = "roi"; }
+        for (Tl x : ANNOTATE) if (x.id == t) { lastAnnot = t; icon = x.icon; group = "annot"; }
+        if (group != null && quick.get(group) != null) quick.get(group).setIcon(icon);
+        if (t == DeskView.T_ZOOM || t == DeskView.T_MAGNIFY) { zoomTool = t; if (quick.get("zoom") != null) quick.get("zoom").setIcon(t == DeskView.T_ZOOM ? "search" : "magnify"); }
+        if (t != DeskView.T_RATIO) for (DeskView v : views) if ("CTR".equals(v.nextText) && activeShortcut == null) v.nextText = "";
+        if (t != DeskView.T_TRI) clearTri();
+        else if (!triTold) {
+            triTold = true;
+            DeskUi.toast(this, visibleCount() < 2 ? "Triangulation: show two or more series of the same scan (Layout), then click or drag on one; the others jump to the same point."
+                    : "Triangulation: click or drag on an image; the other viewports jump to the same point.");
+        }
         for (DeskView v : views) v.setTool(t);
         updateQuick();
     }
+
+    void clearTri() { for (DeskView v : views) if (v.triMark != null) { v.triMark = null; v.repaint(); } }
+
+    /** Click a point: viewports showing the same patient space move to the slice through it and mark it. */
+    void triangulate(DeskView src, float ix, float iy) {
+        if (src.prov == null || src.img == null) return;
+        double[] sp = Triangulate.spacing(src.prov, src.index, src.img.colSp, src.img.rowSp);
+        double[] P = Triangulate.toPatient(src.prov, src.index, sp, ix, iy);
+        src.triMark = new float[]{ix, iy};
+        src.repaint();
+        if (P == null) { if (!triWarned) { triWarned = true; DeskUi.toast(this, "This series has no position data, so it can't be triangulated."); } return; }
+        String fr = src.prov.frameOfRef();
+        int found = 0;
+        syncing = true;
+        for (int k = 0; k < visibleCount(); k++) {
+            DeskView o = views[k];
+            if (o == src || o.prov == null) continue;
+            String of = o.prov.frameOfRef();
+            if (fr == null || !fr.equals(of)) { if (o.triMark != null) { o.triMark = null; o.repaint(); } continue; }
+            double[] r = Triangulate.locate(o.prov, P, o.img != null ? o.img.colSp : 0, o.img != null ? o.img.rowSp : 0);
+            if (r == null) continue;
+            if ((int) r[0] != o.index) o.setIndex((int) r[0]);
+            o.triMark = new float[]{(float) r[1], (float) r[2]};
+            o.repaint();
+            found++;
+        }
+        syncing = false;
+        updateRefs();
+        if (found == 0 && visibleCount() > 1 && !triWarned) {
+            triWarned = true;
+            DeskUi.toast(this, "No other viewport shows the same scan (same frame of reference). Show another series of this scan to triangulate.");
+        }
+    }
+    boolean triWarned;
+
+    void rotate(int deg) { DeskView d = av(); d.rot = (d.rot + deg) % 360; d.repaint(); }
+
+    void applyPreset(Windows.Preset p) { av().setWindow(p.level, p.width); markWl(av()); buildPresetRow(); if (syncWl) copyWindowFrom(av()); }
+
+    /** With "same window in every viewport", copies a window to viewports showing the same modality. */
+    void copyWindowFrom(DeskView src) {
+        Library.Series ss = seriesOf(src);
+        if (ss == null) return;
+        for (int k = 0; k < visibleCount(); k++) {
+            DeskView o = views[k];
+            Library.Series os = seriesOf(o);
+            if (o == src || os == null || !os.modality.equals(ss.modality)) continue;
+            o.setWindow(src.wc, src.ww);
+        }
+    }
+
+    void setScout(boolean on, boolean ends) {
+        crossRefs = on;
+        refEnds = on && ends;
+        DeskActions.prefs().edit().putBoolean("cross_refs", on).apply();
+        updateRefs();
+        updateQuick();
+    }
+
+    void setShowMeas(boolean b) { showMeas = b; for (DeskView d : views) { d.showMeasures = b; d.repaint(); } }
+    void setShowAnn(boolean b) { showAnn = b; for (DeskView d : views) { d.showAnnotations = b; d.repaint(); } }
+    void setGrid(boolean b) { for (DeskView d : views) { d.grid = b; d.repaint(); } if (b) DeskUi.toast(this, "Grid: one square is 1 cm (on images with pixel spacing)."); }
+
+    void clearMarks() {
+        if (av().annotations().isEmpty()) { DeskUi.toast(this, "There are no marks on this image."); return; }
+        if (DeskUi.confirm(this, "Clear marks", "Remove every measurement and annotation on this image? You can undo this.", "Clear")) av().clearSlice();
+    }
+
+    /** Cardiothoracic ratio: the ratio tool, labelled CTR. */
+    void startCtr() {
+        selectTool(DeskView.T_RATIO);
+        for (DeskView v : views) v.nextText = "CTR";
+        DeskUi.toast(this, "CTR: draw the widest heart diameter, then the widest inner chest diameter.");
+    }
+
 
     void updateKey() {
         if (keyBtn == null) return;
@@ -578,7 +1217,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     public void onSelection(DeskView v, Ann a) {
         if (v == av()) {
             if (a == null) selBar.setVisible(false);
-            else { selBar.setVisible(true); selText.setText(v.describe(a)); labelBtn.setVisible(a.type == DeskView.T_ARROW); }
+            else { selBar.setVisible(true); selText.setText(v.describe(a)); labelBtn.setVisible(Ann.isLabel(a.type)); }
         }
         updateResultHint();
     }
@@ -599,7 +1238,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         DeskView v = av();
         Ann a = v.selected;
         if (a == null) return;
-        String t = DeskUi.input(this, "Arrow label", null, a.text);
+        String t = DeskUi.input(this, a.type == DeskView.T_TEXT ? "Text" : "Arrow label", null, a.text);
         if (t != null) v.setLabel(a, t);
     }
 
@@ -646,10 +1285,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         if (!syncing) updateRefs();
     }
 
-    public void onWindowChanged(DeskView v) { markWl(v); }
+    public void onWindowChanged(DeskView v) { markWl(v); if (syncWl && v == av()) copyWindowFrom(v); }
     public void onImageReady(DeskView v) { updateRefs(); if (v == av()) buildPresetRow(); }
     public void onInteractionEnd(DeskView v) { if (v == av()) buildPresetRow(); }
-    public void onImageTap(DeskView v, float x, float y) { }
+    public void onImageTap(DeskView v, float x, float y) { if (tool == DeskView.T_TRI) triangulate(v, x, y); }
 
     public void onContextMenu(DeskView v, MouseEvent e) {
         JPopupMenu m = new JPopupMenu();
@@ -694,6 +1333,12 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     }
 
     public void onArrowCreated(DeskView v, Ann a) {
+        if (a.type == DeskView.T_TEXT) {
+            String t = DeskUi.input(this, "Text", "The text to show at this point on the image.", "");
+            if (t == null || t.isEmpty()) { v.removeAnn(a); a.done = false; v.repaint(); return; }
+            a.text = t;
+            return;
+        }
         String t = DeskUi.input(this, "Arrow label", "Optional. Leave empty for an arrow without a label.", "");
         if (t != null && !t.isEmpty()) v.setLabel(a, t);
     }
@@ -997,7 +1642,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     void saveWindows() {
         if (!rememberWl()) return;
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < MAX; k++) {
             Library.Series se = seriesOf(views[k]);
             if (se != null && wlTouched[k] && !DeskDsa.on(views[k])) { Store.saveWindow(null, se.uid, views[k].wc, views[k].ww); wlTouched[k] = false; }
         }
@@ -1009,40 +1654,47 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         quick.get("scroll").setOn(tool == DeskView.T_SCROLL);
         quick.get("window").setOn(tool == DeskView.T_WL);
         quick.get("pan").setOn(tool == DeskView.T_PAN);
-        quick.get("zoom").setOn(tool == DeskView.T_ZOOM);
+        quick.get("zoom").setOn(tool == DeskView.T_ZOOM || tool == DeskView.T_MAGNIFY);
+        quick.get("tri").setOn(tool == DeskView.T_TRI);
+        boolean m = false, r = false, an = false;
+        for (Tl x : MEASURE) m |= x.id == tool;
+        for (Tl x : ROI) r |= x.id == tool;
+        for (Tl x : ANNOTATE) an |= x.id == tool;
+        quick.get("measure").setOn(m);
+        quick.get("roi").setOn(r);
+        quick.get("annot").setOn(an);
         quick.get("play").setOn(loop);
-        quick.get("play").setIcon(loop ? "pause" : "play");
-        quick.get("play").setText(loop ? "Pause" : "Play");
+        quick.get("play").setText(loop ? "Pause" : "Movie");
+        quick.get("play").setIcon(loop ? "pause" : "movie");
+        quick.get("panel").setOn(panelShown);
         boolean multi = visibleCount() > 1;
-        quick.get("link").setVisible(multi);
-        quick.get("align").setVisible(multi);
-        quick.get("link").setOn(link);
+        quick.get("sync").setOn(link && multi);
+        quick.get("scout").setOn(crossRefs && multi);
         DeskView a = av();
         quick.get("dsa").setVisible(a.prov != null && Dsa.applicable(DeskDsa.base(a)));
         quick.get("dsa").setOn(DeskDsa.on(a));
     }
 
-    void layoutMenu(Component anchor) {
-        JPopupMenu m = new JPopupMenu();
-        for (int i = 0; i < LAYOUTS.length; i++) {
-            int k = i;
-            JMenuItem it = DeskLibrary.item(LAYOUT_NAMES[i], LAYOUT_ICONS[i], e -> applyLayout(k));
-            if (i == layout) it.setFont(it.getFont().deriveFont(Font.BOLD));
-            m.add(it);
-        }
-        m.show(anchor, 0, anchor.getHeight());
-    }
-
-    void moreMenu(Component anchor) {
+    JPopupMenu moreMenu(Component anchor) {
         JPopupMenu m = new JPopupMenu();
         m.add(DeskLibrary.item("Quick tools for this study", "smart", e -> showSmart()));
         m.add(DeskLibrary.item("Study quality", "quality", e -> DeskActions.showQuality(this, activeSeries())));
         m.add(DeskLibrary.item("Study details", "info", e -> DeskActions.studyInfo(this, study, teacher)));
+        m.add(DeskLibrary.item("DICOM tags", "tags", e -> tags()));
         m.addSeparator();
-        m.add(check("Link viewports", link, b -> setLink(b)));
-        m.add(check("Cross-reference lines", crossRefs, b -> { crossRefs = b; updateRefs(); }));
-        m.add(check("Annotations", showAnn, b -> { showAnn = b; for (DeskView d : views) { d.showAnnotations = b; d.repaint(); } }));
-        m.add(check("Measurements", showMeas, b -> { showMeas = b; for (DeskView d : views) { d.showMeasures = b; d.repaint(); } }));
+        m.add(check("Series panel", panelShown, b -> setPanel(b)));
+        JMenu size = DeskLibrary.menu("Series cards");
+        String[] sizes = {"Small", "Medium", "Large"};
+        for (int i = 0; i < 3; i++) {
+            int k = i;
+            JMenuItem it = DeskLibrary.item(sizes[i], (KeyStroke) null, e -> setCardSize(k));
+            if (k == DeskActions.prefs().getInt("series_size", 1)) it.setFont(it.getFont().deriveFont(Font.BOLD));
+            size.add(it);
+        }
+        m.add(size);
+        m.add(check("Annotations", showAnn, b -> setShowAnn(b)));
+        m.add(check("Measurements", showMeas, b -> setShowMeas(b)));
+        m.add(check("1 cm grid", views[0].grid, b -> setGrid(b)));
         m.add(check("Patient and study text on images", views[0].cornerInfo, b -> { for (DeskView d : views) { d.cornerInfo = b; d.repaint(); } }));
         m.add(check("Teacher mode (hide patient details)", teacher, b -> {
             teacher = b;
@@ -1050,25 +1702,19 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             updateTitle();
             if (b) DeskUi.toast(this, "Teacher mode hides the patient's name and IDs on screen and in exports.");
         }));
-        JMenu sp = DeskLibrary.menu("Loop speed: " + fps + " fps");
-        sp.setIcon(DeskUi.icon("speed", 18, DeskUi.TEXT));
-        sp.setIconTextGap(10);
-        boolean timed = av().prov != null && Dsa.timed(av().prov);
-        if (timed) {
-            sp.add(check("Recorded speed (from the file)", recordedSpeed, b -> { recordedSpeed = b; DeskActions.prefs().edit().putBoolean("cine_recorded", b).apply(); }));
-            sp.addSeparator();
-        }
-        for (int f : new int[]{2, 5, 10, 15, 20, 24, 30, 45, 60})
-            sp.add(DeskLibrary.item(f + " fps", (KeyStroke) null, e -> { setFps(f); if (timed && recordedSpeed) { recordedSpeed = false; DeskActions.prefs().edit().putBoolean("cine_recorded", false).apply(); } }));
-        m.add(sp);
         m.addSeparator();
-        m.add(DeskLibrary.item("Align linked viewports here", "align", e -> alignHere()));
-        m.add(DeskLibrary.item("MPR (3 planes)", "cube", e -> mpr(activeSeries(), -1, -1, 0)));
-        m.add(DeskLibrary.item("3D VRT (Beta): tissues, cuts, sessions", "orbit", e -> vrt(activeSeries(), null)));
-        m.add(DeskLibrary.item("DICOM tags", "tags", e -> tags()));
         m.add(DeskLibrary.item("Guide to every tool", "book", e -> DeskGuide.open(this)));
         m.add(DeskLibrary.item("Keyboard and mouse", "help", e -> DeskGuide.shortcuts(this)));
-        m.show(anchor, anchor.getWidth() - m.getPreferredSize().width, anchor.getHeight());
+        return m;
+    }
+
+    void setCardSize(int k) {
+        DeskActions.prefs().edit().putInt("series_size", k).apply();
+        seriesPane.setPreferredSize(new Dimension(panelWidth(), 10));
+        patientCard.revalidate();
+        buildStrip();
+        getContentPane().revalidate();
+        getContentPane().repaint();
     }
 
     static JCheckBoxMenuItem check(String t, boolean on, java.util.function.Consumer<Boolean> a) {
@@ -1078,7 +1724,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     }
 
     void resetAll() {
-        for (int k = 0; k < 4; k++) {
+        clearTri();
+        for (int k = 0; k < MAX; k++) {
             DeskView d = views[k];
             d.invert = false;
             d.resetView();
@@ -1094,12 +1741,11 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     void tips() {
         JPanel c = DeskUi.col();
         String[][] rows = {
-                {"layers", "Mouse wheel scrolls through images. Shift+wheel jumps 5 at a time. Drag along the right edge to jump anywhere."},
-                {"brightness", "Right-drag sets brightness and contrast anywhere: sideways for contrast, up or down for brightness. Your setting is remembered."},
-                {"move", "Middle-drag pans, Ctrl+wheel zooms at the pointer, double-click fits the image."},
-                {"ruler", "Measuring tools are on the right. Click a tool, then drag on the image. Esc cancels."},
+                {"layers", "Mouse wheel scrolls through images. Right-drag sets the window anywhere; middle-drag pans; Ctrl+wheel zooms."},
+                {"sidebar", "Drag a series card from the panel onto any viewport. Drag a viewport's header onto another to swap them."},
+                {"lay4", "Layout picks up to 4 × 4 viewports. Tri (T) finds the same point in every series of the scan."},
+                {"ruler", "Measure, ROI, and Annotate keep their tools under the small arrow next to each. Tools shows everything at once."},
                 {"sliders", "Window presets are along the bottom; keys 1 to 9 choose them, 0 resets."},
-                {"compare", "Compare shows a prior study side by side, scrolling together."},
                 {"help", "Help › Keyboard and mouse lists every shortcut."}};
         for (String[] r : rows) {
             JPanel row = new JPanel(new BorderLayout(14, 0));
@@ -1113,14 +1759,14 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             row.setAlignmentX(0);
             c.add(row);
         }
+        DeskActions.prefs().edit().putBoolean("desk_viewer_tips2", true).apply();
         DeskUi.dialog(this, "Quick tips", c, "Got it");
-        DeskActions.prefs().edit().putBoolean("desk_viewer_tips", true).apply();
     }
 
     // ---------------- cross-references ----------------
     void updateRefs() {
         int n = maximized >= 0 ? 1 : visibleCount();
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < MAX; k++) {
             DeskView t = views[k];
             t.refLines.clear();
             if (!crossRefs || n < 2 || k >= n || t.prov == null || t.img == null) { t.repaint(); continue; }
@@ -1131,14 +1777,18 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             for (int j = 0; j < n; j++) {
                 DeskView o = views[j];
                 if (j == k || o.prov == null || o.count() == 0 || !fr.equals(o.prov.frameOfRef())) continue;
-                double[] op = o.prov.position(o.index), oo = o.prov.orientation(o.index);
-                if (op == null || oo == null) continue;
-                double[] nn = Library.cross(oo);
-                double a = cs * (to[0] * nn[0] + to[1] * nn[1] + to[2] * nn[2]);
-                double b = rs * (to[3] * nn[0] + to[4] * nn[1] + to[5] * nn[2]);
-                double d = (tp[0] - op[0]) * nn[0] + (tp[1] - op[1]) * nn[1] + (tp[2] - op[2]) * nn[2];
-                float[] seg = clip(a, b, d, t.img.w, t.img.h);
-                if (seg != null) t.refLines.add(seg);
+                int[] which = refEnds && o.count() > 2 ? new int[]{o.index, 0, o.count() - 1} : new int[]{o.index};
+                for (int w = 0; w < which.length; w++) {
+                    if (w > 0 && which[w] == o.index) continue;
+                    double[] op = o.prov.position(which[w]), oo = o.prov.orientation(which[w]);
+                    if (op == null || oo == null) continue;
+                    double[] nn = Library.cross(oo);
+                    double a = cs * (to[0] * nn[0] + to[1] * nn[1] + to[2] * nn[2]);
+                    double b = rs * (to[3] * nn[0] + to[4] * nn[1] + to[5] * nn[2]);
+                    double d = (tp[0] - op[0]) * nn[0] + (tp[1] - op[1]) * nn[1] + (tp[2] - op[2]) * nn[2];
+                    float[] seg = clip(a, b, d, t.img.w, t.img.h);
+                    if (seg != null) t.refLines.add(w == 0 ? seg : new float[]{seg[0], seg[1], seg[2], seg[3], 1});
+                }
             }
             t.repaint();
         }
@@ -1195,7 +1845,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.show(e.getComponent(), e.getX(), e.getY());
     }
 
-    void exportMenu(Component anchor) {
+    JPopupMenu exportMenu(Component anchor) {
         JPopupMenu m = new JPopupMenu();
         m.add(DeskLibrary.item("Copy image", "copy", e -> copyImage()));
         m.add(DeskLibrary.item("Save image as PNG…", "download", e -> saveImage(false)));
@@ -1204,7 +1854,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.addSeparator();
         m.add(DeskLibrary.item("Anonymized series (ZIP)…", "file", e -> { Library.Series se = activeSeries(); if (se != null) DeskActions.exportAnon(this, DeskActions.fileList(se.images), "series"); }));
         m.add(DeskLibrary.item("Study set with measurements…", "export", e -> DeskActions.exportStudySet(this, Collections.singletonList(study), study.desc.isEmpty() ? "Study" : study.desc)));
-        m.show(anchor, anchor.getWidth() - m.getPreferredSize().width, anchor.getHeight());
+        return m;
     }
 
     boolean noPhi() { return teacher || DeskActions.prefs().getBoolean("hidephi", false); }

@@ -23,6 +23,17 @@ public final class Measure {
             case Ann.T_PROBE: return "Pixel value  " + valueAt(img, a.p[0], a.p[1]);
             case Ann.T_ARROW: return a.text.isEmpty() ? "Arrow (no label)" : "Arrow  \u201c" + a.text + "\u201d";
             case Ann.T_PTLINE: return (a.text.isEmpty() ? "Point to line" : a.text) + (Float.isNaN(a.p[4]) ? "" : "  " + ptLineText(img, a.p));
+            case Ann.T_CIRCLE: {
+                List<String> st = roiStats(img, a);
+                return "Circle  " + st.get(0) + (st.size() > 1 ? "  " + st.get(1) : "");
+            }
+            case Ann.T_FREEHAND: {
+                List<String> st = polygonStats(img, a.p);
+                return (a.text.isEmpty() ? "Freehand ROI" : a.text) + "  " + st.get(0) + (st.size() > 1 ? "  " + st.get(1) : "");
+            }
+            case Ann.T_PATH: return (a.text.isEmpty() ? "Curve length" : a.text) + "  " + pathLength(img, a.p);
+            case Ann.T_RATIO: return (a.text.isEmpty() ? "Ratio" : a.text) + (Float.isNaN(a.p[4]) ? "" : "  " + ratioText(img, a.p));
+            case Ann.T_TEXT: return a.text.isEmpty() ? "Text (empty)" : "Text  \u201c" + a.text + "\u201d";
             case Ann.T_ABC: return "Hematoma ABC/2" + (Float.isNaN(a.p[4]) ? "" : "  A " + fmtLen(img, a.p[0], a.p[1], a.p[2], a.p[3]) + ", B " + fmtLen(img, a.p[4], a.p[5], a.p[6], a.p[7])) + (abcVolume(img, a).isEmpty() ? "" : "  " + abcVolume(img, a));
         }
         return "Annotation";
@@ -93,7 +104,16 @@ public final class Measure {
 
     static String fmtVal(double v) { return Math.abs(v - Math.rint(v)) < 1e-6 ? String.valueOf((long) Math.rint(v)) : String.format("%.2f", v); }
 
+    /** The bounding box of a circle ROI (centre p0, edge p1), as an ellipse in image pixels with the true aspect. */
+    public static float[] circleBox(RawImage img, float[] p) {
+        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
+        double r = Math.hypot((p[2] - p[0]) * kx, (p[3] - p[1]) * ky);
+        float rx = (float) (r / kx), ry = (float) (r / ky);
+        return new float[]{p[0] - rx, p[1] - ry, p[0] + rx, p[1] + ry};
+    }
+
     static List<String> roiStats(RawImage img, Ann a) {
+        if (a.type == Ann.T_CIRCLE) { Ann e = new Ann(Ann.T_ELLIPSE, circleBox(img, a.p)); return roiStats(img, e); }
         List<String> out = new ArrayList<>();
         float x0 = Math.min(a.p[0], a.p[2]), x1 = Math.max(a.p[0], a.p[2]), y0 = Math.min(a.p[1], a.p[3]), y1 = Math.max(a.p[1], a.p[3]);
         double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
@@ -123,6 +143,69 @@ public final class Measure {
         return out;
     }
 
+    static String fmtArea(RawImage img, double px2) {
+        if (calibrated(img)) { double mm2 = px2 * sx(img) * sy(img); return mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2); }
+        return String.format("Area %.0f px²", px2);
+    }
+
+    /** Area, mean, SD, min and max inside a closed polygon (x, y pairs in image pixels). */
+    public static List<String> polygonStats(RawImage img, float[] p) {
+        List<String> out = new ArrayList<>();
+        int n = p.length / 2;
+        double area = 0;
+        float x0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y0 = Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            area += p[2 * i] * p[2 * j + 1] - p[2 * j] * p[2 * i + 1];
+            x0 = Math.min(x0, p[2 * i]); x1 = Math.max(x1, p[2 * i]); y0 = Math.min(y0, p[2 * i + 1]); y1 = Math.max(y1, p[2 * i + 1]);
+        }
+        out.add(fmtArea(img, Math.abs(area) / 2));
+        if (img == null || img.rgb || n < 3) return out;
+        int ix0 = Math.max(0, (int) Math.floor(x0)), ix1 = Math.min(img.w - 1, (int) Math.ceil(x1)),
+                iy0 = Math.max(0, (int) Math.floor(y0)), iy1 = Math.min(img.h - 1, (int) Math.ceil(y1));
+        double sum = 0, sum2 = 0, mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+        long c = 0;
+        for (int y = iy0; y <= iy1; y++) for (int x = ix0; x <= ix1; x++) {
+            if (!inside(p, x + 0.5f, y + 0.5f)) continue;
+            double v = img.value(x, y);
+            sum += v; sum2 += v * v; c++;
+            if (v < mn) mn = v; if (v > mx) mx = v;
+        }
+        if (c > 0) {
+            double mean = sum / c, sd = Math.sqrt(Math.max(0, sum2 / c - mean * mean));
+            String u = img.units.isEmpty() ? "" : " " + img.units;
+            out.add(String.format("Mean %.1f%s  SD %.1f", mean, u, sd));
+            out.add("Min " + fmtVal(mn) + "  Max " + fmtVal(mx) + "  n=" + c);
+        }
+        return out;
+    }
+
+    /** Even-odd point-in-polygon test. */
+    public static boolean inside(float[] p, float x, float y) {
+        int n = p.length / 2;
+        boolean in = false;
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            float xi = p[2 * i], yi = p[2 * i + 1], xj = p[2 * j], yj = p[2 * j + 1];
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) in = !in;
+        }
+        return in;
+    }
+
+    /** Length along an open path (x, y pairs). */
+    public static String pathLength(RawImage img, float[] p) {
+        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1, d = 0;
+        for (int i = 0; i + 3 < p.length; i += 2) d += Math.hypot((p[i + 2] - p[i]) * kx, (p[i + 3] - p[i + 1]) * ky);
+        if (!calibrated(img)) return String.format("%.1f px", d);
+        return d >= 100 ? String.format("%.1f cm", d / 10) : String.format("%.1f mm", d);
+    }
+
+    /** Two lengths and their ratio, for example a cardiothoracic ratio (first line ÷ second line). */
+    public static String ratioText(RawImage img, float[] p) {
+        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
+        double a = Math.hypot((p[2] - p[0]) * kx, (p[3] - p[1]) * ky), b = Math.hypot((p[6] - p[4]) * kx, (p[7] - p[5]) * ky);
+        if (b < 1e-9) return "";
+        return String.format("%.2f", a / b) + " (" + fmtLen(img, p[0], p[1], p[2], p[3]) + " ÷ " + fmtLen(img, p[4], p[5], p[6], p[7]) + ")";
+    }
 
     /** Patient direction letters (for example "LP") for an image-plane direction, given the image orientation. */
     public static String letters(double ix, double iy, double[] o) {

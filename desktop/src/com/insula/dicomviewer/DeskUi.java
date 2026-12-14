@@ -409,8 +409,10 @@ final class DeskUi {
      * A toolbar that sits at the right of the space it gets and scrolls sideways when the window is too narrow,
      * so it never covers the title next to it.
      */
-    static JScrollPane toolbar(JComponent row) {
-        JPanel view = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)) {
+    static JScrollPane toolbar(JComponent row) { return toolbar(row, FlowLayout.RIGHT); }
+
+    static JScrollPane toolbar(JComponent row, int align) {
+        JPanel view = new JPanel(new FlowLayout(align, 0, 0)) {
             { setOpaque(false); }
         };
         view.add(row);
@@ -546,6 +548,63 @@ final class DeskUi {
         return res[0];
     }
 
+    /**
+     * A short safety or privacy notice: one line, with "Read the full notice" for the details. With yes == null it
+     * only informs (OK); otherwise it returns true if the user chose yes.
+     */
+    static boolean notice(Component parent, Notices.Notice n, String yes) {
+        JPanel c = new JPanel(new BorderLayout(14, 0));
+        c.setOpaque(false);
+        c.add(new JLabel(icon("shield", 26, WARN)), BorderLayout.WEST);
+        JPanel t = col();
+        JLabel b = new JLabel("<html><div style='width:360px'>" + esc(n.brief) + "</div></html>");
+        b.setFont(font(14f, Font.PLAIN));
+        b.setForeground(TEXT);
+        b.setAlignmentX(0);
+        t.add(b);
+        t.add(Box.createVerticalStrut(8));
+        t.add(link("Read the full notice", () -> fullNotice(parent, n)));
+        c.add(t, BorderLayout.CENTER);
+        if (yes == null) { dialog(parent, n.title, c, "OK"); return true; }
+        return dialog(parent, n.title, c, yes, "Cancel") == 0;
+    }
+
+    /** The full text of a notice, as a readable page. */
+    static void fullNotice(Component parent, Notices.Notice n) {
+        JPanel p = col();
+        for (String para : n.full.split("\n\n")) {
+            String[] lines = para.split("\n");
+            boolean head = lines.length > 1 && !lines[0].startsWith("•") && lines[0].length() < 40;
+            StringBuilder h = new StringBuilder("<html><div style='width:500px'>");
+            for (int i = 0; i < lines.length; i++) {
+                if (i == 0 && head) h.append("<b>").append(esc(lines[0])).append("</b><br>");
+                else h.append(esc(lines[i])).append(i < lines.length - 1 ? "<br>" : "");
+            }
+            JLabel l = new JLabel(h.append("</div></html>").toString());
+            l.setFont(font(14f, Font.PLAIN));
+            l.setForeground(TEXT);
+            l.setBorder(new EmptyBorder(0, 0, 12, 0));
+            l.setAlignmentX(0);
+            p.add(l);
+        }
+        JScrollPane sp = scroll(p);
+        sp.getViewport().setBackground(BAR);
+        sp.setPreferredSize(new Dimension(560, Math.min(520, p.getPreferredSize().height + 10)));
+        dialog(parent, n.title, sp, "Close");
+    }
+
+    /** Text that looks and acts like a link. */
+    static JLabel link(String text, Runnable r) {
+        JLabel l = label(text + "  ›", 13.5f, VALUE);
+        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        l.addMouseListener(new MouseAdapter() {
+            public void mouseEntered(MouseEvent e) { l.setForeground(TEXT); }
+            public void mouseExited(MouseEvent e) { l.setForeground(VALUE); }
+            public void mouseClicked(MouseEvent e) { r.run(); }
+        });
+        return l;
+    }
+
     static void info(Component parent, String title, String msg) { dialog(parent, title, (JComponent) wrap(msg), "OK"); }
 
     static boolean confirm(Component parent, String title, String msg, String yes) { return dialog(parent, title, (JComponent) wrap(msg), yes, "Cancel") == 0; }
@@ -664,57 +723,172 @@ final class DeskUi {
 
     static String esc(String s) { return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>"); }
 
-    /** A progress window. A percentage in the message (for example "Importing… 45%") drives the bar. */
+    /**
+     * A progress window for a background task. A percentage in the message (for example "Importing… 45%") drives the
+     * bar. It can be minimised to a small pill at the bottom of its window, and every running task is listed on the
+     * library's Transfers page, where it can be shown again or cancelled.
+     */
     static final class Busy extends JDialog {
-        final JLabel msg = label("", 14, TEXT), pct = label("", 12, SUB);
-        final JProgressBar bar = new JProgressBar(0, 100);
+        static final java.util.List<Busy> ACTIVE = new java.util.concurrent.CopyOnWriteArrayList<>();
+        static final java.util.List<Runnable> WATCHERS = new java.util.concurrent.CopyOnWriteArrayList<>();
         static final Pattern P = Pattern.compile("(\\d{1,3})\\s*%");
+
+        final JLabel msg = label("", 14, TEXT), pct = label(" ", 12.5f, SUB);
+        final JProgressBar bar = new JProgressBar(0, 100);
+        final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        final Window ownerWin;
+        final long started = System.currentTimeMillis();
+        volatile String text = "";
+        volatile int percent = -1;
+        volatile boolean cancelled, minimized, closed;
+        Runnable onCancel;
+        Pill pill;
 
         Busy(Component parent, String message) {
             super(parent instanceof Window ? (Window) parent : SwingUtilities.getWindowAncestor(parent), ModalityType.MODELESS);
+            ownerWin = getOwner();
             setUndecorated(true);
-            Card c = new Card(new BorderLayout(0, 12), CARD, 18);
-            c.setBorder(new EmptyBorder(20, 22, 16, 22));
+            // Opaque on purpose: see-through windows aren't drawn on every system (they showed as a white box).
+            JPanel c = new JPanel(new BorderLayout(0, 12));
+            c.setBackground(CARD);
+            c.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(18, 22, 14, 18)));
+            msg.setOpaque(false);
             c.add(msg, BorderLayout.NORTH);
             bar.setIndeterminate(true);
-            bar.setPreferredSize(new Dimension(360, 8));
+            bar.setPreferredSize(new Dimension(420, 8));
+            bar.setOpaque(true);
             c.add(bar, BorderLayout.CENTER);
-            c.add(pct, BorderLayout.SOUTH);
+            JPanel south = new JPanel(new BorderLayout(12, 0));
+            south.setOpaque(false);
+            south.add(pct, BorderLayout.WEST);
+            buttons.setOpaque(false);
+            Btn transfers = btn("Transfers", "download", e -> { minimize(); if (DeskLibrary.instance != null) DeskLibrary.instance.showTransfers(); });
+            transfers.tip("Keep this running and open the list of transfers");
+            buttons.add(transfers);
+            buttons.add(btn("Minimise", null, e -> minimize()).tip("Keep this running in the background; it shows at the bottom of the window"));
+            south.add(buttons, BorderLayout.EAST);
+            c.add(south, BorderLayout.SOUTH);
             setContentPane(c);
-            setBackground(new Color(0, 0, 0, 0));
             setMessage(message);
             pack();
-            setLocationRelativeTo(getOwner());
+            setLocationRelativeTo(ownerWin);
+            ACTIVE.add(this);
+            fire();
+        }
+
+        static void fire() { SwingUtilities.invokeLater(() -> { for (Runnable r : WATCHERS) r.run(); }); }
+
+        String elapsed() {
+            long s = (System.currentTimeMillis() - started) / 1000;
+            return s < 60 ? s + " s" : (s / 60) + " min " + (s % 60) + " s";
         }
 
         void setMessage(String m) {
+            String s0 = m == null ? "" : m;
+            Matcher mt = P.matcher(s0);
+            int v = -1;
+            if (mt.find()) { v = Math.min(100, Integer.parseInt(mt.group(1))); s0 = s0.substring(0, mt.start()).trim(); }
+            text = s0;
+            percent = v;
             Runnable r = () -> {
-                String s = m == null ? "" : m;
-                Matcher mt = P.matcher(s);
-                if (mt.find()) {
-                    int v = Math.min(100, Integer.parseInt(mt.group(1)));
-                    bar.setIndeterminate(false); bar.setValue(v); pct.setText(v + "% done");
-                    s = s.substring(0, mt.start()).trim();
-                } else pct.setText(" ");
-                msg.setText(s);
+                msg.setText(text);
+                if (percent >= 0) { bar.setIndeterminate(false); bar.setValue(percent); pct.setText(percent + "% done · " + elapsed()); }
+                else pct.setText(elapsed());
+                if (pill != null) pill.repaint();
+                if (isVisible()) { Dimension d = getPreferredSize(); if (d.width > getWidth()) { pack(); } }
+                for (Runnable w : WATCHERS) w.run();
             };
             if (SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
         }
 
-        void close() { SwingUtilities.invokeLater(this::dispose); }
+        /** Hides the window; the task keeps running and shows as a pill at the bottom of its window. */
+        void minimize() {
+            if (closed) return;
+            minimized = true;
+            setVisible(false);
+            if (pill == null && ownerWin instanceof RootPaneContainer) pill = Pill.show(this);
+            fire();
+        }
+
+        void restore() {
+            if (closed) return;
+            minimized = false;
+            if (pill != null) { pill.remove(); pill = null; }
+            setLocationRelativeTo(ownerWin);
+            setVisible(true);
+            toFront();
+            fire();
+        }
+
+        void close() {
+            SwingUtilities.invokeLater(() -> {
+                closed = true;
+                ACTIVE.remove(this);
+                if (pill != null) { pill.remove(); pill = null; }
+                dispose();
+                for (Runnable w : WATCHERS) w.run();
+            });
+        }
+
+        void cancel() { cancelled = true; if (onCancel != null) onCancel.run(); setMessage("Stopping…"); }
 
         /** Adds a Cancel button that runs r (on the UI thread). */
         Busy cancellable(Runnable r) {
-            Btn b = btn("Cancel", null, e -> { r.run(); setMessage("Stopping…"); });
-            JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-            p.setOpaque(false);
-            p.add(pct);
-            p.add(Box.createHorizontalStrut(12));
-            p.add(b);
-            ((JComponent) getContentPane()).add(p, BorderLayout.SOUTH);
+            onCancel = r;
+            buttons.add(btn("Cancel", null, e -> cancel()));
             pack();
-            setLocationRelativeTo(getOwner());
+            setLocationRelativeTo(ownerWin);
             return this;
+        }
+
+        /** A minimised task: a small rounded pill with its progress, bottom left of its window. Click to show it again. */
+        static final class Pill extends JComponent {
+            final Busy b;
+            final JLayeredPane lp;
+            Pill(Busy b, JLayeredPane lp) {
+                this.b = b; this.lp = lp;
+                setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                setToolTipText("Running in the background. Click to show.");
+                addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { b.restore(); } });
+            }
+            static Pill show(Busy b) {
+                JLayeredPane lp = ((RootPaneContainer) b.ownerWin).getLayeredPane();
+                Pill p = new Pill(b, lp);
+                lp.add(p, JLayeredPane.PALETTE_LAYER);
+                p.place();
+                lp.addComponentListener(new ComponentAdapter() { public void componentResized(ComponentEvent e) { p.place(); } });
+                return p;
+            }
+            void place() {
+                int i = 0;
+                for (Component c : lp.getComponentsInLayer(JLayeredPane.PALETTE_LAYER)) if (c instanceof Pill && c != this && c.getY() > 0) i++;
+                setBounds(16, lp.getHeight() - 58 - i * 50, 360, 42);
+                repaint();
+            }
+            void remove() { lp.remove(this); lp.repaint(); }
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create();
+                aa(g);
+                int w = getWidth(), h = getHeight();
+                g.setColor(new Color(0x26, 0x26, 0x29));
+                g.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, h, h));
+                g.setColor(ACCENT);
+                g.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2, h - 2, h, h));
+                int p = b.percent;
+                // progress ring
+                g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.setColor(LINE);
+                g.drawOval(12, 10, 22, 22);
+                g.setColor(ACCENT);
+                if (p >= 0) g.drawArc(12, 10, 22, 22, 90, -Math.round(p * 3.6f));
+                else { int a = (int) ((System.currentTimeMillis() / 4) % 360); g.drawArc(12, 10, 22, 22, a, 100); repaint(60); }
+                g.setFont(font(12.5f, Font.PLAIN));
+                FontMetrics fm = g.getFontMetrics();
+                String t = (p >= 0 ? p + "%  " : "") + b.text;
+                g.setColor(TEXT);
+                g.drawString(DeskLibrary.clip(t, fm, w - 60), 44, (h - fm.getHeight()) / 2 + fm.getAscent());
+                g.dispose();
+            }
         }
     }
 

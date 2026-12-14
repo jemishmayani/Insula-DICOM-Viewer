@@ -57,6 +57,17 @@ public final class DeskSmokeTest {
         idle(300);
     }
 
+    /** Drags through a list of points with the left button (for freehand shapes). */
+    static void trace(Component c, int[][] pts) throws Exception {
+        Point p = c.getLocationOnScreen();
+        robot.mouseMove(p.x + pts[0][0], p.y + pts[0][1]);
+        Thread.sleep(80);
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+        for (int[] q : pts) { robot.mouseMove(p.x + q[0], p.y + q[1]); Thread.sleep(25); }
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+        idle(300);
+    }
+
     public static void main(String[] a) throws Exception {
         out = new File(a.length > 0 ? a[0] : "desktop/out/smoke");
         out.mkdirs();
@@ -124,6 +135,55 @@ public final class DeskSmokeTest {
         idle(300);
         check(v.views[1].index == 10, "linked viewports scroll together");
         shot("viewer_compare");
+        System.out.println("Viewer layout and tools");
+        // Drag a viewport header onto the other: the two series swap.
+        Library.Series cur = DeskViewer.seriesOf(v.views[0]), prior = DeskViewer.seriesOf(v.views[1]);
+        on(() -> { v.glass.move(v.headers[0], new Point(4, 4), cur, 0); v.glass.drop(v.views[1], new Point(60, 60)); });
+        idle(500);
+        check(DeskViewer.seriesOf(v.views[0]) == prior && DeskViewer.seriesOf(v.views[1]) == cur, "dragging a viewport header onto another swaps them");
+        // Drag a series card onto a viewport.
+        on(() -> { v.glass.move(v.strip, new Point(20, 20), cur, -1); v.glass.drop(v.views[0], new Point(60, 60)); });
+        idle(500);
+        check(DeskViewer.seriesOf(v.views[0]) == cur, "dragging a series card onto a viewport shows it there");
+        on(() -> v.applyGrid(3, 3));
+        idle(600);
+        check(v.visibleCount() == 9 && v.grid.getComponentCount() == 9, "layout picker gives a 3 × 3 grid");
+        shot("viewer_grid");
+        on(() -> v.applyGrid(1, 2));
+        idle(400);
+        // Triangulation: the same series in both viewports, unlinked, at different slices.
+        on(() -> { v.setLink(false); v.load(1, cur); v.views[0].setIndex(20); v.views[1].setIndex(40); v.setActive(0); });
+        idle(600);
+        on(() -> v.selectTool(DeskView.T_TRI));
+        DeskView ta = v.views[0];
+        drag(ta, ta.getWidth() / 2 + 40, ta.getHeight() / 2 - 20, ta.getWidth() / 2 + 41, ta.getHeight() / 2 - 20, InputEvent.BUTTON1_DOWN_MASK);
+        check(v.views[1].index == 20 && ta.triMark != null && v.views[1].triMark != null
+                && Math.abs(v.views[1].triMark[0] - ta.triMark[0]) < 0.6 && Math.abs(v.views[1].triMark[1] - ta.triMark[1]) < 0.6,
+                "triangulation moves the other viewport to the same point");
+        shot("viewer_tri");
+        // New measuring tools on a fresh slice.
+        on(() -> { v.selectTool(DeskView.T_CIRCLE); ta.setIndex(30); });
+        idle(400);
+        int cw = ta.getWidth(), chh = ta.getHeight();
+        int n0 = ta.annotations().size();
+        drag(ta, cw / 2, chh / 2, cw / 2 + 50, chh / 2, InputEvent.BUTTON1_DOWN_MASK);
+        on(() -> v.selectTool(DeskView.T_FREEHAND));
+        int[][] loop = new int[24][];
+        for (int i = 0; i < 24; i++) loop[i] = new int[]{(int) (cw / 2 - 120 + 40 * Math.cos(i * Math.PI / 12)), (int) (chh / 2 + 60 + 40 * Math.sin(i * Math.PI / 12))};
+        trace(ta, loop);
+        on(() -> v.selectTool(DeskView.T_PATH));
+        trace(ta, new int[][]{{cw / 2 - 150, chh / 2 - 120}, {cw / 2 - 100, chh / 2 - 140}, {cw / 2 - 40, chh / 2 - 120}, {cw / 2, chh / 2 - 150}});
+        java.util.List<Ann> made = ta.annotations();
+        boolean circle = false, free = false, path = false;
+        for (Ann an : made) {
+            String dsc = Measure.describe(ta.img, an);
+            if (an.type == DeskView.T_CIRCLE && dsc.contains("Area") && dsc.contains("Mean")) circle = true;
+            if (an.type == DeskView.T_FREEHAND && dsc.contains("Area") && dsc.contains("Mean")) free = true;
+            if (an.type == DeskView.T_PATH && dsc.contains("mm")) path = true;
+        }
+        check(made.size() == n0 + 3 && circle && free && path, "circle, freehand, and curve-length tools measure");
+        on(() -> v.selectTool(DeskView.T_SCROLL));
+        shot("viewer_tools");
         File pdf = new File(Library.exportDir, "smoke.pdf");
         DeskPdf doc = new DeskPdf();
         DeskPdf.Page pg = new DeskPdf.Page();
@@ -166,6 +226,22 @@ public final class DeskSmokeTest {
         idle(2500);
         shot("vrt");
         on(t::dispose);
+
+        System.out.println("Background tasks");
+        final DeskUi.Busy[] job = new DeskUi.Busy[1];
+        on(() -> { job[0] = new DeskUi.Busy(DeskLibrary.instance, "Smoke test task 40%"); job[0].setVisible(true); });
+        idle(300);
+        on(() -> job[0].minimize());
+        idle(400);
+        boolean pill = false;
+        for (Component k : DeskLibrary.instance.getLayeredPane().getComponentsInLayer(JLayeredPane.PALETTE_LAYER)) pill |= k instanceof DeskUi.Busy.Pill;
+        on(() -> DeskLibrary.instance.showTransfers());
+        idle(500);
+        check(!job[0].isVisible() && pill && DeskLibrary.instance.runRows.size() == 1, "a minimised task shows as a pill and on the Transfers page");
+        shot("transfers_running");
+        on(() -> job[0].close());
+        idle(400);
+        on(() -> DeskLibrary.instance.setPage(0));
 
         System.out.println("DSA");
         on(v::dispose);

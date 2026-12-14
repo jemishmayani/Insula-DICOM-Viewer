@@ -454,7 +454,7 @@ public class DicomView extends View {
 
     public String describe(Ann a) { return Measure.describe(img, a); }
 
-    boolean visible(Ann a) { return a.type == T_ARROW ? showAnnotations : showMeasures; }
+    boolean visible(Ann a) { return Ann.isLabel(a.type) ? showAnnotations : showMeasures; }
 
     /** Returns {index in list, point index} of a handle near the screen point, preferring the selected annotation. */
     int[] hitHandle(float sx, float sy) {
@@ -464,7 +464,7 @@ public class DicomView extends View {
         double bd = 24 * dp;
         for (int i = l.size() - 1; i >= 0; i--) {
             Ann a = l.get(i);
-            if (!a.done || !visible(a)) continue;
+            if (!a.done || !visible(a) || a.type == Ann.T_FREEHAND || a.type == Ann.T_PATH) continue;
             float[] q = a.p.clone();
             m.mapPoints(q);
             for (int k = 0; k + 1 < q.length; k += 2) {
@@ -496,7 +496,11 @@ public class DicomView extends View {
                 case T_ANGLE: if (segDist(sx, sy, q[0], q[1], q[2], q[3]) < tol || segDist(sx, sy, q[2], q[3], q[4], q[5]) < tol) return a; break;
                 case T_COBB: case T_ABC: if (segDist(sx, sy, q[0], q[1], q[2], q[3]) < tol || (!Float.isNaN(q[4]) && segDist(sx, sy, q[4], q[5], q[6], q[7]) < tol)) return a; break;
                 case T_PTLINE: if (segDist(sx, sy, q[0], q[1], q[2], q[3]) < tol || (!Float.isNaN(q[4]) && Math.hypot(q[4] - sx, q[5] - sy) < tol * 1.3f)) return a; break;
-                case T_PROBE: if (Math.hypot(q[0] - sx, q[1] - sy) < tol * 1.3f) return a; break;
+                case T_PROBE: case Ann.T_TEXT: if (Math.hypot(q[0] - sx, q[1] - sy) < tol * 1.3f) return a; break;
+                case Ann.T_RATIO: if (segDist(sx, sy, q[0], q[1], q[2], q[3]) < tol || (!Float.isNaN(q[4]) && segDist(sx, sy, q[4], q[5], q[6], q[7]) < tol)) return a; break;
+                case Ann.T_PATH: for (int k = 0; k + 3 < q.length; k += 2) if (segDist(sx, sy, q[k], q[k + 1], q[k + 2], q[k + 3]) < tol) return a; break;
+                case Ann.T_FREEHAND: { float[] ip = toImage(sx, sy); if (Measure.inside(a.p, ip[0], ip[1])) return a; break; }
+                case Ann.T_CIRCLE: { float r = (float) Math.hypot(q[2] - q[0], q[3] - q[1]); if (Math.hypot(sx - q[0], sy - q[1]) < r + tol) return a; break; }
                 case T_ELLIPSE: case T_RECT: {
                     float[] ip = toImage(sx, sy);
                     float pad = tol / Math.max(1e-3f, m.mapRadius(1f));
@@ -1049,8 +1053,43 @@ public class DicomView extends View {
                 c.drawLine(q[0], q[1] - 6 * dp, q[0], q[1] + 6 * dp, L);
                 label(c, valueAt(a.p[0], a.p[1]), q[0] + o, q[1] - o);
                 break;
+            // Made on a computer (1.12): shown, selectable, movable, and deletable here.
+            case Ann.T_CIRCLE: {
+                float[] b = Measure.circleBox(img, a.p);
+                c.save();
+                c.concat(m);
+                Paint lp = new Paint(L);
+                lp.setStrokeWidth(L.getStrokeWidth() / Math.max(1e-3f, m.mapRadius(1f)));
+                c.drawOval(new RectF(b[0], b[1], b[2], b[3]), lp);
+                c.restore();
+                label(c, Measure.roiStats(img, a), q[2] + o, q[1] + o);
+                break;
+            }
+            case Ann.T_FREEHAND: case Ann.T_PATH: {
+                Path p = new Path();
+                for (int k = 0; k + 1 < q.length; k += 2) { if (k == 0) p.moveTo(q[0], q[1]); else p.lineTo(q[k], q[k + 1]); }
+                if (a.type == Ann.T_FREEHAND) p.close();
+                c.drawPath(p, L);
+                float lx = q[q.length - 2], ly = q[q.length - 1];
+                if (a.type == Ann.T_FREEHAND) {
+                    List<String> st = new ArrayList<>(Measure.polygonStats(img, a.p));
+                    if (!a.text.isEmpty()) st.add(0, a.text);
+                    label(c, st, lx + o, ly + o);
+                } else label(c, (a.text.isEmpty() ? "" : a.text + " ") + Measure.pathLength(img, a.p), lx + o, ly + o);
+                break;
+            }
+            case Ann.T_RATIO:
+                c.drawLine(q[0], q[1], q[2], q[3], L);
+                if (!Float.isNaN(q[4])) {
+                    c.drawLine(q[4], q[5], q[6], q[7], L);
+                    label(c, (a.text.isEmpty() ? "Ratio " : a.text + " ") + Measure.ratioText(img, a.p), q[6] + o, q[7] + o);
+                }
+                break;
+            case Ann.T_TEXT:
+                if (!a.text.isEmpty()) label(c, a.text, q[0], q[1]);
+                break;
         }
-        if (a == selected) {
+        if (a == selected && a.type != Ann.T_FREEHAND && a.type != Ann.T_PATH) {
             for (int k = 0; k + 1 < q.length; k += 2) {
                 if (Float.isNaN(q[k])) continue;
                 c.drawCircle(q[k], q[k + 1], 7 * dp, handleFill);

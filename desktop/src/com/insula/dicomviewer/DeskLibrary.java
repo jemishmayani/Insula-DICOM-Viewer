@@ -108,6 +108,7 @@ final class DeskLibrary extends JFrame {
     final class NavItem extends JComponent {
         final int idx;
         String count = "";
+        int running;
         boolean hover;
         NavItem(int idx) {
             this.idx = idx;
@@ -131,9 +132,18 @@ final class DeskLibrary extends JFrame {
             FontMetrics fm = g.getFontMetrics();
             int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
             g.drawString(PAGES[idx], 54, ty);
-            g.setFont(DeskUi.font(12.5f, Font.PLAIN));
-            g.setColor(DeskUi.SUB);
-            g.drawString(count, getWidth() - 22 - g.getFontMetrics().stringWidth(count), ty);
+            g.setFont(DeskUi.font(12.5f, running > 0 ? Font.BOLD : Font.PLAIN));
+            String c = running > 0 ? running + " ▶" : count;
+            int cw = g.getFontMetrics().stringWidth(c);
+            if (running > 0) {
+                g.setColor(DeskUi.BTN_ON);
+                g.fill(new RoundRectangle2D.Float(getWidth() - 30 - cw, getHeight() / 2f - 10, cw + 16, 20, 20, 20));
+                g.setColor(Color.WHITE);
+                g.drawString(c, getWidth() - 22 - cw, ty);
+            } else {
+                g.setColor(DeskUi.SUB);
+                g.drawString(c, getWidth() - 22 - cw, ty);
+            }
             g.dispose();
         }
     }
@@ -263,8 +273,17 @@ final class DeskLibrary extends JFrame {
     JComponent transfersPage() {
         JPanel p = new JPanel(new BorderLayout());
         p.setBackground(DeskUi.BG);
-        p.add(pageHeader(DeskUi.label("A log of imports, PACS downloads, and exports, with sizes, speeds, and any errors.", 13.5f, DeskUi.SUB),
-                DeskUi.btn("Clear", "trash", e -> { Store.clearTransfers(null); refresh(); })), BorderLayout.NORTH);
+        JPanel north = DeskUi.col();
+        JComponent head = pageHeader(DeskUi.label("Imports, PACS downloads, and exports: what's running now, and a log with sizes, speeds, and any errors.", 13.5f, DeskUi.SUB),
+                DeskUi.btn("Clear log", "trash", e -> { Store.clearTransfers(null); refresh(); }));
+        head.setAlignmentX(0);
+        north.add(head);
+        running.setAlignmentX(0);
+        running.setBorder(new EmptyBorder(0, 14, 6, 14));
+        north.add(running);
+        p.add(north, BorderLayout.NORTH);
+        DeskUi.Busy.WATCHERS.add(() -> runningTimer.restart());
+        runningTimer.setRepeats(false);
         transferList.setCellRenderer(new RowCell<Store.Transfer>() {
             void fill(Store.Transfer t) { set(t.kind, t.title, t.detail + "   ·   " + when(t.time), t.ok ? DeskUi.SUB : DeskUi.WARN); }
         });
@@ -279,6 +298,74 @@ final class DeskLibrary extends JFrame {
         transferHost.add(e, "empty");
         p.add(transferHost, BorderLayout.CENTER);
         return p;
+    }
+
+    final JPanel running = DeskUi.col();
+    final javax.swing.Timer runningTimer = new javax.swing.Timer(150, e -> updateRunning());
+    final Map<DeskUi.Busy, RunRow> runRows = new java.util.LinkedHashMap<>();
+
+    /** Opens the Transfers page (from a progress window's Transfers button). */
+    void showTransfers() {
+        setPage(2);
+        if (getExtendedState() == ICONIFIED) setExtendedState(NORMAL);
+        toFront();
+        updateRunning();
+    }
+
+    /** The tasks running now, at the top of the Transfers page, each with Show and Cancel. */
+    void updateRunning() {
+        List<DeskUi.Busy> act = new ArrayList<>(DeskUi.Busy.ACTIVE);
+        boolean changed = act.size() != runRows.size() || !runRows.keySet().containsAll(act);
+        if (changed) {
+            running.removeAll();
+            runRows.clear();
+            if (!act.isEmpty()) {
+                JLabel h = DeskUi.heading("Running now");
+                running.add(h);
+                for (DeskUi.Busy b : act) { RunRow r = new RunRow(b); r.setAlignmentX(0); runRows.put(b, r); running.add(r); running.add(Box.createVerticalStrut(6)); }
+                JLabel h2 = DeskUi.heading("Log");
+                running.add(h2);
+            }
+            running.revalidate();
+            running.repaint();
+        }
+        for (RunRow r : runRows.values()) r.update();
+        nav[2].running = act.size();
+        nav[2].repaint();
+    }
+
+    static final class RunRow extends DeskUi.Card {
+        final DeskUi.Busy b;
+        final JLabel title = DeskUi.label("", 14, DeskUi.TEXT), sub = DeskUi.label("", 12.5f, DeskUi.SUB);
+        final JProgressBar bar = new JProgressBar(0, 100);
+        RunRow(DeskUi.Busy b) {
+            super(new BorderLayout(14, 6), DeskUi.CARD, 14);
+            this.b = b;
+            setBorder(new EmptyBorder(12, 16, 12, 12));
+            JPanel c = DeskUi.col();
+            title.setAlignmentX(0); sub.setAlignmentX(0); bar.setAlignmentX(0);
+            c.add(title);
+            c.add(Box.createVerticalStrut(6));
+            bar.setPreferredSize(new Dimension(300, 6));
+            bar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 6));
+            c.add(bar);
+            c.add(Box.createVerticalStrut(4));
+            c.add(sub);
+            add(c, BorderLayout.CENTER);
+            JPanel btns = DeskUi.row(6);
+            btns.add(DeskUi.btn("Show", null, e -> b.restore()));
+            if (b.onCancel != null) btns.add(DeskUi.btn("Cancel", null, e -> b.cancel()));
+            JPanel w = new JPanel(new GridBagLayout());
+            w.setOpaque(false);
+            w.add(btns);
+            add(w, BorderLayout.EAST);
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, 96));
+        }
+        void update() {
+            title.setText(b.text.isEmpty() ? "Working…" : b.text);
+            if (b.percent >= 0) { bar.setIndeterminate(false); bar.setValue(b.percent); } else bar.setIndeterminate(true);
+            sub.setText((b.percent >= 0 ? b.percent + "% done · " : "") + "running for " + b.elapsed() + (b.cancelled ? " · stopping" : b.minimized ? " · in the background" : ""));
+        }
     }
 
     JMenuBar menuBar() {

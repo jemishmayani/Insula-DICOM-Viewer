@@ -24,81 +24,216 @@ final class DeskSettings {
 
     static KV p() { return DeskActions.prefs(); }
 
-    static void open(Component parent) {
-        JPanel c = DeskUi.col();
-        DeskUi.Card head = new DeskUi.Card(new BorderLayout(14, 0), DeskUi.CARD, 16);
-        head.setBorder(new EmptyBorder(14, 16, 14, 16));
-        head.add(new JLabel(new ImageIcon(DeskMain.logo(52))), BorderLayout.WEST);
-        JPanel hc = DeskUi.col();
-        hc.add(DeskUi.title("Insula DICOM Viewer", 17));
-        JLabel storage = new JLabel(storageText());
-        storage.setFont(DeskUi.font(13, Font.PLAIN));
-        storage.setForeground(DeskUi.SUB);
-        hc.add(storage);
-        head.add(hc, BorderLayout.CENTER);
-        c.add(head);
+    static final String[] SECTIONS = {"Viewer", "MPR and 3D", "Privacy and safety", "PACS", "Backup and transfer", "Storage", "Help", "About"};
+    static final String[] SECTION_ICONS = {"layers", "cube", "shield", "server", "export", "folder", "book", "info"};
 
-        c.add(DeskUi.heading("Viewer"));
-        JComboBox<String> fps = new JComboBox<>(new String[]{"2", "5", "10", "15", "20", "24", "30", "45", "60"});
-        fps.setSelectedItem(String.valueOf(p().getInt("fps", 10)));
-        if (fps.getSelectedIndex() < 0) fps.setSelectedItem("10");
-        fps.addActionListener(e -> p().edit().putInt("fps", Integer.parseInt((String) fps.getSelectedItem())).apply());
-        c.add(DeskUi.settingRow("Default loop speed (frames per second)", "Series that record their own frame rate start at that rate.", fps));
-        c.add(toggle("remember_wl", true, "Remember window settings", "Reopen each series with the brightness and contrast you last used. Reset in the viewer forgets it."));
-        c.add(toggle("teacher", false, "Teacher mode", "Hide patient name and IDs on screen, in the library, and in exports, for teaching or presenting."));
+    static void open(Component parent) { open(parent, null); }
 
-        c.add(DeskUi.heading("MPR"));
-        JComboBox<String> lay = new JComboBox<>(MPR_LAYOUTS);
-        int cur = p().getInt("mpr_layout", DeskMpr.LAYOUT_THREE);
-        for (int i = 0; i < MPR_LAYOUT_IDS.length; i++) if (MPR_LAYOUT_IDS[i] == cur) lay.setSelectedIndex(i);
-        lay.addActionListener(e -> p().edit().putInt("mpr_layout", MPR_LAYOUT_IDS[lay.getSelectedIndex()]).apply());
-        c.add(DeskUi.settingRow("Default layout", null, lay));
-        JComboBox<String> r3 = new JComboBox<>(DeskMpr.R3);
-        r3.setSelectedIndex(Math.max(0, Math.min(3, p().getInt("mpr_3d_style", 0))));
-        r3.addActionListener(e -> p().edit().putInt("mpr_3d_style", r3.getSelectedIndex()).apply());
-        c.add(DeskUi.settingRow("3D view style", "Shown in the four-view layout.", r3));
-        c.add(toggle("mpr_link_planes", true, "Link plane rotation", "Tilting one crosshair line turns both other planes together. Off: only the plane you drag turns."));
-
-        c.add(DeskUi.heading("Privacy"));
-        c.add(toggle("hidephi", false, "Hide patient details in exports", "Images and PDFs you save, copy, or share leave out names and IDs."));
-        c.add(note("Studies are stored in your user account's private application folder: " + Library.dir.getParentFile().getAbsolutePath()
-                + ". Use your computer's disk encryption (BitLocker, FileVault, or LUKS) and a screen lock to protect them."));
-
-        c.add(DeskUi.heading("PACS"));
-        int np = Store.profiles(null).size();
-        c.add(row("server", "PACS profiles", np == 0 ? "No servers yet. Add one for each institution." : np + " server" + (np == 1 ? "" : "s") + " configured", () -> DeskPacs.open(parent)));
-
-        c.add(DeskUi.heading("Backup and transfer"));
-        c.add(row("export", "Export settings", "Preferences, albums, PACS profiles", () -> exportSettings(parent)));
-        c.add(row("import", "Import settings", "Restore on this computer from a settings file (also from the phone app)", () -> importSettings(parent)));
-        c.add(row("export", "Export study set", "Studies with measurements, key images, albums", () -> { if (DeskLibrary.instance != null) DeskLibrary.instance.exportChosen(); }));
-        c.add(row("import", "Import study set", "Add a shared set or restore a backup", () -> {
-            File[] f = DeskActions.openFiles(parent, "Import a study set", false);
-            if (f.length > 0) DeskActions.importFiles(parent, java.util.Arrays.asList(f), () -> { if (DeskLibrary.instance != null) DeskLibrary.instance.refresh(); });
-        }));
-
-        c.add(DeskUi.heading("Help and legal"));
-        c.add(row("book", "Guide", "What every tool does, with search", () -> DeskGuide.open(parent)));
-        c.add(row("help", "Keyboard and mouse", "Every shortcut", () -> DeskGuide.shortcuts(parent)));
-        c.add(row("info", "About Insula", "Version, updates, licences, source code, contact", () -> DeskAbout.open(parent)));
-
-        c.add(DeskUi.heading("Storage"));
-        c.add(row("folder", "Show the data folder", Library.dir.getAbsolutePath(), () -> DeskActions.reveal(Library.dir)));
-        c.add(row("trash", "Delete all studies", "Removes every study and its measurements from this computer", () -> {
-            if (DeskUi.confirm(parent, "Delete all studies", "Delete every study stored in Insula? Measurements on them are removed too. This can't be undone.", "Delete all")) {
-                for (DeskViewer v : new java.util.ArrayList<>(DeskViewer.OPEN.values())) v.dispose();
-                Library.deleteAll();
-                storage.setText(storageText());
-                if (DeskLibrary.instance != null) DeskLibrary.instance.refresh();
-            }
-        }));
-        for (Component k : c.getComponents()) ((JComponent) k).setAlignmentX(0);
-        JScrollPane sp = DeskUi.scroll(c);
-        sp.getViewport().setBackground(DeskUi.BAR);
-        sp.setPreferredSize(new Dimension(620, 660));
-        DeskUi.dialog(parent, "Settings", sp);
+    /** Settings in one window: sections on the left, their settings on the right. section: a name from SECTIONS, or null. */
+    static void open(Component parent, String section) {
+        final JDialog d = new JDialog(DeskUi.owner(parent), "Insula settings", Dialog.ModalityType.APPLICATION_MODAL);
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(DeskUi.BAR);
+        CardLayout cards = new CardLayout();
+        JPanel host = new JPanel(cards);
+        host.setBackground(DeskUi.BAR);
+        JPanel nav = DeskUi.col();
+        nav.setOpaque(true);
+        nav.setBackground(DeskUi.BG);
+        nav.setBorder(new EmptyBorder(14, 8, 14, 8));
+        JPanel brand = new JPanel(new BorderLayout(10, 0));
+        brand.setOpaque(false);
+        brand.setBorder(new EmptyBorder(0, 8, 14, 8));
+        brand.add(new JLabel(new ImageIcon(DeskMain.logo(34))), BorderLayout.WEST);
+        JPanel bt = DeskUi.col();
+        bt.add(DeskUi.title("Settings", 16));
+        bt.add(DeskUi.label("Insula " + DeskMain.VERSION, 12, DeskUi.SUB));
+        brand.add(bt, BorderLayout.CENTER);
+        brand.setAlignmentX(0);
+        brand.setMaximumSize(new Dimension(Integer.MAX_VALUE, 60));
+        nav.add(brand);
+        final SecItem[] items = new SecItem[SECTIONS.length];
+        final JLabel storage = new JLabel(storageText());
+        for (int i = 0; i < SECTIONS.length; i++) {
+            final int k = i;
+            items[i] = new SecItem(SECTION_ICONS[i], SECTIONS[i], () -> { for (SecItem x : items) x.setOn(x == items[k]); cards.show(host, SECTIONS[k]); });
+            items[i].setAlignmentX(0);
+            nav.add(items[i]);
+            JComponent page = page(parent, d, SECTIONS[i], storage);
+            JScrollPane sp = DeskUi.scroll(page);
+            sp.getViewport().setBackground(DeskUi.BAR);
+            sp.setBorder(new EmptyBorder(0, 0, 0, 0));
+            host.add(sp, SECTIONS[i]);
+        }
+        nav.add(Box.createVerticalGlue());
+        nav.setPreferredSize(new Dimension(220, 10));
+        root.add(nav, BorderLayout.WEST);
+        root.add(host, BorderLayout.CENTER);
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
+        foot.setBackground(DeskUi.BAR);
+        foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, DeskUi.LINE));
+        foot.add(DeskUi.primary("Done", null, e -> d.dispose()));
+        root.add(foot, BorderLayout.SOUTH);
+        int start = 0;
+        for (int i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].equalsIgnoreCase(section == null ? "" : section)) start = i;
+        items[start].click.run();
+        d.setContentPane(root);
+        d.getRootPane().registerKeyboardAction(e -> d.dispose(), KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        Rectangle b = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        d.setSize(Math.min(940, b.width - 40), Math.min(700, b.height - 40));
+        d.setLocationRelativeTo(DeskUi.owner(parent));
+        d.setVisible(true);
         if (DeskLibrary.instance != null) DeskLibrary.instance.refresh();
         for (DeskViewer v : DeskViewer.OPEN.values()) { v.teacher = p().getBoolean("teacher", false); v.updateTitle(); }
+    }
+
+    /** A section in the settings navigation. */
+    static final class SecItem extends JComponent {
+        final String icon, name;
+        final Runnable click;
+        boolean on, hover;
+        SecItem(String icon, String name, Runnable click) {
+            this.icon = icon; this.name = name; this.click = click;
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                public void mouseEntered(java.awt.event.MouseEvent e) { hover = true; repaint(); }
+                public void mouseExited(java.awt.event.MouseEvent e) { hover = false; repaint(); }
+                public void mousePressed(java.awt.event.MouseEvent e) { click.run(); }
+            });
+        }
+        void setOn(boolean v) { on = v; repaint(); }
+        public Dimension getPreferredSize() { return new Dimension(200, 40); }
+        public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, 40); }
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create();
+            DeskUi.aa(g);
+            if (on || hover) { g.setColor(on ? new Color(0x1E3A5C) : DeskUi.BTN); g.fill(new java.awt.geom.RoundRectangle2D.Float(0, 2, getWidth(), getHeight() - 4, 12, 12)); }
+            new DeskIcons(icon, 19, on ? DeskUi.VALUE : DeskUi.SUB).paintIcon(this, g, 12, (getHeight() - 19) / 2);
+            g.setFont(DeskUi.font(14f, on ? Font.BOLD : Font.PLAIN));
+            g.setColor(on ? DeskUi.TEXT : DeskUi.SUB);
+            FontMetrics fm = g.getFontMetrics();
+            g.drawString(name, 42, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            g.dispose();
+        }
+    }
+
+    static JComponent page(Component parent, JDialog d, String name, JLabel storage) {
+        JPanel c = DeskUi.col();
+        c.setBorder(new EmptyBorder(18, 24, 24, 24));
+        JLabel t = DeskUi.title(name, 20);
+        t.setBorder(new EmptyBorder(0, 0, 4, 0));
+        c.add(t);
+        switch (name) {
+            case "Viewer": {
+                c.add(DeskUi.heading("Opening and playing"));
+                JComboBox<String> fps = new JComboBox<>(new String[]{"2", "5", "10", "15", "20", "24", "30", "45", "60"});
+                fps.setSelectedItem(String.valueOf(p().getInt("fps", 10)));
+                if (fps.getSelectedIndex() < 0) fps.setSelectedItem("10");
+                fps.addActionListener(e -> p().edit().putInt("fps", Integer.parseInt((String) fps.getSelectedItem())).apply());
+                c.add(DeskUi.settingRow("Loop speed (frames per second)", "Used when a series doesn't record its own speed.", fps));
+                c.add(toggle("cine_recorded", true, "Play at the recorded speed", "Runs that record their timing (Frame Time, Frame Time Vector) play as acquired, including variable frame rates."));
+                c.add(toggle("remember_wl", true, "Remember window settings", "Reopen each series with the brightness and contrast you last used. Reset in the viewer forgets it."));
+                c.add(DeskUi.heading("Layout"));
+                c.add(toggle("series_panel", true, "Show the series panel", "The cards on the left of the viewer. Panel in the toolbar shows or hides it."));
+                JComboBox<String> size = new JComboBox<>(new String[]{"Small", "Medium", "Large"});
+                size.setSelectedIndex(Math.max(0, Math.min(2, p().getInt("series_size", 1))));
+                size.addActionListener(e -> p().edit().putInt("series_size", size.getSelectedIndex()).apply());
+                c.add(DeskUi.settingRow("Series card size", "Applies to viewers opened after the change.", size));
+                c.add(toggle("cross_refs", true, "Reference lines", "Dashed lines showing where other viewports' slices cut the image (Scout)."));
+                if (DeskPlatform.isWindows()) {
+                    c.add(DeskUi.heading("Display"));
+                    c.add(toggle("gpu_drawing", false, "Hardware-accelerated drawing",
+                            "Off by default: with some graphics drivers and display scaling (125%, 150%), images were drawn in the wrong place. Restart Insula after changing."));
+                }
+                break;
+            }
+            case "MPR and 3D": {
+                JComboBox<String> lay = new JComboBox<>(MPR_LAYOUTS);
+                int cur = p().getInt("mpr_layout", DeskMpr.LAYOUT_THREE);
+                for (int i = 0; i < MPR_LAYOUT_IDS.length; i++) if (MPR_LAYOUT_IDS[i] == cur) lay.setSelectedIndex(i);
+                lay.addActionListener(e -> p().edit().putInt("mpr_layout", MPR_LAYOUT_IDS[lay.getSelectedIndex()]).apply());
+                c.add(DeskUi.settingRow("MPR layout", null, lay));
+                JComboBox<String> r3 = new JComboBox<>(DeskMpr.R3);
+                r3.setSelectedIndex(Math.max(0, Math.min(3, p().getInt("mpr_3d_style", 0))));
+                r3.addActionListener(e -> p().edit().putInt("mpr_3d_style", r3.getSelectedIndex()).apply());
+                c.add(DeskUi.settingRow("3D view style", "Shown in the four-view layout.", r3));
+                c.add(toggle("mpr_link_planes", true, "Link plane rotation", "Tilting one crosshair line turns both other planes together. Off: only the plane you drag turns."));
+                c.add(DeskUi.heading("3D VRT"));
+                c.add(noticeRow(parent, Notices.VRT));
+                break;
+            }
+            case "Privacy and safety": {
+                c.add(toggle("teacher", false, "Teacher mode", "Hide patient name and IDs on screen, in the library, and in exports, for teaching or presenting."));
+                c.add(toggle("hidephi", false, "Hide patient details in exports", "Images and PDFs you save, copy, or share leave out names and IDs."));
+                c.add(DeskUi.heading("Notices"));
+                c.add(note("Short versions of these appear when they matter. Here are the full texts."));
+                for (Notices.Notice n : Notices.ALL) c.add(noticeRow(parent, n));
+                c.add(DeskUi.heading("Online"));
+                c.add(row("eye", "Privacy policy", "The app collects no data", () -> DeskActions.browse(DeskAbout.DOCS + "PRIVACY.md")));
+                c.add(row("file", "Intended use and limitations", "The full document", () -> DeskActions.browse(DeskAbout.DOCS + "INTENDED_USE.md")));
+                break;
+            }
+            case "PACS": {
+                int np = Store.profiles(null).size();
+                c.add(row("server", "PACS servers", np == 0 ? "No servers yet. Add one for each institution." : np + " server" + (np == 1 ? "" : "s") + " configured", () -> { d.dispose(); DeskPacs.open(parent); }));
+                c.add(note(Notices.HTTP.brief + " Passwords and tokens are stored encrypted on this computer."));
+                break;
+            }
+            case "Backup and transfer": {
+                c.add(row("export", "Export settings", "Preferences, albums, PACS servers", () -> exportSettings(parent)));
+                c.add(row("import", "Import settings", "Restore on this computer from a settings file (also from the phone app)", () -> importSettings(parent)));
+                c.add(row("export", "Export study set", "Studies with measurements, key images, albums", () -> { d.dispose(); if (DeskLibrary.instance != null) DeskLibrary.instance.exportChosen(); }));
+                c.add(row("import", "Import study set", "Add a shared set or restore a backup", () -> {
+                    File[] f = DeskActions.openFiles(parent, "Import a study set", false);
+                    if (f.length > 0) { d.dispose(); DeskActions.importFiles(parent, java.util.Arrays.asList(f), () -> { if (DeskLibrary.instance != null) DeskLibrary.instance.refresh(); }); }
+                }));
+                c.add(row("download", "Transfers", "What's running now, and the log", () -> { d.dispose(); if (DeskLibrary.instance != null) DeskLibrary.instance.showTransfers(); }));
+                break;
+            }
+            case "Storage": {
+                DeskUi.Card head = new DeskUi.Card(new BorderLayout(14, 0), DeskUi.CARD, 16);
+                head.setBorder(new EmptyBorder(14, 16, 14, 16));
+                storage.setFont(DeskUi.font(13.5f, Font.PLAIN));
+                storage.setForeground(DeskUi.TEXT);
+                head.add(new JLabel(DeskUi.icon("folder", 28, DeskUi.VALUE)), BorderLayout.WEST);
+                head.add(storage, BorderLayout.CENTER);
+                head.setMaximumSize(new Dimension(Integer.MAX_VALUE, head.getPreferredSize().height));
+                c.add(Box.createVerticalStrut(8));
+                c.add(head);
+                c.add(DeskUi.heading("Data folder"));
+                c.add(row("folder", "Show the data folder", Library.dir.getAbsolutePath(), () -> DeskActions.reveal(Library.dir)));
+                c.add(noticeRow(parent, Notices.STORAGE));
+                c.add(DeskUi.heading("Remove"));
+                c.add(row("trash", "Delete all studies", "Removes every study and its measurements from this computer", () -> {
+                    if (DeskUi.confirm(parent, "Delete all studies", "Delete every study stored in Insula? Measurements on them are removed too. This can't be undone.", "Delete all")) {
+                        for (DeskViewer v : new java.util.ArrayList<>(DeskViewer.OPEN.values())) v.dispose();
+                        Library.deleteAll();
+                        storage.setText(storageText());
+                        if (DeskLibrary.instance != null) DeskLibrary.instance.refresh();
+                    }
+                }));
+                break;
+            }
+            case "Help": {
+                c.add(row("book", "Guide", "What every tool does, with search (F1)", () -> DeskGuide.open(parent)));
+                c.add(row("help", "Keyboard and mouse", "Every shortcut", () -> DeskGuide.shortcuts(parent)));
+                c.add(row("file", "Online user guide", "The full manual on GitHub", () -> DeskActions.browse(DeskAbout.DOCS + "USER_GUIDE.md")));
+                c.add(row("report", "Report a problem or suggest a feature", "Opens GitHub issues", () -> DeskAbout.reportProblem(parent)));
+                break;
+            }
+            case "About": {
+                c.remove(t);
+                c.add(DeskAbout.page(parent));
+                break;
+            }
+        }
+        for (Component k : c.getComponents()) ((JComponent) k).setAlignmentX(0);
+        return c;
+    }
+
+    /** A notice in a list: its title and one line; click for the full text. */
+    static JComponent noticeRow(Component parent, Notices.Notice n) {
+        return row("shield", n.title, n.brief, () -> DeskUi.fullNotice(parent, n));
     }
 
     static String storageText() {

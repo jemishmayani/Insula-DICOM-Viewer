@@ -28,7 +28,8 @@ class DeskView extends JComponent {
     static final int T_WL = Ann.T_WL, T_PAN = Ann.T_PAN, T_SCROLL = Ann.T_SCROLL, T_ZOOM = Ann.T_ZOOM, T_LENGTH = Ann.T_LENGTH,
             T_ANGLE = Ann.T_ANGLE, T_COBB = Ann.T_COBB, T_ELLIPSE = Ann.T_ELLIPSE, T_RECT = Ann.T_RECT, T_PROBE = Ann.T_PROBE,
             T_ARROW = Ann.T_ARROW, T_CROSS = Ann.T_CROSS, T_ERASE = Ann.T_ERASE, T_ORBIT = Ann.T_ORBIT, T_CURVE = Ann.T_CURVE,
-            T_SELECT = Ann.T_SELECT, T_PTLINE = Ann.T_PTLINE, T_ABC = Ann.T_ABC;
+            T_SELECT = Ann.T_SELECT, T_PTLINE = Ann.T_PTLINE, T_ABC = Ann.T_ABC, T_CIRCLE = Ann.T_CIRCLE, T_FREEHAND = Ann.T_FREEHAND,
+            T_PATH = Ann.T_PATH, T_RATIO = Ann.T_RATIO, T_TEXT = Ann.T_TEXT, T_TRI = Ann.T_TRI, T_MAGNIFY = Ann.T_MAGNIFY;
 
     interface Listener {
         void onIndexChanged(DeskView v);
@@ -82,6 +83,13 @@ class DeskView extends JComponent {
     static final class Undo { List<Ann> list; List<Ann> copy; }
     final java.util.ArrayDeque<Undo> undo = new java.util.ArrayDeque<>();
     float crossX = Float.NaN, crossY = Float.NaN;
+    /** Triangulation marker (image coordinates), or null. */
+    float[] triMark;
+    /** Magnifier: screen point being magnified while the button is held, or null. */
+    float[] magnifyAt;
+    float magnifyFactor = 2.5f;
+    /** A 1 cm grid over calibrated images. */
+    boolean grid;
     volatile int loadToken;
     boolean loading, interacting, dirty, touching;
     int scrollDir = 1;
@@ -127,7 +135,7 @@ class DeskView extends JComponent {
     static Cursor cursorFor(int t) {
         if (t == T_PAN) return Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR);
         if (t == T_SCROLL) return Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR);
-        if (isDrawTool(t) || t == T_CROSS || t == T_ERASE) return Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR);
+        if (isDrawTool(t) || t == T_CROSS || t == T_ERASE || t == T_TRI || t == T_MAGNIFY) return Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR);
         if (t == T_SELECT) return Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
         return Cursor.getDefaultCursor();
     }
@@ -261,8 +269,8 @@ class DeskView extends JComponent {
     void removeAnn(Ann a) { for (List<Ann> l : anns.values()) l.remove(a); annotations().remove(a); }
     void clearAnnotations() { anns.clear(); pending = null; undo.clear(); if (selected != null) { selected = null; notifySel(); } repaint(); }
 
-    static boolean isAnnTool(int t) { return (t >= T_LENGTH && t <= T_ARROW) || t == T_SELECT || t == T_ERASE || t == T_PTLINE || t == T_ABC; }
-    static boolean isDrawTool(int t) { return (t >= T_LENGTH && t <= T_ARROW) || t == T_PTLINE || t == T_ABC; }
+    static boolean isAnnTool(int t) { return isDrawTool(t) || t == T_SELECT || t == T_ERASE; }
+    static boolean isDrawTool(int t) { return (t >= T_LENGTH && t <= T_ARROW) || t == T_PTLINE || t == T_ABC || (t >= T_CIRCLE && t <= T_TEXT); }
 
     void pushUndo() {
         Undo u = new Undo();
@@ -316,7 +324,25 @@ class DeskView extends JComponent {
     }
 
     String describe(Ann a) { return Measure.describe(img, a); }
-    boolean visible(Ann a) { return a.type == T_ARROW ? showAnnotations : showMeasures; }
+    boolean visible(Ann a) { return Ann.isLabel(a.type) ? showAnnotations : showMeasures; }
+
+    /** Screen pixels per image pixel when the image fits the viewport (zoom 1). */
+    float fitScale() {
+        if (img == null || getWidth() == 0) return 1;
+        float iw = img.w, ih = img.h, a = aspect();
+        float dw = (rot % 180 == 0) ? iw : ih * a, dh = (rot % 180 == 0) ? ih * a : iw;
+        return Math.min(getWidth() / dw, getHeight() / dh);
+    }
+
+    /** Zooms so one image pixel covers f screen pixels (1 = actual pixels), keeping the centre. */
+    void setPixelZoom(float f) {
+        if (img == null) return;
+        float nz = Math.max(0.1f, Math.min(60f, f / fitScale()));
+        float k = nz / zoom;
+        panX *= k; panY *= k;
+        zoom = nz;
+        repaint();
+    }
 
     float[] map(float[] p) { float[] q = p.clone(); m.transform(q, 0, q, 0, q.length / 2); return q; }
     float mapRadius() { return (float) Math.sqrt(Math.abs(m.getDeterminant())); }
@@ -328,7 +354,7 @@ class DeskView extends JComponent {
         double bd = 12 * dp;
         for (int i = l.size() - 1; i >= 0; i--) {
             Ann a = l.get(i);
-            if (!a.done || !visible(a)) continue;
+            if (!a.done || !visible(a) || a.type == T_FREEHAND || a.type == T_PATH) continue;
             float[] q = mapNaN(a.p);
             for (int k = 0; k + 1 < q.length; k += 2) {
                 if (Float.isNaN(q[k])) continue;
@@ -369,7 +395,21 @@ class DeskView extends JComponent {
                 case T_ANGLE: if (segDist(sx, sy, q[0], q[1], q[2], q[3]) < tol || segDist(sx, sy, q[2], q[3], q[4], q[5]) < tol) return a; break;
                 case T_COBB: case T_ABC: if (segDist(sx, sy, q[0], q[1], q[2], q[3]) < tol || (!Float.isNaN(q[4]) && segDist(sx, sy, q[4], q[5], q[6], q[7]) < tol)) return a; break;
                 case T_PTLINE: if (segDist(sx, sy, q[0], q[1], q[2], q[3]) < tol || (!Float.isNaN(q[4]) && Math.hypot(q[4] - sx, q[5] - sy) < tol * 1.3f)) return a; break;
-                case T_PROBE: if (Math.hypot(q[0] - sx, q[1] - sy) < tol * 1.3f) return a; break;
+                case T_PROBE: case T_TEXT: if (Math.hypot(q[0] - sx, q[1] - sy) < tol * 1.6f) return a; break;
+                case T_RATIO: if (segDist(sx, sy, q[0], q[1], q[2], q[3]) < tol || (!Float.isNaN(q[4]) && segDist(sx, sy, q[4], q[5], q[6], q[7]) < tol)) return a; break;
+                case T_PATH: for (int k = 0; k + 3 < q.length; k += 2) if (segDist(sx, sy, q[k], q[k + 1], q[k + 2], q[k + 3]) < tol) return a; break;
+                case T_FREEHAND: {
+                    float[] ip = toImage(sx, sy);
+                    if (Measure.inside(a.p, ip[0], ip[1])) return a;
+                    for (int k = 0; k + 1 < q.length; k += 2) { int j = (k + 2) % q.length; if (segDist(sx, sy, q[k], q[k + 1], q[j], q[j + 1]) < tol) return a; }
+                    break;
+                }
+                case T_CIRCLE: {
+                    float[] c = mapNaN(new float[]{a.p[0], a.p[1]});
+                    float r = (float) Math.hypot(q[2] - q[0], q[3] - q[1]);
+                    if (Math.hypot(sx - c[0], sy - c[1]) < r + tol) return a;
+                    break;
+                }
                 case T_ELLIPSE: case T_RECT: {
                     float[] ip = toImage(sx, sy);
                     float pad = tol / Math.max(1e-3f, mapRadius());
@@ -554,11 +594,28 @@ class DeskView extends JComponent {
                 pending = new Ann(T_PROBE, new float[]{p[0], p[1]});
                 annotations().add(pending);
                 break;
-            case T_CROSS:
+            case T_CROSS: case T_TRI:
                 if (listener != null) listener.onImageTap(this, p[0], p[1]);
                 break;
+            case T_MAGNIFY: magnifyAt = new float[]{x, y}; break;
+            case T_CIRCLE:
+                pending = new Ann(T_CIRCLE, new float[]{p[0], p[1], p[0], p[1]});
+                annotations().add(pending);
+                break;
+            case T_FREEHAND: case T_PATH:
+                pending = new Ann(tool, new float[]{p[0], p[1]});
+                annotations().add(pending);
+                break;
+            case T_RATIO:
+                if (pending != null && pending.type == T_RATIO && phase == 1) { pending.p[4] = pending.p[6] = p[0]; pending.p[5] = pending.p[7] = p[1]; }
+                else { pending = new Ann(T_RATIO, new float[]{p[0], p[1], p[0], p[1], Float.NaN, Float.NaN, Float.NaN, Float.NaN}); phase = 0; annotations().add(pending); }
+                break;
+            case T_TEXT:
+                pending = new Ann(T_TEXT, new float[]{p[0], p[1]});
+                annotations().add(pending);
+                break;
         }
-        if (pending != null && !midCreate && pending.text.isEmpty() && !nextText.isEmpty() && pending.type != T_ARROW && pending.type != T_ABC) pending.text = nextText;
+        if (pending != null && !midCreate && pending.text.isEmpty() && !nextText.isEmpty() && pending.type != T_ARROW && pending.type != T_ABC && pending.type != T_TEXT) pending.text = nextText;
         repaint();
     }
 
@@ -604,9 +661,43 @@ class DeskView extends JComponent {
                 if (pending != null) { if (phase == 0) { pending.p[2] = p[0]; pending.p[3] = p[1]; } else { pending.p[4] = p[0]; pending.p[5] = p[1]; } }
                 break;
             case T_PROBE: if (pending != null) { pending.p[0] = p[0]; pending.p[1] = p[1]; } break;
-            case T_CROSS: if (listener != null) listener.onImageTap(this, p[0], p[1]); break;
+            case T_CROSS: case T_TRI: if (listener != null) listener.onImageTap(this, p[0], p[1]); break;
+            case T_MAGNIFY: magnifyAt = new float[]{x, y}; break;
+            case T_CIRCLE: if (pending != null) { pending.p[2] = p[0]; pending.p[3] = p[1]; } break;
+            case T_TEXT: if (pending != null) { pending.p[0] = p[0]; pending.p[1] = p[1]; } break;
+            case T_RATIO:
+                if (pending != null) { if (phase == 0) { pending.p[2] = p[0]; pending.p[3] = p[1]; } else { pending.p[6] = p[0]; pending.p[7] = p[1]; } }
+                break;
+            case T_FREEHAND: case T_PATH:
+                if (pending != null) {
+                    float[] last = mapNaN(new float[]{pending.p[pending.p.length - 2], pending.p[pending.p.length - 1]});
+                    if (Math.hypot(last[0] - x, last[1] - y) >= 3 * dp) {
+                        float[] np = java.util.Arrays.copyOf(pending.p, pending.p.length + 2);
+                        np[np.length - 2] = p[0]; np[np.length - 1] = p[1];
+                        replacePending(new Ann(pending.type, np));
+                    }
+                }
+                break;
         }
         repaint();
+    }
+
+    /** Swaps the annotation being drawn for a copy with more points (Ann.p has a fixed length). */
+    void replacePending(Ann n) {
+        n.text = pending.text;
+        List<Ann> l = annotations();
+        int i = l.indexOf(pending);
+        if (i >= 0) l.set(i, n); else l.add(n);
+        pending = n;
+    }
+
+    /** Thins a drawn path to at most max points, keeping its shape (drops points closer than the average step). */
+    static float[] thin(float[] p, int max) {
+        int n = p.length / 2;
+        if (n <= max) return p;
+        float[] o = new float[max * 2];
+        for (int k = 0; k < max; k++) { int i = Math.round(k * (n - 1) / (float) (max - 1)); o[2 * k] = p[2 * i]; o[2 * k + 1] = p[2 * i + 1]; }
+        return o;
     }
 
     boolean tiny(float[] p, int a, int b) {
@@ -618,6 +709,7 @@ class DeskView extends JComponent {
     void up(float x, float y) {
         if (shiftHook != null) { float[] p = toImage(x, y); shiftHook.onHook(this, 2, p[0], p[1], x, y); return; }
         if (hooked()) { float[] p = toImage(x, y); hook.onHook(this, 2, p[0], p[1], x, y); repaint(); return; }
+        if (magnifyAt != null) { magnifyAt = null; repaint(); }
         if (editing) { editing = false; dragIdx = -1; dragBody = false; persist(); notifySel(); repaint(); if (listener != null && selected != null) listener.onMeasureEdited(this, selected); return; }
         if (tool == T_ERASE) { erase(x, y); return; }
         if (pending == null) return;
@@ -641,6 +733,31 @@ class DeskView extends JComponent {
                 else { pending.done = true; pending = null; phase = 0; }
                 break;
             case T_PROBE: pending.done = true; pending = null; break;
+            case T_CIRCLE:
+                if (tiny(pending.p, 0, 2)) removeAnn(pending); else pending.done = true;
+                pending = null;
+                break;
+            case T_FREEHAND: case T_PATH: {
+                float[] q = mapNaN(pending.p);
+                double len = 0;
+                for (int k = 0; k + 3 < q.length; k += 2) len += Math.hypot(q[k + 2] - q[k], q[k + 3] - q[k + 1]);
+                boolean ok = pending.p.length >= (tool == T_FREEHAND ? 6 : 4) && len > 12 * dp;
+                if (!ok) { removeAnn(pending); pending = null; break; }
+                replacePending(new Ann(pending.type, thin(pending.p, 256)));
+                made = pending;
+                pending.done = true;
+                pending = null;
+                break;
+            }
+            case T_RATIO:
+                if (phase == 0) { if (tiny(pending.p, 0, 2)) { removeAnn(pending); pending = null; } else phase = 1; }
+                else { if (tiny(pending.p, 4, 6)) { pending.p[4] = Float.NaN; return; } pending.done = true; pending = null; phase = 0; }
+                break;
+            case T_TEXT:
+                pending.done = true;
+                if (listener != null) listener.onArrowCreated(this, pending);
+                pending = null;
+                break;
         }
         if (made.done) { createUndo = false; selected = made; persist(); notifySel(); if (listener != null) listener.onMeasureDone(this, made); }
         else if (pending == null && createUndo) { if (!undo.isEmpty()) undo.pop(); createUndo = false; }
@@ -679,7 +796,13 @@ class DeskView extends JComponent {
             if (shown == preview) t.scale(img.w / (double) preview.getWidth(), img.h / (double) preview.getHeight());
             boolean smooth = zoom < 3 || shown == preview;
             c.setRenderingHint(RenderingHints.KEY_INTERPOLATION, smooth ? RenderingHints.VALUE_INTERPOLATION_BILINEAR : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            c.drawImage(shown, t, null);
+            // Drawn through the graphics transform rather than drawImage(img, transform): the latter is misplaced by some
+            // Windows graphics drivers at fractional display scaling.
+            Graphics2D gi = (Graphics2D) c.create();
+            gi.setRenderingHint(RenderingHints.KEY_INTERPOLATION, smooth ? RenderingHints.VALUE_INTERPOLATION_BILINEAR : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            gi.transform(t);
+            gi.drawImage(shown, 0, 0, null);
+            gi.dispose();
         }
         Stroke thin = new BasicStroke(1f * dp);
         if (img != null && !Float.isNaN(crossX)) {
@@ -698,9 +821,19 @@ class DeskView extends JComponent {
         if (img != null && !refLines.isEmpty()) {
             c.setColor(REF_C);
             c.setStroke(new BasicStroke(1.3f * dp, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{8 * dp, 5 * dp}, 0));
-            for (float[] l : refLines) { float[] q = map(l); line(c, q[0], q[1], q[2], q[3]); }
+            Stroke dashed = c.getStroke(), dotted = new BasicStroke(1f * dp, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{2 * dp, 4 * dp}, 0);
+            for (float[] l : refLines) {
+                float[] q = map(new float[]{l[0], l[1], l[2], l[3]});
+                boolean end = l.length > 4;   // the first or last slice of the other series
+                c.setStroke(end ? dotted : dashed);
+                c.setColor(end ? new Color(0xFF, 0xD5, 0x4F, 0x99) : REF_C);
+                line(c, q[0], q[1], q[2], q[3]);
+            }
         }
+        if (img != null && grid) drawGrid(c);
         if (img != null) for (Ann a : annotations()) { if (!visible(a)) continue; drawAnn(c, a); }
+        if (img != null && triMark != null) drawTri(c);
+        if (img != null && magnifyAt != null && shown != null) drawMagnifier(c, shown);
 
         c.setFont(text);
         FontMetrics fm = c.getFontMetrics();
@@ -768,6 +901,58 @@ class DeskView extends JComponent {
     }
 
     static void line(Graphics2D c, float x1, float y1, float x2, float y2) { c.draw(new Line2D.Float(x1, y1, x2, y2)); }
+
+    static final Color TRI_C = new Color(0x76FF03), GRID_C = new Color(255, 255, 255, 60);
+
+    /** The triangulation point: a ring with a gap at the centre, so the anatomy under it stays visible. */
+    void drawTri(Graphics2D c) {
+        float[] q = map(triMark);
+        float r = 11 * dp, arm = 22 * dp;
+        c.setStroke(new BasicStroke(3.2f * dp));
+        c.setColor(new Color(0, 0, 0, 150));
+        c.draw(new Ellipse2D.Float(q[0] - r, q[1] - r, 2 * r, 2 * r));
+        c.setStroke(new BasicStroke(1.6f * dp));
+        c.setColor(TRI_C);
+        c.draw(new Ellipse2D.Float(q[0] - r, q[1] - r, 2 * r, 2 * r));
+        line(c, q[0] - arm, q[1], q[0] - r + 3 * dp, q[1]); line(c, q[0] + r - 3 * dp, q[1], q[0] + arm, q[1]);
+        line(c, q[0], q[1] - arm, q[0], q[1] - r + 3 * dp); line(c, q[0], q[1] + r - 3 * dp, q[0], q[1] + arm);
+    }
+
+    /** Lines every centimetre, over images with pixel spacing. */
+    void drawGrid(Graphics2D c) {
+        double sx = Measure.sx(img), sy = Measure.sy(img);
+        if (sx <= 0 || sy <= 0) return;
+        double stepX = 10 / sx, stepY = 10 / sy;
+        c.setColor(GRID_C);
+        c.setStroke(new BasicStroke(1f));
+        for (double x = 0; x <= img.w; x += stepX) { float[] q = map(new float[]{(float) x, 0, (float) x, img.h}); line(c, q[0], q[1], q[2], q[3]); }
+        for (double y = 0; y <= img.h; y += stepY) { float[] q = map(new float[]{0, (float) y, img.w, (float) y}); line(c, q[0], q[1], q[2], q[3]); }
+    }
+
+    /** A round loupe under the pointer, magnifying the image (not the overlays). */
+    void drawMagnifier(Graphics2D c, BufferedImage shown) {
+        float mx = magnifyAt[0], my = magnifyAt[1], r = Math.max(70, Math.min(getWidth(), getHeight()) * 0.16f);
+        Shape circle = new Ellipse2D.Float(mx - r, my - r, 2 * r, 2 * r);
+        Graphics2D g = (Graphics2D) c.create();
+        g.setClip(circle);
+        g.setColor(Color.BLACK);
+        g.fill(circle);
+        AffineTransform t = new AffineTransform();
+        t.translate(mx, my);
+        t.scale(magnifyFactor, magnifyFactor);
+        t.translate(-mx, -my);
+        t.concatenate(m);
+        if (shown == preview) t.scale(img.w / (double) preview.getWidth(), img.h / (double) preview.getHeight());
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.transform(t);
+        g.drawImage(shown, 0, 0, null);
+        g.dispose();
+        c.setStroke(new BasicStroke(2f * dp));
+        c.setColor(new Color(255, 255, 255, 200));
+        c.draw(circle);
+        String z = String.format(java.util.Locale.ROOT, "×%.1f", magnifyFactor);
+        shadowText(c, z, mx - c.getFontMetrics().stringWidth(z) / 2f, my + r - 8 * dp, TEXT_C);
+    }
 
     void shadowText(Graphics2D c, String s, float x, float y, Color col) {
         c.setColor(new Color(0, 0, 0, Math.min(255, col.getAlpha())));
@@ -924,6 +1109,49 @@ class DeskView extends JComponent {
                     if (a.p[4] != a.p[6] || a.p[5] != a.p[7]) label(c, String.format("Cobb %.1f°", Measure.cobb(img, a.p)), (q[4] + q[6]) / 2 + o, (q[5] + q[7]) / 2 + o);
                 } else if (!a.done) label(c, "Now draw the second line", (q[0] + q[2]) / 2 + o, (q[1] + q[3]) / 2 + o);
                 break;
+            case T_CIRCLE: {
+                float[] b = Measure.circleBox(img, a.p);
+                c.draw(m.createTransformedShape(new Ellipse2D.Float(b[0], b[1], b[2] - b[0], b[3] - b[1])));
+                dot(c, q[0], q[1], 1.5f);
+                float[] e = map(new float[]{b[2], (b[1] + b[3]) / 2});
+                label(c, Measure.roiStats(img, a), Math.max(e[0], q[2]) + 4 * dp, q[1] + o);
+                break;
+            }
+            case T_FREEHAND: case T_PATH: {
+                java.awt.geom.Path2D.Float path = new java.awt.geom.Path2D.Float();
+                for (int k = 0; k + 1 < q.length; k += 2) { if (k == 0) path.moveTo(q[0], q[1]); else path.lineTo(q[k], q[k + 1]); }
+                if (a.type == T_FREEHAND && a.done) path.closePath();
+                c.draw(path);
+                float lx = q[q.length - 2], ly = q[q.length - 1];
+                if (a.type == T_FREEHAND) {
+                    if (a.done) {
+                        java.awt.geom.Rectangle2D bb = path.getBounds2D();
+                        List<String> st = new ArrayList<>(Measure.polygonStats(img, a.p));
+                        if (!a.text.isEmpty()) st.add(0, a.text);
+                        label(c, st, (float) bb.getMaxX() + 4 * dp, (float) bb.getMaxY() + o);
+                    }
+                } else label(c, (a.text.isEmpty() ? "" : a.text + " ") + Measure.pathLength(img, a.p), lx + o, ly + o);
+                break;
+            }
+            case T_RATIO:
+                line(c, q[0], q[1], q[2], q[3]);
+                dot(c, q[0], q[1], 2.5f); dot(c, q[2], q[3], 2.5f);
+                shadowText(c, "1", (q[0] + q[2]) / 2 + 6 * dp, (q[1] + q[3]) / 2 - 6 * dp, col);
+                if (!Float.isNaN(q[4])) {
+                    line(c, q[4], q[5], q[6], q[7]);
+                    dot(c, q[4], q[5], 2.5f); dot(c, q[6], q[7], 2.5f);
+                    shadowText(c, "2", (q[4] + q[6]) / 2 + 6 * dp, (q[5] + q[7]) / 2 - 6 * dp, col);
+                    if (a.p[4] != a.p[6] || a.p[5] != a.p[7]) label(c, (a.text.isEmpty() ? "Ratio " : a.text + " ") + Measure.ratioText(img, a.p), q[6] + o, q[7] + o);
+                } else if (!a.done) label(c, a.text.equals("CTR") ? "Now draw the chest width" : "Now draw the second line", (q[0] + q[2]) / 2 + o, (q[1] + q[3]) / 2 + o);
+                break;
+            case T_TEXT:
+                if (!a.text.isEmpty()) {
+                    Font of = c.getFont();
+                    c.setFont(DeskUi.font(15f, Font.BOLD));
+                    shadowText(c, a.text, q[0], q[1], sel ? SEL_C : LINE_C);
+                    c.setFont(of);
+                } else dot(c, q[0], q[1], 3f);
+                break;
             case T_ELLIPSE: case T_RECT: {
                 float x0 = Math.min(a.p[0], a.p[2]), y0 = Math.min(a.p[1], a.p[3]), w = Math.abs(a.p[2] - a.p[0]), h = Math.abs(a.p[3] - a.p[1]);
                 Shape s = a.type == T_ELLIPSE ? new Ellipse2D.Float(x0, y0, w, h) : new Rectangle2D.Float(x0, y0, w, h);
@@ -937,7 +1165,7 @@ class DeskView extends JComponent {
                 label(c, Measure.valueAt(img, a.p[0], a.p[1]), q[0] + o, q[1] - o);
                 break;
         }
-        if (sel) {
+        if (sel && a.type != T_FREEHAND && a.type != T_PATH) {
             for (int k = 0; k + 1 < q.length; k += 2) {
                 if (Float.isNaN(q[k])) continue;
                 Ellipse2D e = new Ellipse2D.Float(q[k] - 5 * dp, q[k + 1] - 5 * dp, 10 * dp, 10 * dp);

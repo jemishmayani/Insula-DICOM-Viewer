@@ -285,7 +285,14 @@ The computer app has the same tools as the phone app, arranged for a mouse and k
 
 **Library window.** Studies, Albums, and Transfers are on the left. Import files, ZIPs, study sets, a folder, CD, or USB drive, a download link, or a PACS from the Import button or the File menu, or drop them anywhere on the window. Double-clicking a `.dcm` file in your file manager opens it in Insula. Select several studies with Ctrl or Shift and right-click to add them to an album, export them, or delete them.
 
-**Viewer window.** Each study opens in its own window. The series list is on the left, the measurement tools on the right, window presets along the bottom.
+**Long imports and downloads.** The progress window's **Minimise** keeps the task running as a small pill at the bottom of the window; click the pill to see it again. **Transfers** (in the progress window, or on the left of the library) lists everything running now, with Show and Cancel, above the log of finished transfers.
+
+**Viewer window.** Each study opens in its own window. The series panel is on the left, the toolbar on top, window presets along the bottom.
+
+- **Series panel:** the patient and study at the top (click for details), then a card for each series with its number and name, a thumbnail, modality, image count, and numbered badges for the viewports showing it. Click a card to show it in the selected viewport, or **drag it onto any viewport**. Drag a viewport's header bar onto another viewport to swap the two. **Panel** in the toolbar hides the panel.
+- **Toolbar:** grouped like a PACS viewer. *View:* Panel, Layout (pick up to 4 × 4 viewports on a grid), Movie. *Mouse tools:* Stack (scroll), WL (window), Zoom, Pan, Tri (triangulation). *Marks:* Measure, ROI, Annotate. *Image:* Rotate, Sync (scroll viewports together), Scout (reference lines). *Study:* Smart, DSA, Compare, MPR/3D. Then Tools (every tool at once), Reset, Export, and More. The small arrow next to a button opens its menu; the button itself keeps the tool you used last. In narrow windows the labels hide and the icons stay.
+- **Triangulation (T):** click or drag on an image, and every other viewport showing the same scan jumps to the slice through that point and marks it with a green ring, for example from an axial series to a sagittal one.
+- **Measuring:** Measure has length, curve length, point to line, ratio of two lengths, cardiothoracic ratio (CTR), angle, Cobb angle, and hematoma volume; ROI has ellipse, circle, rectangle, freehand, and pixel value; Annotate has arrows, text, select, and eraser. Zoom's menu has a magnifier (G), actual pixels, and 2× and 4×; More has a 1 cm grid.
 
 | Mouse | Does |
 |---|---|
@@ -294,10 +301,12 @@ The computer app has the same tools as the phone app, arranged for a mouse and k
 | Middle-drag | Pan |
 | Ctrl+wheel (Cmd on a Mac) | Zoom at the pointer |
 | Double-click | Fit the image |
-| Left button | The tool chosen in the toolbar or on the right (Scroll by default) |
+| Left button | The tool chosen in the toolbar (Stack, which scrolls, by default) |
 | Right-click without moving | Presets, invert, rotate, flip, key image, copy, save, DICOM tags |
 
-Useful keys: Up and Down for images, Left and Right for series, Space to play, 1 to 9 for presets (0 for the file's window), L length, A angle, E ellipse, K key image, Ctrl+Z undo, Delete to remove the selected measurement, Ctrl+C to copy the image, Esc to cancel.
+Useful keys: Up and Down for images, Left and Right for series, Space to play, 1 to 9 for presets (0 for the file's window), T triangulation, L length, A angle, E ellipse, O circle, H freehand, U curve length, G magnifier, K key image, Ctrl+1 to 9 to select a viewport, Ctrl+Z undo, Delete to remove the selected measurement, Ctrl+C to copy the image, Esc to cancel.
+
+**Settings** (the gear in the library, or File › Settings) has sections on the left: Viewer, MPR and 3D, Privacy and safety (Teacher mode, hiding patient details in exports, and the full text of every safety and privacy notice), PACS, Backup and transfer, Storage, Help, and About (what's new, details of this copy, licences).
 
 **Exporting.** Export in the toolbar copies the image to paste into a document or message, saves it as PNG or JPEG, makes a PDF of key images, or exports anonymized series and study sets. Study sets and settings files are the same as on the phone, so you can move studies with their measurements between phone and computer.
 

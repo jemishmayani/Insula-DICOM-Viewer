@@ -46,6 +46,7 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 - Import DICOM files, ZIP archives, whole folders (patient CDs, USB drives), direct download links, and studies from PACS
 - Study cards with patient, age/sex, description, source institution, date, size, and modality
 - Search, sort, albums (teaching files, follow-ups), and a transfer log with sizes, speeds, and errors
+- On a computer: fast imports (several files at a time, copied without loading them into memory); progress windows can be minimised, and the Transfers page lists what's running with Show and Cancel
 
 **3D VRT**
 - GPU volume rendering (OpenGL ES 3.0) with automatic tissue separation for contrast CT: bone, vessels and chambers, calcium, soft tissue, lungs, skin
@@ -59,13 +60,15 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 - One-tap quick bar; side-by-side comparison with prior studies and linked scrolling across studies
 - Remembered window settings per series; a synthetic demo study and welcome screen for first use
 - Window/level with CT presets, zoom, pan, rotate, flip, invert
-- One to four viewports with linked scrolling and cross-reference lines
+- One to four viewports with linked scrolling and cross-reference lines (on a computer, up to 4 × 4)
+- On a computer: tools grouped in a PACS-style toolbar with a menu on each group; series cards you can drag onto any viewport; drag viewport headers to swap; triangulation (click a point, every series of the scan jumps to it); magnifier, actual-pixel zoom, 1 cm grid; scout lines for the current, first, and last slices
 - Cine loop from 1 to 60 fps
 - Orientation markers and a clear WL/WW and SE/IM overlay
 - Teacher mode that hides patient identity on screen and in exports
 
 **Measurement and annotation**
 - Length, angle, Cobb angle, ellipse and rectangle ROI (area, mean, SD, min, max; HU for CT), pixel value, labelled arrows
+- On a computer also: circle and freehand ROI, curve length, ratio of two lengths and cardiothoracic ratio (CTR), and text labels (the phone app shows them too)
 - Select, reshape, move, duplicate, delete, and undo
 - Measurements and key images are saved per image and travel with study sets
 
@@ -177,8 +180,9 @@ It checks:
 - **Saved series:** reformats written as DICOM, read back by pydicom.
 - **Backup:** passphrase encryption, annotation storage, and study-set import/export.
 - **PACS:** mock servers for multiple institutions, HTTP 406 recovery, and download speed.
+- **Import:** about 2,000 files imported by eight threads at once, with duplicates and a non-DICOM file; every image arrives once and byte-identical, and the start-up scan finds the same library.
 
-The desktop app has its own smoke test, which starts it on a virtual screen and drives the library, viewer, measurements, comparison, MPR, 3D, and dialogs, failing on any error:
+The desktop app has its own smoke test, which starts it on a virtual screen and drives the library, viewer, measurements, comparison, layouts, drag and drop, triangulation, MPR, 3D, DSA, background tasks, and dialogs, failing on any error:
 
 ```bash
 ./desktop/tests/smoke.sh      # Linux needs xvfb

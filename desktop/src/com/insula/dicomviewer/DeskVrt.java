@@ -253,12 +253,7 @@ final class DeskVrt extends JFrame {
     void betaNotice() {
         if (DeskActions.prefs().getBoolean("vrt_beta_seen", false)) return;
         DeskActions.prefs().edit().putBoolean("vrt_beta_seen", true).apply();
-        int w = DeskUi.dialog(this, "3D VRT is in beta", (JComponent) DeskUi.wrap(
-                "Automatic tissue separation is rule-based and won't always be right. It can, for example, leave parts of the "
-                        + "table, colour dense contrast in veins as bone, or merge organs that touch.\n\n"
-                        + "Use Tissues, Pick, Cut, and Clip to correct the view; Undo reverses any step. 3D views are for orientation and "
-                        + "communication, not diagnosis.\n\nHelp in the toolbar explains every tool. Screenshots of problems help improve 3D: use Report a problem below."), "OK", "Report a problem");
-        if (w == 1) DeskAbout.reportProblem(this);
+        DeskUi.notice(this, Notices.VRT, null);
     }
 
     // ---------------- rendering ----------------

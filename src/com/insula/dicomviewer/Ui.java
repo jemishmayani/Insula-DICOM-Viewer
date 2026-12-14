@@ -284,6 +284,29 @@ final class Ui {
 
     static void toast(Context c, String s) { Toast.makeText(c, s, Toast.LENGTH_LONG).show(); }
 
+    /**
+     * A short safety or privacy notice: one line, with Read more for the full text (without closing the notice).
+     * yes == null: information only (OK).
+     */
+    static void notice(final Context c, final Notices.Notice n, String yes, final Runnable onYes) {
+        AlertDialog.Builder b = new AlertDialog.Builder(c).setTitle(n.title).setMessage(n.brief).setNeutralButton("Read more", null);
+        if (yes == null) b.setPositiveButton("OK", null);
+        else b.setPositiveButton(yes, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { if (onYes != null) onYes.run(); } })
+                .setNegativeButton("Cancel", null);
+        final AlertDialog d = b.create();
+        d.setOnShowListener(new DialogInterface.OnShowListener() {
+            public void onShow(DialogInterface di) {
+                d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() { public void onClick(View v) { fullNotice(c, n); } });
+            }
+        });
+        d.show();
+    }
+
+    /** The full text of a notice. */
+    static void fullNotice(Context c, Notices.Notice n) {
+        new AlertDialog.Builder(c).setTitle(n.title).setMessage(n.full).setPositiveButton("Close", null).show();
+    }
+
     /** Icon + label + switch, as in a settings list. */
     static Switch switchRow(Context c, LinearLayout parent, String icon, String label, boolean on, CompoundButton.OnCheckedChangeListener l) {
         LinearLayout r = row(c);

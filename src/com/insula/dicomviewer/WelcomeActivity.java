@@ -58,7 +58,11 @@ public class WelcomeActivity extends BaseActivity {
         TextView wt = Ui.text(this, "Not a medical device", 16, Ui.WARN);
         wt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         warn.addView(wt);
-        warn.addView(Ui.text(this, "Insula is for reference, teaching, and patient use. Phone screens aren't calibrated for diagnosis, and the app isn't cleared by any regulator.", 14, Ui.TEXT));
+        warn.addView(Ui.text(this, Notices.MEDICAL.brief, 14, Ui.TEXT));
+        TextView more = Ui.text(this, "Read the full notice  ›", 14, Ui.ACCENT);
+        more.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 2));
+        more.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { Ui.fullNotice(WelcomeActivity.this, Notices.MEDICAL); } });
+        warn.addView(more);
         final CheckBox ok = new CheckBox(this);
         ok.setText("I understand Insula must not be used for primary diagnosis");
         ok.setTextColor(Ui.TEXT);

@@ -240,7 +240,7 @@ final class DeskPacs extends JFrame {
             if (!found) Store.setActiveProfile(null, p.id);
             updateProfileCard();
             if (!secure) DeskUi.toast(this, "The password couldn't be encrypted, so it's kept only until you close the app.");
-            else if (u.startsWith("http://")) DeskUi.toast(this, "Saved. Plain http:// is unencrypted; use it only on a trusted local network.");
+            else if (u.startsWith("http://")) DeskUi.toast(this, "Saved. " + Notices.HTTP.brief);
             else DeskUi.toast(this, "Saved " + p.name + ".");
             return;
         }

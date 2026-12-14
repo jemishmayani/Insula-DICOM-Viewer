@@ -141,23 +141,45 @@ final class DeskActions {
         boolean folder = false;
         for (File f : given) if (f.isDirectory()) folder = true;
         final boolean isFolder = folder;
-        DeskUi.Busy pd = new DeskUi.Busy(parent, folder ? "Scanning folder…" : "Importing…");
+        DeskUi.Busy pd = new DeskUi.Busy(parent, folder ? "Scanning folder…" : "Importing…").cancellable(() -> { });
         pd.setVisible(true);
         bg(() -> {
             int[] st = new int[3];
-            List<byte[]> manifests = new ArrayList<>();
+            List<byte[]> manifests = java.util.Collections.synchronizedList(new ArrayList<>());
             List<File> files = new ArrayList<>();
             for (File f : given) collect(f, files, 0);
-            int total = files.size(), k = 0;
-            long t0 = System.currentTimeMillis(), bytes = 0;
-            for (File f : files) {
-                k++;
-                try (InputStream in = new BufferedInputStream(new FileInputStream(f), 1 << 16)) {
-                    Library.importStream(in, st, null, manifests);
-                    bytes += f.length();
-                } catch (Throwable e) { st[1]++; }
-                if (k % 5 == 0 || k == total) pd.setMessage("Importing " + k + " of " + total + " files, " + st[0] + " images added " + (k * 100 / Math.max(1, total)) + "%");
+            int total = files.size();
+            long t0 = System.currentTimeMillis();
+            // Several files at a time: each is identified from its header and copied by the system, so disks and
+            // network drives stay busy. Progress is shown at most every quarter second.
+            java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger(), done = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicLong bytesA = new java.util.concurrent.atomic.AtomicLong(), lastMsg = new java.util.concurrent.atomic.AtomicLong();
+            int nThreads = Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors()));
+            Thread[] ts = new Thread[Math.min(nThreads, Math.max(1, total))];
+            for (int t = 0; t < ts.length; t++) {
+                ts[t] = new Thread(() -> {
+                    int i;
+                    while ((i = next.getAndIncrement()) < total) {
+                        if (pd.cancelled) break;
+                        File f = files.get(i);
+                        try { Library.importFile(f, st, manifests); bytesA.addAndGet(f.length()); }
+                        catch (Throwable e) { Library.bump(st, 1); }
+                        int k = done.incrementAndGet();
+                        long now = System.currentTimeMillis(), last = lastMsg.get();
+                        if ((now - last > 250 && lastMsg.compareAndSet(last, now)) || k == total) {
+                            int added;
+                            synchronized (st) { added = st[0]; }
+                            double secs = Math.max(0.2, (now - t0) / 1000.0);
+                            pd.setMessage("Importing " + k + " of " + total + " files · " + added + " images added · " + Math.round(k / secs) + " files/s "
+                                    + (k * 100L / Math.max(1, total)) + "%");
+                        }
+                    }
+                }, "insula-import-" + t);
+                ts[t].setDaemon(true);
+                ts[t].start();
             }
+            for (Thread t : ts) { try { t.join(); } catch (InterruptedException ignored) { } }
+            long bytes = bytesA.get();
             StringBuilder extra = new StringBuilder();
             for (byte[] m : manifests) { String r = Backup.applyManifest(null, m); if (!r.isEmpty()) extra.append(" ").append(r).append("."); }
             double secs = Math.max(0.1, (System.currentTimeMillis() - t0) / 1000.0);
@@ -167,7 +189,7 @@ final class DeskActions {
                 pd.close();
                 if (after != null) after.run();
                 if (total == 0) DeskUi.toast(parent, "No files found there.");
-                else DeskUi.toast(parent, summary(st) + "." + extra);
+                else DeskUi.toast(parent, (pd.cancelled ? "Import stopped. " : "") + summary(st) + "." + extra);
             });
         });
     }
@@ -272,9 +294,7 @@ final class DeskActions {
     }
 
     static void exportAnon(Component parent, List<File> files, String what) {
-        if (!DeskUi.confirm(parent, "Export anonymized " + what,
-                "Names, IDs, birth dates, addresses, accession numbers, institution and physician names, and all private tags are blanked. UIDs and study dates are kept.\n\n"
-                        + "Text burned into the image pixels is not removed. Check the images before sharing.", "Export")) return;
+        if (!DeskUi.notice(parent, Notices.ANONYMIZE, "Export " + what)) return;
         DeskUi.Busy pd = new DeskUi.Busy(parent, "Anonymizing…");
         pd.setVisible(true);
         bg(() -> {
@@ -290,7 +310,7 @@ final class DeskActions {
             ui(() -> {
                 pd.close();
                 if (fe != null || fn == 0) { DeskUi.info(parent, "Export failed", fe != null ? fe : "No images could be exported."); return; }
-                if (warn[0]) DeskUi.info(parent, "Check before sharing", "Some images declare burned-in text that may show patient details.");
+                if (warn[0]) DeskUi.notice(parent, Notices.BURNED_IN, null);
                 saveExport(parent, out, out.getName());
             });
         });

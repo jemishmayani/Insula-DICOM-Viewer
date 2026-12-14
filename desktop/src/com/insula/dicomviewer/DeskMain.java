@@ -27,6 +27,10 @@ public final class DeskMain {
             System.setProperty("sun.java2d.xrender", "true");
         DeskPlatform p = new DeskPlatform();
         Platform.set(p);
+        // Windows: Direct3D drawing misplaces transformed images on some graphics drivers at fractional display scaling
+        // (125%, 150%), so software drawing is the default. Settings › Viewer › Hardware-accelerated drawing turns it back on.
+        if (DeskPlatform.isWindows() && System.getProperty("sun.java2d.d3d") == null && !p.prefs("insula").getBoolean("gpu_drawing", false))
+            System.setProperty("sun.java2d.d3d", "false");
         Library.init(p.data, p.cache);
         Store.migrateLegacy(null);
         final List<File> open = new ArrayList<>();
@@ -126,10 +130,17 @@ public final class DeskMain {
         warn.setBorder(new EmptyBorder(14, 16, 12, 16));
         warn.add(DeskUi.title("Not a medical device", 16), BorderLayout.NORTH);
         ((JLabel) warn.getComponent(0)).setForeground(DeskUi.WARN);
-        JLabel wb = new JLabel("<html><div style='width:430px'>Insula is for reference, teaching, and patient use. It isn't cleared by any regulator, and ordinary monitors aren't calibrated for diagnosis.</div></html>");
+        JLabel wb = new JLabel("<html><div style='width:430px'>" + DeskUi.esc(Notices.MEDICAL.brief) + "</div></html>");
         wb.setFont(DeskUi.font(14, Font.PLAIN));
         wb.setForeground(DeskUi.TEXT);
-        warn.add(wb, BorderLayout.CENTER);
+        JPanel wc = DeskUi.col();
+        wb.setAlignmentX(0);
+        wc.add(wb);
+        wc.add(Box.createVerticalStrut(4));
+        JLabel more = DeskUi.link("Read the full notice", () -> DeskUi.fullNotice(d, Notices.MEDICAL));
+        more.setAlignmentX(0);
+        wc.add(more);
+        warn.add(wc, BorderLayout.CENTER);
         JCheckBox ok = new JCheckBox("I understand Insula must not be used for primary diagnosis");
         ok.setOpaque(false);
         warn.add(ok, BorderLayout.SOUTH);

@@ -24,7 +24,7 @@ import java.awt.image.BufferedImage;
 
 /** The app's icons (24-unit grid, drawn in code), for Swing. Same drawings as the Android app. */
 final class DeskIcons implements javax.swing.Icon {
-    static final String[] NAMES = {"abc", "album", "align", "angle", "annotations", "arrow", "back", "book", "brightness", "camera", "check", "chevron", "chevronr", "clearimg", "close", "cobb", "compare", "contrast", "copy", "crop", "crossref", "cube", "curve", "download", "dsa", "ellipse", "empty", "eraser", "export", "eye", "file", "fliph", "flipv", "folder", "hand", "help", "import", "info", "keepin", "label", "lay1", "lay2h", "lay2v", "lay3h", "lay3v", "lay4", "layers", "length", "link", "lock", "loop", "maximize", "menu", "minip", "mip", "more", "move", "orbit", "pause", "pencil", "plane-axial", "plane-coronal", "plane-sagittal", "play", "plus", "probe", "ptline", "quality", "recolor", "rect", "report", "reset", "rotate", "ruler", "save", "scissors", "search", "select", "server", "settings", "share", "shield", "sliders", "smart", "speed", "star", "starfill", "tags", "target", "teacher", "tissue", "trash", "undo", "unlink"};
+    static final String[] NAMES = {"abc", "album", "align", "angle", "annotations", "arrow", "back", "book", "brightness", "camera", "check", "chevron", "chevronr", "circle", "clearimg", "close", "cobb", "compare", "contrast", "copy", "crop", "crossref", "cube", "curve", "download", "dsa", "ellipse", "empty", "eraser", "export", "eye", "file", "fit", "fliph", "flipv", "folder", "freehand", "grid", "hand", "help", "import", "info", "keepin", "label", "lay1", "lay2h", "lay2v", "lay3h", "lay3v", "lay4", "layers", "length", "link", "lock", "loop", "magnify", "maximize", "menu", "minip", "mip", "more", "move", "movie", "orbit", "pause", "pencil", "pixels", "plane-axial", "plane-coronal", "plane-sagittal", "play", "plus", "probe", "ptline", "quality", "ratio", "recolor", "rect", "report", "reset", "rotate", "ruler", "save", "scissors", "search", "select", "server", "settings", "share", "shield", "sidebar", "sliders", "smart", "speed", "star", "starfill", "sync", "tags", "target", "teacher", "text", "tissue", "tools", "trash", "tri", "undo", "unlink"};
 
     final String name;
     final int size;
@@ -230,6 +230,19 @@ final class DeskIcons implements javax.swing.Icon {
             case "move": line(c, 12, 3, 12, 21); line(c, 3, 12, 21, 12); open(c, 9, 6, 12, 3, 15, 6); open(c, 9, 18, 12, 21, 15, 18); open(c, 6, 9, 3, 12, 6, 15); open(c, 18, 9, 21, 12, 18, 15); break;
             case "target": c.drawCircle(12, 12, 6, p); line(c, 12, 2, 12, 8); line(c, 12, 16, 12, 22); line(c, 2, 12, 8, 12); line(c, 16, 12, 22, 12); break;
             case "dsa": open(c, 7, 21, 10, 15, 10, 9, 6.5f, 3); open(c, 10, 12.5f, 15.5f, 8.5f, 19, 3); open(c, 15.5f, 8.5f, 20, 11.5f); open(c, 10, 17.5f, 15, 19.5f, 18.5f, 18); break;
+            case "circle": c.drawCircle(12, 12, 8, p); fill(); c.drawCircle(12, 12, 1.4f, p); stroke(); line(c, 12, 12, 20, 12); break;
+            case "freehand": closed(c, 5, 9, 9, 4.5f, 15, 5, 19.5f, 9, 18.5f, 15, 13, 19.5f, 7, 18, 4, 13.5f); break;
+            case "ratio": line(c, 4, 7, 20, 7); line(c, 7, 17, 17, 17); open(c, 4, 5, 4, 9); open(c, 20, 5, 20, 9); open(c, 7, 15, 7, 19); open(c, 17, 15, 17, 19); break;
+            case "text": line(c, 5, 5, 19, 5); line(c, 12, 5, 12, 20); line(c, 9, 20, 15, 20); break;
+            case "tri": c.drawCircle(12, 12, 5, p); line(c, 12, 2, 12, 7); line(c, 12, 17, 12, 22); line(c, 2, 12, 7, 12); line(c, 17, 12, 22, 12); fill(); c.drawCircle(12, 12, 1.4f, p); break;
+            case "magnify": c.drawCircle(10.5f, 10.5f, 6.5f, p); line(c, 15.5f, 15.5f, 21, 21); line(c, 8, 10.5f, 13, 10.5f); line(c, 10.5f, 8, 10.5f, 13); break;
+            case "grid": frame(c); line(c, 9.33f, 4, 9.33f, 20); line(c, 14.66f, 4, 14.66f, 20); line(c, 4, 9.33f, 20, 9.33f); line(c, 4, 14.66f, 20, 14.66f); break;
+            case "sidebar": frame(c); line(c, 9.5f, 4, 9.5f, 20); line(c, 5.8f, 8, 7.8f, 8); line(c, 5.8f, 11, 7.8f, 11); break;
+            case "tools": c.drawRoundRect(new RectF(4, 4, 10.5f, 10.5f), 1.5f, 1.5f, p); c.drawRoundRect(new RectF(13.5f, 4, 20, 10.5f), 1.5f, 1.5f, p); c.drawRoundRect(new RectF(4, 13.5f, 10.5f, 20), 1.5f, 1.5f, p); c.drawRoundRect(new RectF(13.5f, 13.5f, 20, 20), 1.5f, 1.5f, p); break;
+            case "sync": open(c, 5, 10, 8, 5.5f, 13, 4.5f, 18, 7); open(c, 15.5f, 4.5f, 18.5f, 7, 16.5f, 10); open(c, 19, 14, 16, 18.5f, 11, 19.5f, 6, 17); open(c, 8.5f, 19.5f, 5.5f, 17, 7.5f, 14); break;
+            case "movie": c.drawRoundRect(new RectF(3, 5, 21, 19), 2, 2, p); line(c, 3, 9, 21, 9); line(c, 7, 5, 9, 9); line(c, 12, 5, 14, 9); line(c, 17, 5, 19, 9); closed(c, 10, 12, 15, 14.5f, 10, 17); break;
+            case "fit": open(c, 4, 9, 4, 4, 9, 4); open(c, 15, 4, 20, 4, 20, 9); open(c, 20, 15, 20, 20, 15, 20); open(c, 9, 20, 4, 20, 4, 15); c.drawRect(new RectF(8.5f, 8.5f, 15.5f, 15.5f), p); break;
+            case "pixels": frame(c); fill(); c.drawRect(new RectF(7, 7, 10.5f, 10.5f), p); c.drawRect(new RectF(13.5f, 13.5f, 17, 17), p); break;
             case "curve": open(c, 3.5f, 18, 8, 9, 13.5f, 14.5f, 20.5f, 5.5f); fill(); c.drawCircle(3.5f, 18, 1.8f, p); c.drawCircle(8, 9, 1.8f, p); c.drawCircle(13.5f, 14.5f, 1.8f, p); c.drawCircle(20.5f, 5.5f, 1.8f, p); break;
             case "export": open(c, 8, 7.5f, 12, 3.5f, 16, 7.5f); line(c, 12, 3.5f, 12, 15); open(c, 5, 12, 5, 20.5f, 19, 20.5f, 19, 12); break;
             case "import": line(c, 12, 3.5f, 12, 15); open(c, 8, 11, 12, 15, 16, 11); open(c, 5, 12, 5, 20.5f, 19, 20.5f, 19, 12); break;

@@ -704,6 +704,11 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
     }
 
     public void onArrowCreated(DeskView v, Ann a) {
+        if (a.type == DeskView.T_TEXT) {
+            String t = DeskUi.input(this, "Text", "The text to show at this point on the image.", "");
+            if (t == null || t.isEmpty()) { v.removeAnn(a); a.done = false; v.repaint(); } else a.text = t;
+            return;
+        }
         String t = DeskUi.input(this, "Arrow label", "Optional.", "");
         if (t != null && !t.isEmpty()) v.setLabel(a, t);
     }

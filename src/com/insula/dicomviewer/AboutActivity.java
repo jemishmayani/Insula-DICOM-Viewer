@@ -92,8 +92,12 @@ public class AboutActivity extends BaseActivity {
         LinearLayout g = Ui.group(this, c, "Important");
         Ui.setting(this, g, "shield", Ui.WARN, "Not a medical device",
                 "For reference, teaching, and patient use. Not for primary diagnosis.", null, new View.OnClickListener() {
-                    public void onClick(View v) { open(DOCS + "INTENDED_USE.md"); }
+                    public void onClick(View v) { Ui.fullNotice(AboutActivity.this, Notices.MEDICAL); }
                 });
+        for (final Notices.Notice n : Notices.ALL) {
+            if (n == Notices.MEDICAL) continue;
+            Ui.setting(this, g, "shield", Ui.SUB, n.title, n.brief, null, new View.OnClickListener() { public void onClick(View v) { Ui.fullNotice(AboutActivity.this, n); } });
+        }
 
         g = Ui.group(this, c, "Help and project");
         Ui.setting(this, g, "book", Ui.C_PURPLE, "Guide", "What every tool does", null, new View.OnClickListener() {
@@ -169,12 +173,7 @@ public class AboutActivity extends BaseActivity {
     }
 
     void reportProblem() {
-        new AlertDialog.Builder(this).setTitle("Before you report")
-                .setMessage("GitHub issues are public. Never attach real patient images or screenshots showing names or IDs. "
-                        + "Turn on Teacher mode or crop them first.\n\nYour app and device details will be copied so you can paste them into the report.")
-                .setPositiveButton("Continue", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { copy("App info", appInfo()); open(Updates.REPO_URL + "/issues/new/choose"); }
-                }).setNegativeButton("Cancel", null).show();
+        Ui.notice(this, Notices.REPORT, "Continue", new Runnable() { public void run() { copy("App info", appInfo()); open(Updates.REPO_URL + "/issues/new/choose"); } });
     }
 
     void showText(String title, int rawId) {

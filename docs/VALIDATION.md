@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.11.0. Last updated 12 December 2026.*
+*Insula DICOM Viewer 1.12.0. Last updated 14 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -133,7 +133,24 @@ The desktop smoke test opens the same kind of run in the viewer: it opens subtra
 
 **Result: pass (27/27).** A phantom has no noise, scatter, or veiling glare; real runs subtract less cleanly.
 
-## 8. Not yet verified
+## 8. Import and start-up speed
+
+**Method.** The 96-slice demo study is copied 20 times with new UIDs (1,920 distinct files), with 40 files listed twice and one text file added. They are imported from disk by eight threads at once, the way the computer app imports (`ImportSpeedTest`).
+
+| Check | Result |
+|---|---|
+| Every image imported exactly once | 1,920 of 1,920 |
+| Duplicates recognised, including the same file imported by two threads at once | 40 |
+| Non-DICOM file skipped | 1 |
+| Library files byte-identical to the originals | Yes |
+| Start-up scan (also parallel) finds the same library | 1,920 images |
+| Speed on the 2-core test machine, files cached | about 5,000 files/s, against about 2,600 files/s with the previous one-file-at-a-time import |
+
+**Result: pass.** Speed on real disks, network drives, and CDs depends on the drive; machines with more cores gain more.
+
+**Viewer.** The desktop smoke test also checks dragging a series card onto a viewport, swapping viewports by dragging a header, a 3 × 3 layout, triangulation between two viewports (the other viewport moves to the same slice and marks the same point to within 0.6 pixel), the circle, freehand, and curve-length tools, and minimising a background task to the Transfers page.
+
+## 9. Not yet verified
 
 - Behaviour on physical devices across Android versions, screen sizes, and vendors (manual testing so far)
 - Touch-gesture usability
@@ -144,6 +161,7 @@ The desktop smoke test opens the same kind of run in the viewer: it opens subtra
 - Performance on low-memory phones with very large series
 - 3D VRT on physical GPUs (Adreno, Mali, PowerVR): shader precision, memory limits, and frame rates. The shader is verified on Mesa only
 - Tissue separation on real patient scans
+- Triangulation between series acquired in different planes on real scans (verified on one series shown twice)
 - DSA on real angiography runs from different vendors (masks, shifts, and log subtraction are verified on a synthetic run only); the Android DSA controls on physical devices
 
 ## Reproducing

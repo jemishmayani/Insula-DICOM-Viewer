@@ -35,6 +35,7 @@ echo "$VERSION" > "$CLS/insula-version.txt"
 mkdir -p "$CLS/licenses"
 cp res/raw/license_gpl3.txt res/raw/notice.txt res/raw/license_jj2000.txt "$CLS/licenses/"
 cp desktop/lib-src/org/json/LICENSE "$CLS/licenses/license_org_json.txt"
+cp CHANGELOG.md "$CLS/changelog.md"
 
 cat > "$OUT/manifest.txt" <<MF
 Main-Class: com.insula.dicomviewer.DeskMain

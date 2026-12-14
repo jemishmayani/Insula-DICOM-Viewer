@@ -581,7 +581,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
 
     void setFps(int f) {
         fps = Math.max(1, Math.min(60, f));
-        Ui.prefs(this).edit().putInt("fps", f).apply();
+        Ui.prefs(this).edit().putInt("fps", fps).apply();
         if (fpsBar != null && fpsBar.getProgress() != fps - 1) fpsBar.setProgress(fps - 1);
         updateSpeedLabel();
     }
@@ -595,26 +595,135 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         ((TextView) sp.getChildAt(1)).setText(rec ? "Rec" : fps + "");
     }
 
-    /** Loop speed and mode, picked from the arrow next to Play. */
+    /**
+     * Loop speed and mode: a small panel that opens upwards from the arrow next to Play, with a slider and a box to
+     * type any speed from 1 to 60 frames per second, Loop or Rock, and the recorded speed for runs that have one.
+     */
     void speedPicker() {
+        final View anchor = quickItems.get("speed");
         final DicomView v = views[active];
         final boolean timed = v != null && v.prov != null && Dsa.timed(v.prov);
-        final int[] speeds = {2, 5, 10, 15, 20, 24, 30, 45, 60};
-        final java.util.List<String> labels = new java.util.ArrayList<>();
-        labels.add((!bounce ? "✓ " : "") + "Loop: start again after the last frame");
-        labels.add((bounce ? "✓ " : "") + "Rock: forwards, then backwards");
-        if (timed) labels.add((recordedSpeed ? "✓ " : "") + "Recorded speed (from the file)");
-        for (int f : speeds) labels.add((!(timed && recordedSpeed) && f == fps ? "✓ " : "") + f + " frames per second");
-        new AlertDialog.Builder(this).setTitle("Loop speed and mode").setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface d, int w) {
-                if (w < 2) { bounce = w == 1; playDir = 1; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_rock", bounce).apply(); return; }
-                w -= 2;
-                if (timed && w == 0) { recordedSpeed = true; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", true).apply(); updateSpeedLabel(); return; }
-                int f = speeds[w - (timed ? 1 : 0)];
-                if (timed) { recordedSpeed = false; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", false).apply(); }
-                setFps(f);
+        final android.content.Context c = this;
+        LinearLayout box = Ui.col(c);
+        box.setPadding(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 16), Ui.dp(c, 14));
+        box.setBackground(Ui.rounded(0xF7232326, Ui.dp(c, 14)));
+        box.addView(Ui.text(c, "Loop speed", 15, Ui.TEXT));
+
+        LinearLayout row = Ui.row(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        final android.widget.SeekBar bar = new android.widget.SeekBar(c);
+        bar.setMax(59);
+        bar.setProgress(fps - 1);
+        final EditText num = new EditText(c);
+        num.setText(String.valueOf(fps));
+        num.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        num.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        num.setSingleLine(true);
+        num.setTextColor(Ui.TEXT);
+        num.setTextSize(15);
+        num.setGravity(Gravity.CENTER);
+        num.setSelectAllOnFocus(true);
+        num.setBackground(Ui.rounded(Ui.BTN, Ui.dp(c, 8)));
+        num.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6));
+        row.addView(bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(num, new LinearLayout.LayoutParams(Ui.dp(c, 52), ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView unit = Ui.text(c, "fps", 13, Ui.SUB);
+        unit.setPadding(Ui.dp(c, 6), 0, 0, 0);
+        row.addView(unit);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.setMargins(0, Ui.dp(c, 8), 0, Ui.dp(c, 4));
+        box.addView(row, rlp);
+
+        // Quick values under the slider.
+        LinearLayout quickRow = Ui.row(c);
+        for (final int f : new int[]{5, 10, 15, 25, 30, 60}) {
+            TextView q = Ui.text(c, String.valueOf(f), 13, Ui.SUB);
+            q.setGravity(Gravity.CENTER);
+            q.setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 6));
+            q.setBackground(Ui.ripple(Ui.rounded(0x00000000, Ui.dp(c, 8))));
+            q.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { bar.setProgress(f - 1); } });
+            quickRow.addView(q, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        box.addView(quickRow);
+
+        final Switch rec = timed ? new Switch(c) : null;
+        if (rec != null) {
+            rec.setText("Recorded speed (from the file)");
+            rec.setTextColor(Ui.TEXT);
+            rec.setChecked(recordedSpeed);
+            box.addView(rec);
+        }
+        final boolean[] typing = {false};
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar sb, int p, boolean user) {
+                if (!typing[0]) num.setText(String.valueOf(p + 1));
+                if (rec != null && rec.isChecked()) rec.setChecked(false);
+                setFps(p + 1);
             }
-        }).show();
+            public void onStartTrackingTouch(android.widget.SeekBar sb) { }
+            public void onStopTrackingTouch(android.widget.SeekBar sb) { }
+        });
+        num.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence a, int b, int x, int d) { }
+            public void onTextChanged(CharSequence a, int b, int x, int d) { }
+            public void afterTextChanged(android.text.Editable e) {
+                try {
+                    int f = Integer.parseInt(e.toString().trim());
+                    if (f < 1 || f > 60) return;
+                    typing[0] = true;
+                    bar.setProgress(f - 1);
+                    typing[0] = false;
+                } catch (NumberFormatException ignored) { }
+            }
+        });
+        if (rec != null) rec.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                recordedSpeed = on;
+                Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", on).apply();
+                updateSpeedLabel();
+            }
+        });
+
+        // Loop / Rock as a two-part switch.
+        TextView modeT = Ui.text(c, "Mode", 13, Ui.SUB);
+        modeT.setPadding(0, Ui.dp(c, 10), 0, Ui.dp(c, 6));
+        box.addView(modeT);
+        LinearLayout seg = Ui.row(c);
+        seg.setBackground(Ui.rounded(Ui.BTN, Ui.dp(c, 10)));
+        seg.setPadding(Ui.dp(c, 3), Ui.dp(c, 3), Ui.dp(c, 3), Ui.dp(c, 3));
+        final TextView[] modes = {Ui.text(c, "Loop", 14, Ui.TEXT), Ui.text(c, "Rock (back and forth)", 14, Ui.TEXT)};
+        for (int k = 0; k < 2; k++) {
+            final int kk = k;
+            modes[k].setGravity(Gravity.CENTER);
+            modes[k].setPadding(Ui.dp(c, 8), Ui.dp(c, 8), Ui.dp(c, 8), Ui.dp(c, 8));
+            modes[k].setOnClickListener(new View.OnClickListener() {
+                public void onClick(View x) {
+                    bounce = kk == 1; playDir = 1;
+                    Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_rock", bounce).apply();
+                    for (int q = 0; q < 2; q++) modes[q].setBackground(Ui.rounded(q == kk ? Ui.BTN_ON : 0x00000000, Ui.dp(c, 8)));
+                }
+            });
+            modes[k].setBackground(Ui.rounded((k == 1) == bounce ? Ui.BTN_ON : 0x00000000, Ui.dp(c, 8)));
+            seg.addView(modes[k], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, k == 0 ? 1 : 2));
+        }
+        box.addView(seg);
+
+        int w = Math.min(getResources().getDisplayMetrics().widthPixels - Ui.dp(c, 24), Ui.dp(c, 340));
+        final android.widget.PopupWindow pw = new android.widget.PopupWindow(box, w, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        pw.setElevation(Ui.dp(c, 12));
+        pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        pw.setOutsideTouchable(true);
+        pw.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        num.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView t, int a, android.view.KeyEvent e) { pw.dismiss(); return true; }
+        });
+        box.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        int[] loc = new int[2];
+        anchor.getLocationInWindow(loc);
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int x = Math.max(Ui.dp(c, 12), Math.min(sw - w - Ui.dp(c, 12), loc[0] + anchor.getWidth() / 2 - w / 2));
+        int y = Math.max(Ui.dp(c, 30), loc[1] - box.getMeasuredHeight() - Ui.dp(c, 8));
+        pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
     }
 
     /** One frame back or forward (wrapping), pausing playback first. */
@@ -1101,7 +1210,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         LinearLayout t = Ui.col(this);
         t.setGravity(Gravity.CENTER_HORIZONTAL);
         t.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 5));
-        t.addView(Ui.iconView(this, "chevron", 16, Ui.TEXT));
+        t.addView(Ui.iconView(this, "chevronu", 16, Ui.TEXT));
         TextView tv = Ui.text(this, String.valueOf(fps), 10, Ui.SUB);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);

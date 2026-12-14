@@ -488,12 +488,38 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.add(check("Loop: start again after the last frame", !bounce, b -> setBounce(!b)));
         m.add(check("Rock: forwards, then backwards", bounce, b -> setBounce(b)));
         m.addSeparator();
-        m.add(header("Speed: " + (timed && recordedSpeed ? "as recorded" : fps + " frames per second")));
-        for (int f : new int[]{2, 5, 10, 15, 20, 24, 30, 45, 60}) {
-            JMenuItem it = DeskLibrary.item(f + " fps", (KeyStroke) null, e -> { if (timed && recordedSpeed) { recordedSpeed = false; DeskActions.prefs().edit().putBoolean("cine_recorded", false).apply(); } setFps(f); });
-            if (f == fps) it.setFont(it.getFont().deriveFont(Font.BOLD));
-            m.add(it);
+        m.add(header("Speed (frames per second)"));
+        JSlider sl = new JSlider(1, 60, fps);
+        sl.setOpaque(false);
+        sl.setMajorTickSpacing(10);
+        JSpinner sp = new JSpinner(new SpinnerNumberModel(fps, 1, 60, 1));
+        ((JSpinner.DefaultEditor) sp.getEditor()).getTextField().setColumns(3);
+        boolean[] busy = {false};
+        Runnable apply = () -> { if (timed && recordedSpeed) { recordedSpeed = false; DeskActions.prefs().edit().putBoolean("cine_recorded", false).apply(); } };
+        sl.addChangeListener(e -> { if (busy[0]) return; busy[0] = true; sp.setValue(sl.getValue()); busy[0] = false; apply.run(); setFps(sl.getValue()); });
+        sp.addChangeListener(e -> { if (busy[0]) return; busy[0] = true; sl.setValue((Integer) sp.getValue()); busy[0] = false; apply.run(); setFps((Integer) sp.getValue()); });
+        JPanel row = new JPanel(new BorderLayout(8, 0));
+        row.setOpaque(false);
+        row.setBorder(BorderFactory.createEmptyBorder(2, 12, 2, 12));
+        row.add(sl, BorderLayout.CENTER);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        right.setOpaque(false);
+        right.add(sp);
+        right.add(new JLabel("fps"));
+        row.add(right, BorderLayout.EAST);
+        row.setPreferredSize(new Dimension(300, row.getPreferredSize().height));
+        m.add(row);
+        JPanel quick = new JPanel(new GridLayout(1, 6, 4, 0));
+        quick.setOpaque(false);
+        quick.setBorder(BorderFactory.createEmptyBorder(0, 12, 6, 12));
+        for (int f : new int[]{5, 10, 15, 25, 30, 60}) {
+            JButton q = new JButton(String.valueOf(f));
+            q.putClientProperty("JButton.buttonType", "toolBarButton");
+            q.setFocusable(false);
+            q.addActionListener(e -> sp.setValue(f));
+            quick.add(q);
         }
+        m.add(quick);
         return m;
     }
 

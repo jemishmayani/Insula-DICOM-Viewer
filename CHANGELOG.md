@@ -6,7 +6,7 @@
 - **Layout panel:** grids for Images (consecutive images of one series, scrolled together), Series (viewports), and Study (this study beside the patient's other studies), presets, and **Save as default** / **Reload default** layouts per modality and study type
 - **Default layouts:** a prior study of the same patient and modality opens side by side; MR with four or more series opens 2 × 2; spine and trauma CT also opens MPR (Settings › Viewer)
 - **Spine and rib labels (Beta, CT):** vertebrae and ribs numbered automatically (More › Spine and rib labels), shown on axial, coronal, sagittal, and MPR images, with Move every label up or down a level and an explanation of how the numbering was anchored
-- **Cine:** Back and Next frame buttons beside Play (comma and full stop on a computer), Rock mode (forwards then backwards) besides Loop
+- **Cine:** Back and Next frame buttons beside Play (comma and full stop on a computer), Rock mode (forwards then backwards) besides Loop. Loop speed has a slider and a box to type any speed from 1 to 60 frames per second; on the phone it opens upwards from an up arrow beside Play
 - **Clean view** hides all text, the scale bar, and reference lines for screenshots and teaching (Shift+C); a **scale bar** at the right edge of calibrated images
 - **Rotate** turns freely: drag round the image (Shift snaps to 15°); its arrow has 90° left and right, 180°, flips, and an exact angle
 - **Cursors** drawn for each tool: a plain arrow for Stack, a hand for Pan, badges for window level, zoom, and rotate, and a thin open crosshair for measuring. No more resize arrows

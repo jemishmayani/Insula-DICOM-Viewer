@@ -3,6 +3,7 @@
 ## 1.12.0
 - **A reorganised viewer on computers:** tools grouped in one toolbar, as in PACS viewers: Panel, Layout, Movie; Stack, WL, Zoom, Pan, Tri; Measure, ROI, Annotate; Rotate, Sync, Scout; Smart, DSA, Compare, MPR/3D; Tools, Reset, Export, More. The small arrow next to a button opens its menu, and the button keeps the tool you last chose. Tools shows every tool at once. The measuring column on the right is gone
 - **Series cards** with clear borders: number and name on top, thumbnail, modality, image count, and numbered badges for the viewports that show each series; the patient and study sit at the top of the panel. **Drag** a card onto any viewport, or a viewport's header onto another to swap them
+- **Loop speed next to Play,** on phone and computer: a button shows the speed (or Recorded) and changes it in one tap
 - **Layouts up to 4 × 4**, picked on a grid; Ctrl+1 to 9 selects a viewport
 - **Triangulation (T):** click or drag on an image, and every other viewport showing the same scan jumps to the slice through that point and marks it
 - New tools: circle and freehand ROI, curve length, ratio of two lengths and cardiothoracic ratio (CTR), text labels, magnifier, actual-pixel and 2×/4× zoom, a 1 cm grid, scout lines for the first and last slices, and the same window in every viewport. The phone app shows the new marks

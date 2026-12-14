@@ -546,6 +546,34 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         fps = Math.max(1, Math.min(60, f));
         Ui.prefs(this).edit().putInt("fps", f).apply();
         if (fpsBar != null && fpsBar.getProgress() != fps - 1) fpsBar.setProgress(fps - 1);
+        updateSpeedLabel();
+    }
+
+    /** The speed button next to Play: the frame rate, or "Recorded" when the run plays at its recorded speed. */
+    void updateSpeedLabel() {
+        LinearLayout sp = quickItems == null ? null : quickItems.get("speed");
+        if (sp == null) return;
+        DicomView v = views[active];
+        boolean rec = recordedSpeed && v != null && v.prov != null && Dsa.timed(v.prov);
+        ((TextView) sp.getChildAt(1)).setText(rec ? "Recorded" : fps + " fps");
+    }
+
+    /** Loop speed, picked right next to Play. */
+    void speedPicker() {
+        final DicomView v = views[active];
+        final boolean timed = v != null && v.prov != null && Dsa.timed(v.prov);
+        final int[] speeds = {2, 5, 10, 15, 20, 24, 30, 45, 60};
+        final java.util.List<String> labels = new java.util.ArrayList<>();
+        if (timed) labels.add((recordedSpeed ? "✓ " : "") + "Recorded speed (from the file)");
+        for (int f : speeds) labels.add((!(timed && recordedSpeed) && f == fps ? "✓ " : "") + f + " frames per second");
+        new AlertDialog.Builder(this).setTitle("Loop speed").setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) {
+                if (timed && w == 0) { recordedSpeed = true; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", true).apply(); updateSpeedLabel(); return; }
+                int f = speeds[w - (timed ? 1 : 0)];
+                if (timed) { recordedSpeed = false; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", false).apply(); }
+                setFps(f);
+            }
+        }).show();
     }
 
     // ---------------- DicomView.Listener ----------------
@@ -926,6 +954,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         qItem("measure", "ruler", "Measure", new View.OnClickListener() { public void onClick(View v) { showPalette(!railOpen); } });
         qItem("presets", "sliders", "Presets", new View.OnClickListener() { public void onClick(View v) { presets(); } });
         qItem("play", "play", "Play", new View.OnClickListener() { public void onClick(View v) { if (loopSwitch != null) loopSwitch.setChecked(!loop); } });
+        qItem("speed", "speed", fps + " fps", new View.OnClickListener() { public void onClick(View v) { speedPicker(); } });
         qItem("dsa", "dsa", "DSA", new View.OnClickListener() { public void onClick(View v) { dsaBar.toggle(); } });
         qItem("compare", "compare", "Compare", new View.OnClickListener() { public void onClick(View v) { compare(); } });
         qItem("vrt", "orbit", "3D Beta", new View.OnClickListener() { public void onClick(View v) { vrt(activeSeries()); } });
@@ -973,6 +1002,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         LinearLayout p = quickItems.get("play");
         ((ImageView) p.getChildAt(0)).setImageDrawable(new Icons(loop ? "pause" : "play", Ui.TEXT));
         ((TextView) p.getChildAt(1)).setText(loop ? "Pause" : "Play");
+        updateSpeedLabel();
         boolean multi = visibleCount() > 1;
         quickItems.get("link").setVisibility(multi ? View.VISIBLE : View.GONE);
         quickItems.get("align").setVisibility(multi ? View.VISIBLE : View.GONE);

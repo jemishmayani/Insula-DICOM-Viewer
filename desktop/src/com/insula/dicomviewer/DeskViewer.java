@@ -231,6 +231,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         qItem(q, "panel", "sidebar", "Panel", "Show or hide the series panel", e -> setPanel(!panelShown));
         split(q, "layout", "lay4", "Layout", "Viewports: pick rows and columns (up to 4 × 4)", null, this::layoutPopup);
         split(q, "play", "movie", "Movie", "Play the series as a loop (Space). Arrow: speed", e -> setLoop(!loop), this::movieMenu);
+        split(q, "speed", "speed", fps + " fps", "Loop speed: frames per second, or the speed recorded in the file", null, this::movieMenu);
         q.add(sep());
         qItem(q, "scroll", "layers", "Stack", "Left button scrolls through images (S)", e -> selectTool(DeskView.T_SCROLL));
         split(q, "window", "brightness", "WL", "Left button sets window level and width (W). The right button always does. Arrow: presets", e -> selectTool(DeskView.T_WL), this::wlMenu);
@@ -454,10 +455,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.add(DeskLibrary.item(loop ? "Pause   (Space)" : "Play   (Space)", loop ? "pause" : "play", e -> setLoop(!loop)));
         m.addSeparator();
         boolean timed = av().prov != null && Dsa.timed(av().prov);
-        if (timed) m.add(check("Recorded speed (from the file)", recordedSpeed, b -> { recordedSpeed = b; DeskActions.prefs().edit().putBoolean("cine_recorded", b).apply(); }));
+        if (timed) m.add(check("Recorded speed (from the file)", recordedSpeed, b -> { recordedSpeed = b; DeskActions.prefs().edit().putBoolean("cine_recorded", b).apply(); updateSpeedLabel(); }));
         m.add(header("Speed: " + fps + " frames per second"));
         for (int f : new int[]{2, 5, 10, 15, 20, 24, 30, 45, 60}) {
-            JMenuItem it = DeskLibrary.item(f + " fps", (KeyStroke) null, e -> { setFps(f); if (timed && recordedSpeed) { recordedSpeed = false; DeskActions.prefs().edit().putBoolean("cine_recorded", false).apply(); } });
+            JMenuItem it = DeskLibrary.item(f + " fps", (KeyStroke) null, e -> { if (timed && recordedSpeed) { recordedSpeed = false; DeskActions.prefs().edit().putBoolean("cine_recorded", false).apply(); } setFps(f); });
             if (f == fps) it.setFont(it.getFont().deriveFont(Font.BOLD));
             m.add(it);
         }
@@ -1246,6 +1247,16 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         fps = Math.max(1, Math.min(60, f));
         DeskActions.prefs().edit().putInt("fps", fps).apply();
         cine.setDelay(1000 / fps);
+        updateSpeedLabel();
+    }
+
+    /** The speed button next to Movie: the frame rate, or "Recorded" when the run plays at its recorded speed. */
+    void updateSpeedLabel() {
+        DeskUi.Btn b = quick.get("speed");
+        if (b == null) return;
+        DeskView v = av();
+        boolean rec = recordedSpeed && v != null && v.prov != null && Dsa.timed(v.prov);
+        b.setText(rec ? "Recorded" : fps + " fps");
     }
 
     void setLoop(boolean on) {
@@ -1667,6 +1678,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         quick.get("play").setText(loop ? "Pause" : "Movie");
         quick.get("play").setIcon(loop ? "pause" : "movie");
         quick.get("panel").setOn(panelShown);
+        updateSpeedLabel();
         boolean multi = visibleCount() > 1;
         quick.get("sync").setOn(link && multi);
         quick.get("scout").setOn(crossRefs && multi);

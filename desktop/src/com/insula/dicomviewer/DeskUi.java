@@ -132,7 +132,7 @@ final class DeskUi {
         public Dimension getPreferredSize() {
             if (isPreferredSizeSet()) return super.getPreferredSize();
             FontMetrics fm = getFontMetrics(getFont());
-            if (kind == TOOL) return compact ? new Dimension(40, 54) : new Dimension(Math.max(58, (text == null ? 0 : fm.stringWidth(text)) + 16), 54);
+            if (kind == TOOL) return compact ? new Dimension(40, 54) : new Dimension(Math.max(52, (text == null ? 0 : fm.stringWidth(text)) + 14), 54);
             int w = 0;
             if (iconName != null) w += 20;
             if (text != null && !text.isEmpty()) w += (iconName != null ? 8 : 0) + fm.stringWidth(text);
@@ -433,17 +433,22 @@ final class DeskUi {
         qs.getHorizontalScrollBar().setOpaque(false);
         qs.setMinimumSize(new Dimension(100, row.getPreferredSize().height));
         // When the labels don't fit, show icons only (names stay in the tooltips) before scrolling sideways.
-        qs.addComponentListener(new ComponentAdapter() {
-            public void componentResized(ComponentEvent e) {
-                java.util.List<Btn> tools = new java.util.ArrayList<>();
-                collectTools(row, tools);
-                for (Btn b : tools) b.compact = false;
-                boolean compact = row.getPreferredSize().width > qs.getWidth();
-                for (Btn b : tools) b.compact = compact;
-                row.revalidate();
-                row.repaint();
-            }
-        });
+        final int[] lastW = {-1, -1};
+        Runnable fit = () -> {
+            java.util.List<Btn> tools = new java.util.ArrayList<>();
+            collectTools(row, tools);
+            for (Btn b : tools) b.compact = false;
+            int full = row.getPreferredSize().width;
+            if (full == lastW[0] && qs.getWidth() == lastW[1]) { boolean c = full > qs.getWidth(); for (Btn b : tools) b.compact = c; return; }
+            lastW[0] = full; lastW[1] = qs.getWidth();
+            boolean compact = full > qs.getWidth();
+            for (Btn b : tools) b.compact = compact;
+            row.revalidate();
+            row.repaint();
+        };
+        qs.addComponentListener(new ComponentAdapter() { public void componentResized(ComponentEvent e) { fit.run(); } });
+        // Labels can change (for example the loop speed), so check again when the row itself changes size.
+        row.addComponentListener(new ComponentAdapter() { public void componentResized(ComponentEvent e) { SwingUtilities.invokeLater(fit); } });
         return qs;
     }
 

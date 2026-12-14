@@ -1726,7 +1726,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         }
         if (v == av()) {
             Library.Series se = seriesOf(v);
-            if (se != null) Library.prefetch(se.slices(), v.index, v.scrollDir);
+            if (se != null && !(v.prov instanceof PlaneProvider)) Library.prefetch(se.slices(), v.index, v.scrollDir);
             updateKey();
             dsaUi.indexChanged();
             if (link && !syncing) syncFrom(v);

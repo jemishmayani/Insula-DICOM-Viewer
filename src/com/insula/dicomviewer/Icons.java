@@ -46,6 +46,7 @@ public final class Icons extends Drawable {
             case "plus": p.setStrokeWidth(2.2f); line(c, 12, 5, 12, 19); line(c, 5, 12, 19, 12); break;
             case "chevron": open(c, 6, 9, 12, 15, 18, 9); break;
             case "chevronu": open(c, 6, 15, 12, 9, 18, 15); break;
+            case "minimize": p.setStrokeWidth(2.2f); line(c, 6, 17, 18, 17); break;
             case "scissors": c.drawCircle(6.5f, 17.5f, 3, p); c.drawCircle(17.5f, 17.5f, 3, p); line(c, 8.6f, 15.4f, 18, 4); line(c, 15.4f, 15.4f, 6, 4); break;
             case "camera": c.drawRoundRect(new RectF(2.5f, 7, 21.5f, 19.5f), 2.5f, 2.5f, p); open(c, 8, 7, 9.5f, 4.5f, 14.5f, 4.5f, 16, 7); c.drawCircle(12, 13, 3.6f, p); break;
             case "save": c.drawRoundRect(new RectF(3.5f, 3.5f, 20.5f, 20.5f), 2, 2, p); open(c, 7.5f, 3.5f, 7.5f, 9, 15.5f, 9, 15.5f, 3.5f); c.drawRoundRect(new RectF(7, 13.5f, 17, 20.5f), 1, 1, p); break;

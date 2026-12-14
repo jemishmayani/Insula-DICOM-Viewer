@@ -435,6 +435,7 @@ public class PacsActivity extends BaseActivity {
         pd.setCancelable(false);
         pd.setButton(DialogInterface.BUTTON_NEGATIVE, "Cancel", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { dl.cancel = true; } });
         pd.addPause(new Ui.Busy.OnPause() { public void paused(boolean on) { dl.paused = on; } });
+        pd.allowMinimise();
         pd.show();
         final long t0 = System.currentTimeMillis();
         new Thread() {
@@ -444,10 +445,8 @@ public class PacsActivity extends BaseActivity {
                         h.post(new Runnable() {
                             public void run() {
                                 if (pd == null) return;
-                                double secs = Math.max(0.5, (System.currentTimeMillis() - t0) / 1000.0);
-                                String rate = Library.fmtSize((long) (bytes / secs)) + "/s";
-                                pd.setMessage("Downloading from " + r.p.name + "\n" + done + (total > 0 ? " of " + total : "") + " images\n"
-                                        + Library.fmtSize(bytes) + " at " + rate);
+                                pd.setMessage("Downloading from " + r.p.name + "\n" + Library.fmtSize(bytes) + " received");
+                                if (total > 0) pd.stats(done, total, bytes, "images");
                             }
                         });
                     }

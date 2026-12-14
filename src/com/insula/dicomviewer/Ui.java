@@ -579,55 +579,194 @@ final class Ui {
     // ---------------- progress, empty states, errors, icon bars ----------------
 
     /**
-     * Progress dialog with a real progress bar. Replaces the old spinner dialog; a percentage in the message
-     * (for example "Building volume… 45%") drives the bar, otherwise it animates until done.
+     * Progress window: a title, a large percentage, a slim bar, what's happening, and (when stats are given) items
+     * done and left, speed, and time left. Long jobs can be minimised (allowMinimise) to a small bar at the bottom of
+     * the screen, so the app stays usable; tap the bar to bring the window back. A percentage in the message
+     * ("Building volume… 45%") drives the bar; otherwise it animates until done.
      */
     static final class Busy extends android.app.Dialog {
-        final TextView msg, pct;
-        final android.widget.ProgressBar bar;
-        final LinearLayout buttons;
+        final TextView title, msg, pct, statsT, miniT;
+        final android.widget.ProgressBar bar, miniBar;
+        final LinearLayout buttons, full, mini;
+        final ImageView minBtn;
+        final long started = System.currentTimeMillis();
+        long sDone = -1, sTotal, sBytes;
+        String sUnit = "files";
+        int percent = -1;
+        boolean minimised;
 
         Busy(Context c) {
             super(c);
             requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-            LinearLayout card = col(c);
-            card.setBackground(rounded(CARD, dp(c, 18)));
-            int p = dp(c, 22);
-            card.setPadding(p, p, p, dp(c, 14));
-            msg = text(c, "", 15.5f, TEXT);
-            card.addView(msg);
-            bar = new android.widget.ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(100);
-            bar.setIndeterminate(true);
-            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-            bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, dp(c, 10));
-            bl.topMargin = dp(c, 16);
-            card.addView(bar, bl);
-            pct = text(c, "", 12.5f, SUB);
+            FrameLayout root = new FrameLayout(c);
+            full = col(c);
+            full.setBackground(rounded(CARD, dp(c, 18)));
+            int p = dp(c, 20);
+            full.setPadding(p, dp(c, 14), dp(c, 10), dp(c, 12));
+            LinearLayout head = row(c);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            title = text(c, "", 16.5f, TEXT);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            minBtn = iconView(c, "minimize", 22, SUB);
+            minBtn.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 8));
+            minBtn.setBackground(ripple(rounded(0x00000000, dp(c, 10))));
+            minBtn.setContentDescription("Minimise");
+            minBtn.setVisibility(View.GONE);
+            minBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { setMinimised(true); } });
+            tooltip(minBtn, "Minimise: keep working while this runs");
+            head.addView(minBtn);
+            full.addView(head);
+            LinearLayout body = col(c);
+            body.setPadding(0, 0, dp(c, 10), 0);
+            pct = text(c, "", 30, TEXT);
+            pct.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             pct.setPadding(0, dp(c, 6), 0, 0);
-            card.addView(pct);
+            body.addView(pct);
+            bar = slimBar(c);
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, dp(c, 6));
+            bl.topMargin = dp(c, 8);
+            body.addView(bar, bl);
+            msg = text(c, "", 14, TEXT);
+            msg.setPadding(0, dp(c, 12), 0, 0);
+            body.addView(msg);
+            statsT = text(c, "", 12.5f, SUB);
+            statsT.setPadding(0, dp(c, 4), 0, 0);
+            statsT.setVisibility(View.GONE);
+            body.addView(statsT);
             buttons = row(c);
             buttons.setGravity(Gravity.END);
-            card.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
-            setContentView(card);
+            body.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
+            full.addView(body);
+            root.addView(full);
+
+            mini = col(c);
+            mini.setBackground(rounded(0xF2232326, dp(c, 22)));
+            mini.setPadding(dp(c, 16), dp(c, 10), dp(c, 16), dp(c, 10));
+            miniT = text(c, "", 13.5f, TEXT);
+            miniT.setSingleLine(true);
+            miniT.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mini.addView(miniT);
+            miniBar = slimBar(c);
+            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, dp(c, 4));
+            ml.topMargin = dp(c, 6);
+            mini.addView(miniBar, ml);
+            mini.setVisibility(View.GONE);
+            mini.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { setMinimised(false); } });
+            root.addView(mini);
+            setContentView(root);
             if (getWindow() != null) {
                 getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
-                getWindow().setLayout(Math.min(dp(c, 360), c.getResources().getDisplayMetrics().widthPixels - dp(c, 48)), -2);
+                getWindow().setLayout(Math.min(dp(c, 380), c.getResources().getDisplayMetrics().widthPixels - dp(c, 40)), -2);
             }
+            final android.os.Handler tick = new android.os.Handler(android.os.Looper.getMainLooper());
+            tick.post(new Runnable() { public void run() { if (!isShowing() && System.currentTimeMillis() - started > 2000) return; refreshStats(); tick.postDelayed(this, 1000); } });
         }
+
+        static android.widget.ProgressBar slimBar(Context c) {
+            android.widget.ProgressBar b = new android.widget.ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+            b.setMax(100);
+            b.setIndeterminate(true);
+            b.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            b.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            b.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF4A4A50));
+            return b;
+        }
+
+        /** Shows the minimise button; use for imports, downloads, and sends, which carry on while the app is used. */
+        Busy allowMinimise() { minBtn.setVisibility(View.VISIBLE); return this; }
+
+        void setMinimised(boolean on) {
+            minimised = on;
+            full.setVisibility(on ? View.GONE : View.VISIBLE);
+            mini.setVisibility(on ? View.VISIBLE : View.GONE);
+            android.view.Window w = getWindow();
+            if (w == null) return;
+            if (on) {
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                w.setGravity(Gravity.BOTTOM);
+                android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                lp.y = dp(getContext(), 90);
+                w.setAttributes(lp);
+            } else {
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                w.setGravity(Gravity.CENTER);
+                android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                lp.y = 0;
+                w.setAttributes(lp);
+            }
+            refreshMini();
+        }
+
+        @Override public void onBackPressed() { if (minBtn.getVisibility() == View.VISIBLE && !minimised) setMinimised(true); }
 
         void setMessage(CharSequence m) {
             String s = m == null ? "" : m.toString();
             java.util.regex.Matcher mt = java.util.regex.Pattern.compile("(\\d{1,3})\\s*%").matcher(s);
             if (mt.find()) {
                 int v = Math.min(100, Integer.parseInt(mt.group(1)));
-                bar.setIndeterminate(false);
-                bar.setProgress(v);
-                pct.setText(v + "% done");
-                s = s.substring(0, mt.start()).trim();
-            } else pct.setText("");
-            msg.setText(s);
+                percent = v;
+                bar.setIndeterminate(false); bar.setProgress(v);
+                miniBar.setIndeterminate(false); miniBar.setProgress(v);
+                pct.setText(v + "%");
+                pct.setVisibility(View.VISIBLE);
+                s = (s.substring(0, mt.start()) + s.substring(mt.end())).trim();
+            } else if (percent < 0) pct.setVisibility(View.GONE);
+            int nl = s.indexOf('\n');
+            String head = nl < 0 ? s : s.substring(0, nl).trim(), rest = nl < 0 ? "" : s.substring(nl + 1).trim();
+            title.setText(head);
+            msg.setText(rest);
+            msg.setVisibility(rest.isEmpty() ? View.GONE : View.VISIBLE);
+            refreshMini();
+        }
+
+        /** Items done of total (and bytes so far, for the speed); drives the bar and the stats line. */
+        void stats(long done, long total, long bytes, String unit) {
+            sDone = done; sTotal = total; sBytes = bytes; sUnit = unit;
+            if (total > 0) {
+                int v = (int) Math.min(100, done * 100 / total);
+                percent = v;
+                bar.setIndeterminate(false); bar.setProgress(v);
+                miniBar.setIndeterminate(false); miniBar.setProgress(v);
+                pct.setText(v + "%");
+                pct.setVisibility(View.VISIBLE);
+            }
+            refreshStats();
+        }
+
+        void refreshStats() {
+            String st = statsLine();
+            statsT.setText(st);
+            statsT.setVisibility(st.isEmpty() ? View.GONE : View.VISIBLE);
+            refreshMini();
+        }
+
+        void refreshMini() {
+            String t = title.getText().toString();
+            miniT.setText((percent >= 0 ? percent + "%  ·  " : "") + t + (sDone >= 0 && sTotal > 0 ? "  ·  " + sDone + " of " + sTotal : ""));
+        }
+
+        String statsLine() {
+            long ms = Math.max(1, System.currentTimeMillis() - started);
+            if (ms < 1500 && sDone < 0) return "";
+            StringBuilder b = new StringBuilder();
+            if (sDone >= 0 && sTotal > 0) {
+                long left = sTotal - sDone;
+                b.append(sDone).append(" of ").append(sTotal).append(' ').append(sUnit);
+                if (sBytes > 0) b.append("  ·  ").append(Library.fmtSize((long) (sBytes * 1000.0 / ms))).append("/s");
+                if (sDone > 0 && left > 0) {
+                    long eta = (long) (left * (ms / (double) sDone) / 1000);
+                    b.append("\n").append(left).append(" left, about ").append(eta < 60 ? eta + " s" : (eta / 60) + " min " + (eta % 60) + " s");
+                    b.append("  ·  ");
+                } else b.append("\n");
+            }
+            long sec = ms / 1000;
+            b.append(sec < 60 ? sec + " s" : (sec / 60) + " min " + (sec % 60) + " s").append(" so far");
+            return b.toString();
         }
 
         /** Pause / Resume: the label flips and p gets the new state. */

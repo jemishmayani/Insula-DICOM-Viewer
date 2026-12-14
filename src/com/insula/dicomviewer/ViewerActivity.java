@@ -259,6 +259,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         FrameLayout port = new FrameLayout(this);
         DicomView v = new DicomView(this);
         v.listener = this;
+        v.planeListener = new DicomView.PlaneListener() { public void onPlaneChip(DicomView d, int plane) { planeChip(d, plane); } };
         v.showBorder = true;
         v.overlay = !clean;
         v.scaleBar = Ui.prefs(this).getBoolean("scale_bar", true);
@@ -441,6 +442,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         views[k].showAnnotations = showAnn;
         views[k].showMeasures = showMeas;
         views[k].spine = spineShown ? Spine.cached(se.uid) : null;
+        setChips(views[k], se, -1);
         updateHeaders();
         updateStrip();
         if (link) syncFrom(views[active]);
@@ -744,9 +746,13 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     public void onActivated(DicomView v) { for (int k = 0; k < 4; k++) if (views[k] == v && k != active) setActive(k); }
 
     public void onIndexChanged(DicomView v) {
+        if (tileN > 0 && !syncing) {
+            int k = java.util.Arrays.asList(views).indexOf(v);
+            if (k >= 0 && k < tileN && seriesOf(v) == tileSeries) { setTileBase(v.index - k); return; }
+        }
         if (v == views[active]) {
             Library.Series se = seriesOf(v);
-            if (se != null) Library.prefetch(se.slices(), v.index, v.scrollDir);
+            if (se != null && !(v.prov instanceof PlaneProvider)) Library.prefetch(se.slices(), v.index, v.scrollDir);
             updateKey();
             if (dsaBar != null) dsaBar.indexChanged();
             if (link && !syncing) syncFrom(v);
@@ -818,6 +824,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     void applyHanging(String type) {
         List<Library.Study> all;
         synchronized (Library.class) { all = new ArrayList<>(Library.studies); }
+        if (applyUserHanging()) { Ui.toast(this, "Your default layout for " + hpLabel() + " studies."); return; }
         Hanging.Plan p = Hanging.plan(study, type, all, Platform.get().prefs("insula"));
         if (p.prior != null) startCompare(p.prior);
         else if (p.rows == 2 && p.cols == 2) { for (int i = 0; i < LAYOUTS.length; i++) if (LAYOUTS[i][0] == 2 && LAYOUTS[i][1] == 2) applyLayout(i); }
@@ -1113,6 +1120,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     }
 
     void startCompare(Library.Study other) {
+        tileN = 0;
         Library.Series cur = activeSeries();
         if (cur == null && !seriesList.isEmpty()) cur = seriesList.get(0);
         if (cur == null) return;
@@ -1169,6 +1177,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         qItem("nextf", "nextframe", "Next", new View.OnClickListener() { public void onClick(View v) { frameStep(1); } });
         qItem("dsa", "dsa", "DSA", new View.OnClickListener() { public void onClick(View v) { dsaBar.toggle(); } });
         qItem("compare", "compare", "Compare", new View.OnClickListener() { public void onClick(View v) { compare(); } });
+        qItem("mpr", "lay3v", "MPR", new View.OnClickListener() { public void onClick(View v) { mprInViewer(0, -1); } });
+        joinSplit("mpr", "mprarrow", null, "MPR options", new View.OnClickListener() { public void onClick(View v) { mprMenu(); } });
         qItem("vrt", "orbit", "3D Beta", new View.OnClickListener() { public void onClick(View v) { vrt(activeSeries()); } });
         qItem("layout", "lay4", "Layout", new View.OnClickListener() { public void onClick(View v) { pickLayout(); } });
         qItem("link", "link", "Link", new View.OnClickListener() { public void onClick(View v) { if (linkSwitch != null) linkSwitch.setChecked(!link); } });
@@ -1205,9 +1215,18 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
      * shows the loop speed and opens the speed panel.
      */
     void speedArrow() {
-        LinearLayout play = quickItems.get("play");
-        int at = quick.indexOfChild(play);
-        quick.removeView(play);
+        joinSplit("play", "speed", String.valueOf(fps), "Loop speed and mode", new View.OnClickListener() { public void onClick(View v) { speedPicker(); } });
+    }
+
+    /**
+     * Joins quick item mainKey with a new arrow part (arrowKey) into one split button: an outlined, lightly filled
+     * box with a thin line between the parts. The arrow points up because its panel opens upwards; value, if given,
+     * shows under it (the loop speed, say).
+     */
+    void joinSplit(String mainKey, String arrowKey, String value, String tip, View.OnClickListener onArrow) {
+        LinearLayout main = quickItems.get(mainKey);
+        int at = quick.indexOfChild(main);
+        quick.removeView(main);
         LinearLayout group = Ui.row(this);
         GradientDrawable box = new GradientDrawable();
         box.setColor(0xFF2E2E32);
@@ -1215,7 +1234,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         box.setCornerRadius(Ui.dp(this, 12));
         group.setBackground(box);
         group.setPadding(Ui.dp(this, 1), Ui.dp(this, 1), Ui.dp(this, 1), Ui.dp(this, 1));
-        group.addView(play, new LinearLayout.LayoutParams(Ui.dp(this, 56), ViewGroup.LayoutParams.MATCH_PARENT));
+        group.addView(main, new LinearLayout.LayoutParams(Ui.dp(this, 56), ViewGroup.LayoutParams.MATCH_PARENT));
         View line = new View(this);
         line.setBackgroundColor(0xFF55555C);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Math.max(1, Ui.dp(this, 1)), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -1225,22 +1244,54 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         t.setGravity(Gravity.CENTER_HORIZONTAL);
         t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
         t.addView(Ui.iconView(this, "chevronu", 18, Ui.TEXT));
-        TextView tv = Ui.text(this, String.valueOf(fps), 11, Ui.VALUE);
+        TextView tv = Ui.text(this, value == null ? "" : value, 11, Ui.VALUE);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setPadding(0, Ui.dp(this, 4), 0, 0);
         t.addView(tv);
-        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { speedPicker(); } });
-        t.setContentDescription("Loop speed");
-        Ui.tooltip(t, "Loop speed and mode");
+        t.setOnClickListener(onArrow);
+        t.setContentDescription(tip);
+        Ui.tooltip(t, tip);
         t.setBackground(Ui.ripple(sideRound(0x00000000, false)));
-        group.addView(t, new LinearLayout.LayoutParams(Ui.dp(this, 36), ViewGroup.LayoutParams.MATCH_PARENT));
+        group.addView(t, new LinearLayout.LayoutParams(Ui.dp(this, 34), ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         glp.setMargins(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
         quick.addView(group, at, glp);
-        quickItems.put("speed", t);
-        grouped.add("play");
-        setQuickOn("play", loop);
+        quickItems.put(arrowKey, t);
+        grouped.add(mainKey);
+        setQuickOn(mainKey, false);
+    }
+
+    /** A short list that opens upwards from a bottom-bar arrow, like the speed panel. */
+    void upMenu(View anchor, String title, final List<String> labels, final List<Runnable> acts) {
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 8));
+        box.setBackground(Ui.rounded(0xF7232326, Ui.dp(this, 14)));
+        TextView tt = Ui.text(this, title, 13, Ui.SUB);
+        tt.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 6));
+        box.addView(tt);
+        int w = Math.min(getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 24), Ui.dp(this, 330));
+        final android.widget.PopupWindow pw = new android.widget.PopupWindow(box, w, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        for (int i = 0; i < labels.size(); i++) {
+            final int fi = i;
+            String l = labels.get(i);
+            if (l.equals("-")) { View d = new View(this); d.setBackgroundColor(Ui.LINE); LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); dl.setMargins(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4)); box.addView(d, dl); continue; }
+            TextView it = Ui.text(this, l, 15, Ui.TEXT);
+            it.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11));
+            it.setBackground(Ui.ripple(Ui.rounded(0x00000000, Ui.dp(this, 8))));
+            it.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pw.dismiss(); acts.get(fi).run(); } });
+            box.addView(it);
+        }
+        pw.setElevation(Ui.dp(this, 12));
+        pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        pw.setOutsideTouchable(true);
+        box.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        int[] loc = new int[2];
+        anchor.getLocationInWindow(loc);
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int x = Math.max(Ui.dp(this, 12), Math.min(sw - w - Ui.dp(this, 12), loc[0] + anchor.getWidth() / 2 - w / 2));
+        int y = Math.max(Ui.dp(this, 30), loc[1] - box.getMeasuredHeight() - Ui.dp(this, 8));
+        pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
     }
 
     final java.util.Set<String> grouped = new java.util.HashSet<>();
@@ -1279,6 +1330,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         DicomView av = views[active];
         boolean dsaOk = av.prov != null && Dsa.applicable(DsaBar.base(av));
         quickItems.get("dsa").setVisibility(dsaOk ? View.VISIBLE : View.GONE);
+        ((View) quickItems.get("mpr").getParent()).setVisibility(reformattable(seriesOf(av)) || av.prov instanceof PlaneProvider ? View.VISIBLE : View.GONE);
+        setQuickOn("mpr", av.prov instanceof PlaneProvider);
         setQuickOn("dsa", DsaBar.on(av));
         // Window presets appear while the brightness tool is in use.
         if (presetScroll != null) {
@@ -1288,11 +1341,198 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         }
     }
 
+    /**
+     * The layout panel: Series (viewports of different series), Images (consecutive images of one series side by
+     * side, scrolled together), Study (this study beside the patient's other studies), MPR, and your default layout
+     * for this kind of study.
+     */
     void pickLayout() {
-        String[] names = {"Single", "Two stacked", "Two side by side", "Three stacked", "Three in a row", "Grid of four"};
-        Ui.choices(this, "Layout", null, LAYOUT_ICONS, names, new Ui.OnChoice() {
-            public void choose(int i) { applyLayout(i); }
-        }).show();
+        final AlertDialog[] dlg = new AlertDialog[1];
+        LinearLayout c = Ui.col(this);
+        int p = Ui.dp(this, 18);
+        c.setPadding(p, Ui.dp(this, 8), p, Ui.dp(this, 4));
+        final boolean wide = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+
+        layoutSection(c, "Series", "Different series in each viewport");
+        LinearLayout r1 = Ui.row(this);
+        for (int i = 0; i < LAYOUTS.length; i++) {
+            final int k = i;
+            r1.addView(layoutTile(LAYOUT_ICONS[i], null, tileN == 0 && layout == i && !(views[active].prov instanceof PlaneProvider), new Runnable() { public void run() { dlg[0].dismiss(); tileN = 0; applyLayout(k); } }),
+                    new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1));
+        }
+        c.addView(r1);
+
+        layoutSection(c, "Images", "Consecutive images of this series, scrolled together");
+        LinearLayout r2 = Ui.row(this);
+        final int[][] tiles = wide ? new int[][]{{1, 2}, {1, 3}, {2, 2}} : new int[][]{{2, 1}, {3, 1}, {2, 2}};
+        for (final int[] t : tiles) {
+            r2.addView(layoutTile(layoutIcon(t[0], t[1]), t[0] * t[1] + " images", tileN == t[0] * t[1], new Runnable() { public void run() { dlg[0].dismiss(); tileImages(t[0], t[1]); } }),
+                    new LinearLayout.LayoutParams(0, Ui.dp(this, 64), 1));
+        }
+        c.addView(r2);
+
+        layoutSection(c, "Study", "This study beside the patient's other studies");
+        LinearLayout r3 = Ui.row(this);
+        r3.addView(layoutTile(wide ? "lay2h" : "lay2v", "2 studies", false, new Runnable() { public void run() { dlg[0].dismiss(); studyGrid(wide ? 1 : 2, wide ? 2 : 1); } }), new LinearLayout.LayoutParams(0, Ui.dp(this, 64), 1));
+        r3.addView(layoutTile("lay4", "4 studies", false, new Runnable() { public void run() { dlg[0].dismiss(); studyGrid(2, 2); } }), new LinearLayout.LayoutParams(0, Ui.dp(this, 64), 1));
+        if (reformattable(activeSeries())) {
+            r3.addView(layoutTile(wide ? "lay3h" : "lay3v", "MPR 3 planes", false, new Runnable() { public void run() { dlg[0].dismiss(); mprInViewer(0, -1); } }), new LinearLayout.LayoutParams(0, Ui.dp(this, 64), 1));
+        }
+        c.addView(r3);
+
+        layoutSection(c, "Default for " + hpLabel() + " studies", null);
+        LinearLayout r4 = Ui.row(this);
+        Button save = Ui.btn(this, "Save as default", new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); saveHanging(); } });
+        Button reload = Ui.btn(this, "Reload", new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); if (!applyUserHanging()) Ui.toast(ViewerActivity.this, "No default saved for " + hpLabel() + " studies yet."); } });
+        r4.addView(save, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+        r4.addView(reload, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (!Ui.prefs(this).getString("hp_user_" + hpKey(), "").isEmpty()) {
+            Button forget = Ui.btn(this, "Forget", new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); Ui.prefs(ViewerActivity.this).edit().remove("hp_user_" + hpKey()).apply(); Ui.toast(ViewerActivity.this, "Default layout forgotten."); } });
+            r4.addView(forget, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        c.addView(r4);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(c);
+        dlg[0] = new AlertDialog.Builder(this).setTitle("Layout").setView(sv).setNegativeButton("Close", null).show();
+    }
+
+    String layoutIcon(int r, int c) {
+        if (r == 1 && c == 1) return "lay1";
+        if (r == 2 && c == 1) return "lay2v";
+        if (r == 1 && c == 2) return "lay2h";
+        if (r == 3 && c == 1) return "lay3v";
+        if (r == 1 && c == 3) return "lay3h";
+        return "lay4";
+    }
+
+    void layoutSection(LinearLayout c, String title, String sub) {
+        TextView t = Ui.text(this, title, 14, Ui.TEXT);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setPadding(0, Ui.dp(this, 12), 0, sub == null ? Ui.dp(this, 6) : 0);
+        c.addView(t);
+        if (sub != null) { TextView s2 = Ui.text(this, sub, 12, Ui.SUB); s2.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 6)); c.addView(s2); }
+    }
+
+    View layoutTile(String icon, String label, boolean on, final Runnable r) {
+        LinearLayout t = Ui.col(this);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? Ui.BTN_ON : 0xFF2E2E32);
+        g.setStroke(Math.max(1, Ui.dp(this, 1)), on ? Ui.BTN_ON : 0xFF55555C);
+        g.setCornerRadius(Ui.dp(this, 10));
+        t.setBackground(Ui.ripple(g));
+        t.addView(Ui.iconView(this, icon, 24, Ui.TEXT));
+        if (label != null) { TextView l = Ui.text(this, label, 11, on ? Ui.TEXT : Ui.SUB); l.setSingleLine(true); l.setPadding(0, Ui.dp(this, 3), 0, 0); t.addView(l); }
+        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
+        FrameLayout f = new FrameLayout(this);
+        f.setPadding(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));
+        f.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return f;
+    }
+
+    int layoutFor(int r, int c) {
+        for (int i = 0; i < LAYOUTS.length; i++) if (LAYOUTS[i][0] == r && LAYOUTS[i][1] == c) return i;
+        return 0;
+    }
+
+    // ---------------- image tiles ----------------
+    int tileN;
+    Library.Series tileSeries;
+
+    void tileImages(int r, int c) {
+        Library.Series se = activeSeries();
+        if (se == null) return;
+        int start = views[active].index;
+        tileN = 0;
+        for (int k = 0; k < r * c; k++) views[k].setProvider(null, 0);
+        int l = layoutFor(r, c);
+        applyLayout(l);
+        if (r * c == 1) return;
+        tileSeries = se;
+        tileN = r * c;
+        if (linkSwitch != null) linkSwitch.setChecked(false);
+        link = false;
+        for (int k = 0; k < tileN; k++) {
+            load(k, se);
+            if (k > 0) views[k].planeChips = false;
+        }
+        setTileBase(start);
+        setActive(0);
+        updateQuick();
+        Ui.toast(this, "Image tiles: " + tileN + " consecutive images. Scrolling moves them together; choose a Series layout to go back.");
+    }
+
+    void setTileBase(int base) {
+        int n = views[0].count();
+        base = Math.max(0, Math.min(Math.max(0, n - tileN), base));
+        syncing = true;
+        for (int k = 0; k < tileN; k++) { int i = Math.min(n - 1, base + k); if (views[k].index != i) views[k].setIndex(i); }
+        syncing = false;
+        updateRefs();
+    }
+
+    /** This study and up to r × c − 1 other studies of the patient, newest first, each with its best-matching series. */
+    void studyGrid(int r, int c) {
+        tileN = 0;
+        Library.Series cur = activeSeries();
+        if (cur == null && !seriesList.isEmpty()) cur = seriesList.get(0);
+        if (cur == null) return;
+        List<Library.Study> all;
+        synchronized (Library.class) { all = new ArrayList<>(Library.studies); }
+        List<Library.Study> others = Compare.related(study, all);
+        Collections.sort(others, new java.util.Comparator<Library.Study>() { public int compare(Library.Study a, Library.Study b) { return (b.date + b.time).compareTo(a.date + a.time); } });
+        int n = r * c;
+        if (others.isEmpty()) { Ui.toast(this, "The library has no other studies of this patient. Import a prior study to compare."); return; }
+        for (int k = 0; k < n; k++) views[k].setProvider(null, 0);
+        applyLayout(layoutFor(r, c));
+        load(0, cur);
+        int k = 1;
+        for (Library.Study o : others) {
+            if (k >= n) break;
+            Library.Series match = Compare.bestMatch(cur, o);
+            if (match != null) load(k++, match);
+        }
+        setActive(0);
+        if (linkSwitch != null) linkSwitch.setChecked(true);
+        link = true;
+        syncFrom(views[0]);
+        updateHeaders();
+        updateQuick();
+    }
+
+    // ---------------- your default layouts ----------------
+    String hpKey() {
+        Library.Series se = activeSeries();
+        return (se == null ? "" : se.modality) + "|" + (studyType == null ? "" : studyType);
+    }
+
+    String hpLabel() {
+        Library.Series se = activeSeries();
+        String t = studyType == null || studyType.isEmpty() || StudyType.GENERAL.equals(studyType) ? "" : " " + shortName(studyType);
+        return (se == null ? "" : se.modality) + t;
+    }
+
+    void saveHanging() {
+        String v;
+        boolean mprShown = false;
+        for (int k = 0; k < visibleCount(); k++) if (views[k].prov instanceof PlaneProvider) mprShown = true;
+        int r = LAYOUTS[layout][0], c = LAYOUTS[layout][1];
+        if (tileN > 0) v = "tiles:" + r + "x" + c;
+        else if (mprShown) v = "mpr:" + visibleCount();
+        else v = "grid:" + r + "x" + c;
+        Ui.prefs(this).edit().putString("hp_user_" + hpKey(), v).apply();
+        Ui.toast(this, "Saved: " + hpLabel() + " studies open like this from now on.");
+    }
+
+    boolean applyUserHanging() {
+        String v = Ui.prefs(this).getString("hp_user_" + hpKey(), "");
+        if (v.isEmpty()) return false;
+        try {
+            if (v.startsWith("tiles:")) { String[] rc = v.substring(6).split("x"); tileImages(Integer.parseInt(rc[0]), Integer.parseInt(rc[1])); }
+            else if (v.startsWith("mpr:")) mprInViewer(Integer.parseInt(v.substring(4)) >= 3 ? 0 : 2, -1);
+            else { String[] rc = v.substring(5).split("x"); tileN = 0; applyLayout(layoutFor(Integer.parseInt(rc[0]), Integer.parseInt(rc[1]))); }
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     void resetAll() {
@@ -1675,6 +1915,178 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         if (se == null) return;
         if (se.slices().size() < 10) { Ui.toast(this, "3D needs a stack of at least 10 slices. Choose a series with more images."); return; }
         startActivity(new Intent(this, VrtActivity.class).putExtra(VrtActivity.EXTRA_SERIES, se.uid));
+    }
+
+    // ---------------- MPR in the viewer ----------------
+    Volume mprVol;
+    Library.Series mprVolSeries;
+
+    static boolean reformattable(Library.Series se) {
+        if (se == null || se.slices().size() < 20) return false;
+        String m = se.modality;
+        return !"US".equals(m) && !"XA".equals(m) && !"RF".equals(m) && !"CR".equals(m) && !"DX".equals(m) && !"MG".equals(m);
+    }
+
+    void setChips(DicomView v, Library.Series se, int plane) {
+        v.planeChips = reformattable(se) && Ui.prefs(this).getBoolean("plane_chips", true);
+        v.planeAcquired = se == null ? -1 : PlaneProvider.acquired(se);
+        v.planeNow = plane >= 0 ? plane : v.planeAcquired;
+    }
+
+    interface VolReady { void ready(Volume v); }
+
+    /** Builds (or reuses) the volume of a series in the background, then runs then on the UI thread. */
+    void withVolume(final Library.Series se, final VolReady then) {
+        if (mprVol != null && mprVolSeries == se) { then.ready(mprVol); return; }
+        final Ui.Busy b = new Ui.Busy(this);
+        b.setMessage("Preparing MPR…");
+        b.setCancelable(false);
+        b.show();
+        new Thread() {
+            public void run() {
+                Volume v = null;
+                String err = null;
+                try {
+                    mprVol = null; mprVolSeries = null;
+                    v = Volume.build(se, new Library.Progress() {
+                        public void update(final int done, final int total, String msg) {
+                            h.post(new Runnable() { public void run() { b.setMessage("Preparing MPR: reading " + done + " of " + total + "  " + (done * 100 / Math.max(1, total)) + "%"); } });
+                        }
+                    });
+                } catch (OutOfMemoryError e) { Library.clearCache(); err = "Not enough memory for MPR of this series on this phone."; }
+                catch (Exception e) { err = Ui.friendly(e); }
+                final Volume fv = v;
+                final String fe = err;
+                h.post(new Runnable() {
+                    public void run() {
+                        try { b.dismiss(); } catch (Exception ignored) { }
+                        if (fe != null || fv == null) { Ui.toast(ViewerActivity.this, fe == null ? "This series can't be reformatted." : fe); return; }
+                        mprVol = fv; mprVolSeries = se;
+                        then.ready(fv);
+                    }
+                });
+            }
+        }.start();
+    }
+
+    /** Shows a series in viewport k in a plane: the original stack, or a reformat centred on the patient point at. */
+    void showPlane(final int k, final Library.Series se, final int plane, final double[] at) {
+        if (se == null) return;
+        if (plane == PlaneProvider.acquired(se)) {
+            load(k, se);
+            if (at != null) views[k].setIndex(nearestSlice(se, at));
+            return;
+        }
+        withVolume(se, new VolReady() {
+            public void ready(Volume vol) {
+                PlaneProvider pp = new PlaneProvider(se, vol, plane);
+                DicomView v = views[k];
+                v.setProvider(pp, at != null ? pp.indexFor(at) : pp.count() / 2);
+                v.setTool(tool);
+                v.showAnnotations = showAnn; v.showMeasures = showMeas; v.triMark = null;
+                v.spine = spineShown ? Spine.cached(se.uid) : null;
+                setChips(v, se, plane);
+                updateHeaders();
+                updateRefs();
+                if (k == active) updateQuick();
+            }
+        });
+    }
+
+    int nearestSlice(Library.Series se, double[] p) {
+        List<Library.SliceRef> sl = se.slices();
+        int best = 0; double bd = Double.MAX_VALUE;
+        for (int i = 0; i < sl.size(); i++) {
+            double[] q = sl.get(i).geo().pos, o = sl.get(i).geo().orient;
+            if (q == null || o == null) continue;
+            double nx = o[1] * o[5] - o[2] * o[4], ny = o[2] * o[3] - o[0] * o[5], nz = o[0] * o[4] - o[1] * o[3];
+            double d = Math.abs((p[0] - q[0]) * nx + (p[1] - q[1]) * ny + (p[2] - q[2]) * nz);
+            if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+
+    double[] centreOf(DicomView v) {
+        if (v.prov == null || v.img == null) return null;
+        double[] pos = v.prov.position(v.index), o = v.prov.orientation(v.index);
+        if (pos == null || o == null) return null;
+        double cx = v.img.w / 2.0 * v.img.colSp, cy = v.img.h / 2.0 * v.img.rowSp;
+        return new double[]{pos[0] + o[0] * cx + o[3] * cy, pos[1] + o[1] * cx + o[4] * cy, pos[2] + o[2] * cx + o[5] * cy};
+    }
+
+    void planeChip(DicomView v, int plane) {
+        int k = java.util.Arrays.asList(views).indexOf(v);
+        Library.Series se = seriesOf(v);
+        if (k < 0 || se == null || plane == v.planeNow) return;
+        setActive(k);
+        showPlane(k, se, plane, centreOf(v));
+    }
+
+    /**
+     * MPR in the viewer. mode 0: the original beside its other two planes; 1: the original and one plane (pick);
+     * 2: the two other planes only; 3: the active viewport switches to one plane (pick). Stacked on a phone held
+     * upright, side by side when it's turned.
+     */
+    void mprInViewer(final int mode, final int pick) {
+        final Library.Series se = activeSeries();
+        if (!reformattable(se)) { Ui.toast(this, "MPR needs a CT, MR, or nuclear medicine stack of at least 20 slices."); return; }
+        final int acq = PlaneProvider.acquired(se);
+        final int[] others = new int[2];
+        for (int p = 0, j = 0; p < 3; p++) if (p != acq) others[j++] = p;
+        final double[] at = centreOf(views[active]);
+        withVolume(se, new VolReady() {
+            public void ready(Volume vol) {
+                if (mode == 3) { showPlane(active, se, pick, at); return; }
+                boolean wide = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+                int n = mode == 0 ? 3 : 2;
+                for (int k = 0; k < n; k++) views[k].setProvider(null, 0);
+                applyLayout(n == 3 ? (wide ? 4 : 3) : (wide ? 2 : 1));
+                if (mode == 0) { showPlane(0, se, acq, at); showPlane(1, se, others[0], at); showPlane(2, se, others[1], at); }
+                else if (mode == 1) { showPlane(0, se, acq, at); showPlane(1, se, pick, at); }
+                else { showPlane(0, se, others[0], at); showPlane(1, se, others[1], at); }
+                setActive(0);
+                if (Ui.prefs(ViewerActivity.this).getBoolean("mpr_tip", true)) {
+                    Ui.prefs(ViewerActivity.this).edit().putBoolean("mpr_tip", false).apply();
+                    Ui.toast(ViewerActivity.this, "MPR: the A, C, S buttons on each image switch its plane. Tri links the planes. Advanced MPR has oblique planes, slabs, and curved MPR.");
+                }
+            }
+        });
+    }
+
+    /** The MPR arrow: how many planes, which ones, the plane buttons, and Advanced MPR. */
+    void mprMenu() {
+        final Library.Series se = activeSeries();
+        if (!reformattable(se)) { Ui.toast(this, "MPR needs a CT, MR, or nuclear medicine stack of at least 20 slices."); return; }
+        final int acq = PlaneProvider.acquired(se);
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> acts = new ArrayList<>();
+        labels.add("Original + the other 2 planes (3 views)"); acts.add(new Runnable() { public void run() { mprInViewer(0, -1); } });
+        for (int p = 0; p < 3; p++) {
+            if (p == acq) continue;
+            final int fp = p;
+            labels.add("Original + " + PlaneProvider.NAMES[p].toLowerCase(Locale.ROOT) + " (2 views)");
+            acts.add(new Runnable() { public void run() { mprInViewer(1, fp); } });
+        }
+        labels.add("The other 2 planes only"); acts.add(new Runnable() { public void run() { mprInViewer(2, -1); } });
+        for (int p = 0; p < 3; p++) {
+            final int fp = p;
+            labels.add("This image: " + PlaneProvider.NAMES[p] + (p == acq ? " (original)" : ""));
+            acts.add(new Runnable() { public void run() { mprInViewer(3, fp); } });
+        }
+        final boolean chips = Ui.prefs(this).getBoolean("plane_chips", true);
+        labels.add((chips ? "✓ " : "") + "Plane buttons (A, C, S) on images");
+        acts.add(new Runnable() { public void run() {
+            Ui.prefs(ViewerActivity.this).edit().putBoolean("plane_chips", !chips).apply();
+            for (DicomView d : views) if (d != null) { Library.Series s2 = seriesOf(d); if (s2 != null) d.planeChips = !chips && reformattable(s2); d.invalidate(); }
+        } });
+        labels.add("Advanced MPR (oblique, slabs, curved)…"); acts.add(new Runnable() { public void run() { mpr(se); } });
+        // Separators between the groups.
+        int seps = 0;
+        int ix = labels.indexOf("The other 2 planes only") + 1;
+        labels.add(ix, "-"); acts.add(ix, null);
+        ix = labels.indexOf(labels.get(labels.size() - 2));
+        labels.add(ix, "-"); acts.add(ix, null);
+        upMenu(quickItems.get("mprarrow"), "MPR", labels, acts);
     }
 
     void mpr(Library.Series se) {

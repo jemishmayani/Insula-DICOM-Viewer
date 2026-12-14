@@ -136,6 +136,14 @@ public class DicomView extends View {
     };
     public boolean showAnnotations = true, showMeasures = true;
     public float topInset;
+    /** A, C, S buttons that switch this viewport between axial, coronal, and sagittal (MPR in the viewer). */
+    public boolean planeChips;
+    public int planeNow = -1, planeAcquired = -1;
+    final android.graphics.RectF[] chipRects = new android.graphics.RectF[3];
+    int chipDown = -1;
+    /** Receives taps on the plane buttons. */
+    public interface PlaneListener { void onPlaneChip(DicomView v, int plane); }
+    public PlaneListener planeListener;
     /** Cross-reference lines from other viewports, in this image's pixel coordinates (x1,y1,x2,y2). */
     public final List<float[]> refLines = new ArrayList<>();
     final Paint refPaint = new Paint(Paint.ANTI_ALIAS_FLAG), valueP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -554,6 +562,15 @@ public class DicomView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) { stopFling(); touching = true; if (listener != null) listener.onActivated(this); }
+        if (a == MotionEvent.ACTION_DOWN) chipDown = chipAt(e.getX(), e.getY());
+        if (chipDown >= 0) {
+            if (a == MotionEvent.ACTION_UP) {
+                int hit = chipAt(e.getX(), e.getY());
+                if (hit == chipDown && planeListener != null) planeListener.onPlaneChip(this, hit);
+                chipDown = -1; touching = false;
+            } else if (a == MotionEvent.ACTION_CANCEL) { chipDown = -1; touching = false; }
+            return true;
+        }
         if (scrubbing || (a == MotionEvent.ACTION_DOWN && inScrubZone(e.getX(), e.getY()))) {
             scrubbing = a != MotionEvent.ACTION_UP && a != MotionEvent.ACTION_CANCEL;
             if (a == MotionEvent.ACTION_DOWN) interacting = true;
@@ -941,6 +958,7 @@ public class DicomView extends View {
             }
             text.setAlpha(255);
             if (img != null) drawOrientation(c);
+            if (planeChips && img != null && !exporting) drawPlaneChips(c, pad, lh);
             if (scaleBar && img != null && !exporting) drawScaleBar(c, W, H);
             Set<Integer> keys = prov.keyImages();
             if (keys != null && keys.contains(index)) {
@@ -1201,6 +1219,40 @@ public class DicomView extends View {
             c.drawLine(q[0] - arm, q[1], q[0] - r + 3 * dp, q[1], tp); c.drawLine(q[0] + r - 3 * dp, q[1], q[0] + arm, q[1], tp);
             c.drawLine(q[0], q[1] - arm, q[0], q[1] - r + 3 * dp, tp); c.drawLine(q[0], q[1] + r - 3 * dp, q[0], q[1] + arm, tp);
         }
+    }
+
+    void drawPlaneChips(Canvas c, float pad, float lh) {
+        float y = topInset + pad + (label != null ? lh : 0) + 4 * dp, x = pad, w = 34 * dp, h = 28 * dp;
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTextSize(13 * dp);
+        tp.setFakeBoldText(true);
+        tp.setTextAlign(Paint.Align.CENTER);
+        tp.setColor(0xFFFFFFFF);
+        String[] tx = {"A", "C", "S"};
+        for (int i = 0; i < 3; i++) {
+            android.graphics.RectF r = new android.graphics.RectF(x + i * (w + 6 * dp), y, x + i * (w + 6 * dp) + w, y + h);
+            chipRects[i] = r;
+            boolean on = i == planeNow;
+            bg.setStyle(Paint.Style.FILL);
+            bg.setColor(on ? Ui.ACCENT : 0xC8141416);
+            c.drawRoundRect(r, 8 * dp, 8 * dp, bg);
+            bg.setStyle(Paint.Style.STROKE);
+            bg.setStrokeWidth(Math.max(1, dp));
+            bg.setColor(on ? Ui.ACCENT : 0x55FFFFFF);
+            c.drawRoundRect(r, 8 * dp, 8 * dp, bg);
+            c.drawText(tx[i], r.centerX(), r.centerY() - (tp.ascent() + tp.descent()) / 2, tp);
+            if (i == planeAcquired) { bg.setStyle(Paint.Style.FILL); bg.setColor(0xFFFFD54F); c.drawCircle(r.right - 6 * dp, r.top + 6 * dp, 2.5f * dp, bg); }
+        }
+    }
+
+    /** The plane button under (x, y), with a little slack around each for fingers, or -1. */
+    int chipAt(float x, float y) {
+        if (!planeChips || img == null || !overlay) return -1;
+        for (int i = 0; i < 3; i++) {
+            android.graphics.RectF r = chipRects[i];
+            if (r != null && x >= r.left - 3 * dp && x <= r.right + 3 * dp && y >= r.top - 8 * dp && y <= r.bottom + 8 * dp) return i;
+        }
+        return -1;
     }
 
     void drawSpine(Canvas c) {

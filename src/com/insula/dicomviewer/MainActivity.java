@@ -578,6 +578,7 @@ public class MainActivity extends BaseActivity {
 
     void importUris(final List<Uri> given, final Uri tree) {
         pd = progress(tree != null ? "Scanning folder…" : "Importing…");
+        pd.allowMinimise();
         new Thread() {
             public void run() {
                 final int[] st = new int[3];
@@ -596,7 +597,7 @@ public class MainActivity extends BaseActivity {
                         if (in != null) { Library.importStream(in, st, null, manifests); in.close(); }
                     } catch (Throwable e) { st[1]++; }
                     final int kk = k;
-                    if (k % 5 == 0 || k == total) h.post(new Runnable() { public void run() { if (pd != null) pd.setMessage("Importing " + kk + " of " + total + "\n" + st[0] + " images added"); } });
+                    if (k % 5 == 0 || k == total) h.post(new Runnable() { public void run() { if (pd != null) { pd.setMessage("Importing\n" + st[0] + " images added" + (st[2] > 0 ? ", " + st[2] + " already in library" : "")); pd.stats(kk, total, 0, "files"); } } });
                 }
                 final StringBuilder extra = new StringBuilder();
                 for (byte[] m : manifests) { String r = Backup.applyManifest(MainActivity.this, m); if (!r.isEmpty()) extra.append(" ").append(r).append("."); }
@@ -857,13 +858,14 @@ public class MainActivity extends BaseActivity {
         pd.setCancelable(false);
         pd.setButton(DialogInterface.BUTTON_NEGATIVE, "Cancel", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { ctl.cancel = true; } });
         pd.addPause(new Ui.Busy.OnPause() { public void paused(boolean on) { ctl.paused = on; } });
+        pd.allowMinimise();
         pd.show();
         final long t0 = System.currentTimeMillis();
         new Thread() {
             public void run() {
                 final Stow.Result r = Stow.send(prof, files, ctl, new Library.Progress() {
                     public void update(final int d, final int t, String m) {
-                        a.ui.post(new Runnable() { public void run() { pd.setMessage("Sending to " + prof.name + "\n" + d + " of " + t + " images " + (d * 100 / Math.max(1, t)) + "%"); } });
+                        a.ui.post(new Runnable() { public void run() { pd.setMessage("Sending to " + prof.name); pd.stats(d, t, 0, "images"); } });
                     }
                 });
                 long secs = Math.max(1, (System.currentTimeMillis() - t0) / 1000);

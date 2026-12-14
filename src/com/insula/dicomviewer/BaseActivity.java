@@ -17,6 +17,7 @@ import android.os.Looper;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.util.List;
 import java.util.ArrayList;
 import android.net.Uri;
@@ -295,5 +296,29 @@ public class BaseActivity extends Activity {
                 });
             }
         }.start();
+    }
+
+    interface OnPassword { void password(char[] pw); }
+
+    /** Optional AES-256 password for an exported ZIP; pw is empty for an ordinary ZIP. Nothing happens on Cancel. */
+    void askZipPassword(final OnPassword then) {
+        LinearLayout c = Ui.col(this);
+        int p = Ui.dp(this, 20);
+        c.setPadding(p, Ui.dp(this, 4), p, 0);
+        TextView t = Ui.text(this, "To protect the ZIP with a password (AES-256: opens in Windows, 7-Zip, and macOS), type it twice. Leave both empty for an ordinary ZIP. Send the password separately.", 14, Ui.SUB);
+        c.addView(t);
+        final android.widget.EditText a = Ui.field(this, "Password"), b = Ui.field(this, "Again");
+        int type = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        a.setInputType(type); b.setInputType(type);
+        c.addView(a); c.addView(b);
+        new android.app.AlertDialog.Builder(this).setTitle("Password (optional)").setView(c)
+                .setPositiveButton("Export", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        String x = a.getText().toString(), y = b.getText().toString();
+                        if (!x.equals(y)) { Ui.toast(BaseActivity.this, "The passwords don't match. Export again."); return; }
+                        if (!x.isEmpty() && x.length() < 6) { Ui.toast(BaseActivity.this, "Use at least 6 characters, or leave the password empty."); return; }
+                        then.password(x.toCharArray());
+                    }
+                }).setNegativeButton("Cancel", null).show();
     }
 }

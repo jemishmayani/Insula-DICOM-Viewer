@@ -97,7 +97,28 @@ public final class Anonymizer {
     }
 
     /** @return number of files written; warn[0] set true if any image declares burned-in annotation. */
-    public static int writeZip(List<File> files, File out, boolean[] warn, Library.Progress p) throws Exception {
+    public static int writeZip(List<File> files, File out, boolean[] warn, Library.Progress p) throws Exception { return writeZip(files, out, warn, p, null); }
+
+    /** As writeZip, encrypted with AES-256 when password is given (WinZip AE-2; opens in Windows, 7-Zip, macOS). */
+    public static int writeZip(List<File> files, File out, boolean[] warn, Library.Progress p, char[] password) throws Exception {
+        if (password != null && password.length > 0) {
+            AesZip z = new AesZip(new java.io.BufferedOutputStream(new FileOutputStream(out)), password);
+            int n = 0, i = 0;
+            try {
+                for (File f : files) {
+                    i++;
+                    byte[] data = Library.readFile(f);
+                    Dicom.DataSet ds;
+                    try { ds = Dicom.parse(data); } catch (Exception e) { continue; }
+                    if (ds.deflated) continue;
+                    scrub(ds);
+                    if ("YES".equalsIgnoreCase(ds.getString(0x00280301))) warn[0] = true;
+                    z.put(String.format("IMG%05d.dcm", ++n), data);
+                    if (p != null) p.update(i, files.size(), "Anonymizing and encrypting");
+                }
+            } finally { z.close(); }
+            return n;
+        }
         ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out));
         int n = 0, i = 0;
         try {

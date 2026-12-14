@@ -2212,12 +2212,14 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 .setMessage(Notices.ANONYMIZE.brief)
                 .setPositiveButton("Export", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
-                        MainActivity.burnedInCheck(ViewerActivity.this, se.images, new MainActivity.Picked() { public void picked(List<Library.ImageInfo> l) { runAnon(se, l); } });
+                        MainActivity.burnedInCheck(ViewerActivity.this, se.images, new MainActivity.Picked() {
+                            public void picked(final List<Library.ImageInfo> l) { askZipPassword(new OnPassword() { public void password(char[] pw) { runAnon(se, l, pw); } }); }
+                        });
                     }
                 }).setNegativeButton("Cancel", null).show();
     }
 
-    void runAnon(final Library.Series se, final List<Library.ImageInfo> imgs) {
+    void runAnon(final Library.Series se, final List<Library.ImageInfo> imgs, final char[] pw) {
                         pd = new Ui.Busy(ViewerActivity.this);
                         pd.setMessage("Anonymizing…");
                         pd.setCancelable(false);
@@ -2227,7 +2229,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                                 final File out = new File(Library.exportDir, "anonymized_" + stamp() + ".zip");
                                 final boolean[] warn = {false};
                                 int n = 0;
-                                try { n = Anonymizer.writeZip(MainActivity.fileList(imgs), out, warn, null); } catch (Exception ignored) { }
+                                try { n = Anonymizer.writeZip(MainActivity.fileList(imgs), out, warn, null, pw.length > 0 ? pw : null); } catch (Exception ignored) { }
                                 final int fn = n;
                                 Store.log(ViewerActivity.this, "share", "Anonymized series", fn > 0 ? se.label() + ", " + fn + " images" : "Failed", fn > 0);
                                 h.post(new Runnable() {

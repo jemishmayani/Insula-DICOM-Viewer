@@ -119,6 +119,11 @@ docs_versions() {
   return $bad
 }
 step "Documents match the app version" docs_versions
+aes_zip() {
+  python3 -c "import pyzipper" 2>/dev/null || pip install --quiet pyzipper 2>/dev/null || pip install --quiet --break-system-packages pyzipper || return 1
+  $JAVA -cp "$CP" com.insula.dicomviewer.AesZipTest "$WORK/aes" && python3 $T/python/check_aes_zip.py "$WORK/aes"
+}
+step "Password-protected ZIP (AES-256) opens in another program" aes_zip
 step "PACS: sending (STOW-RS) and error messages" with_server $T/python/mock_stow.py com.insula.dicomviewer.PacsSendTest
 
 echo; echo "=== Summary ==="

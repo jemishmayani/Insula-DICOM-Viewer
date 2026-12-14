@@ -926,6 +926,10 @@ public class MainActivity extends BaseActivity {
     }
 
     void runAnon(final List<File> files) {
+        askZipPassword(new OnPassword() { public void password(char[] pw) { runAnon(files, pw); } });
+    }
+
+    void runAnon(final List<File> files, final char[] pw) {
         pd = progress("Anonymizing…");
         new Thread() {
             public void run() {
@@ -933,7 +937,7 @@ public class MainActivity extends BaseActivity {
                 final File out = new File(Library.exportDir, "anonymized_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(new Date()) + ".zip");
                 String err = null;
                 int n = 0;
-                try { n = Anonymizer.writeZip(files, out, warn, null); } catch (Exception e) { err = Ui.friendly(e); }
+                try { n = Anonymizer.writeZip(files, out, warn, null, pw.length > 0 ? pw : null); } catch (Exception e) { err = Ui.friendly(e); }
                 final String fe = err;
                 final int fn = n;
                 Store.log(MainActivity.this, "share", "Anonymized export", fe == null ? fn + " images, " + Library.fmtSize(out.length()) : "Failed: " + fe, fe == null && fn > 0);

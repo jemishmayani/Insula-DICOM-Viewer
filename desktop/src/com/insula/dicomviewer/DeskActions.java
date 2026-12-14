@@ -315,11 +315,35 @@ final class DeskActions {
         return !safe.isEmpty() && w == 0 ? safe : imgs;
     }
 
+    /**
+     * Optional password for an exported ZIP (AES-256). Returns an empty array for no password, null if cancelled.
+     */
+    static char[] askZipPassword(Component parent) {
+        JPasswordField a = new JPasswordField(18), b = new JPasswordField(18);
+        JPanel p = new JPanel(new GridLayout(0, 1, 0, 6));
+        p.setOpaque(false);
+        p.add(DeskUi.label("<html><div style='width:360px'>To protect the ZIP with a password (AES-256: opens in Windows, 7-Zip, and macOS), type it twice. Leave both empty for an ordinary ZIP. Send the password separately from the file.</div></html>", 13f, DeskUi.TEXT));
+        p.add(DeskUi.label("Password", 12.5f, DeskUi.SUB));
+        p.add(a);
+        p.add(DeskUi.label("Again", 12.5f, DeskUi.SUB));
+        p.add(b);
+        while (true) {
+            int r = JOptionPane.showConfirmDialog(parent, p, "Password for the ZIP (optional)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (r != JOptionPane.OK_OPTION) return null;
+            char[] x = a.getPassword(), y = b.getPassword();
+            if (!java.util.Arrays.equals(x, y)) { DeskUi.info(parent, "Passwords differ", "The two passwords don't match. Type them again."); continue; }
+            if (x.length > 0 && x.length < 6) { DeskUi.info(parent, "Password too short", "Use at least 6 characters (longer is better), or leave both empty."); continue; }
+            return x;
+        }
+    }
+
     static void exportAnon(Component parent, List<Library.ImageInfo> imgs, String what) {
         if (!DeskUi.notice(parent, Notices.ANONYMIZE, "Export " + what)) return;
         List<Library.ImageInfo> chosen = burnedInCheck(parent, imgs);
         if (chosen == null) return;
         List<File> files = fileList(chosen);
+        char[] pw = askZipPassword(parent);
+        if (pw == null) return;
         DeskUi.Busy pd = new DeskUi.Busy(parent, "Anonymizing…");
         pd.setVisible(true);
         bg(() -> {
@@ -327,7 +351,7 @@ final class DeskActions {
             File out = new File(Library.exportDir, "anonymized_" + stamp() + ".zip");
             String err = null;
             int n = 0;
-            try { n = Anonymizer.writeZip(files, out, warn, (d, t, m) -> pd.setMessage("Anonymizing " + d + " of " + t + " " + (d * 100 / Math.max(1, t)) + "%")); }
+            try { n = Anonymizer.writeZip(files, out, warn, (d, t, m) -> pd.setMessage("Anonymizing " + d + " of " + t + " " + (d * 100 / Math.max(1, t)) + "%"), pw.length > 0 ? pw : null); }
             catch (Exception e) { err = DeskUi.friendly(e); }
             String fe = err;
             int fn = n;

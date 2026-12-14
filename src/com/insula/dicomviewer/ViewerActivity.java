@@ -62,6 +62,11 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     final FrameLayout[] ports = new FrameLayout[4];
     final TextView[] headers = new TextView[4];
     int layout = 0, active = 0, fps = 10, primaryTool = DicomView.T_SCROLL, tool = DicomView.T_SCROLL;
+    /** Rock: forwards then backwards. Clean: no text, scale bar, or reference lines (screenshots, teaching). */
+    boolean bounce, clean, spineShown = true;
+    /** Apply the default layout (hanging protocol) once the study type is known; not when opened on a chosen series. */
+    boolean hang;
+    int playDir = 1;
     boolean link = true, loop, crossRefs = true, showAnn = true, showMeas = true, teacher, syncing;
     LinearLayout grid, strip;
     View palette;
@@ -102,7 +107,13 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         public void run() {
             if (!loop) return;
             DicomView v = views[active];
-            if (v.count() > 1) v.setIndex((v.index + 1) % v.count());
+            int n = v.count();
+            if (n > 1) {
+                if (bounce) {
+                    if (v.index + playDir >= n || v.index + playDir < 0) playDir = -playDir;
+                    v.setIndex(Math.max(0, Math.min(n - 1, v.index + playDir)));
+                } else v.setIndex((v.index + 1) % n);
+            }
             h.postDelayed(this, delay(v));
         }
     };
@@ -123,6 +134,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         super.onCreate(b);
         study = Library.study(getIntent().getStringExtra("study"));
         String startSeries = getIntent().getStringExtra("seriesUid");
+        hang = startSeries == null && b == null;
         if (study == null) {
             String[] uids = getIntent().getStringArrayExtra("series");
             Library.Series s = uids != null && uids.length > 0 ? Library.series(uids[0]) : null;
@@ -133,6 +145,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         teacher = Ui.prefs(this).getBoolean("teacher", false);
         fps = Ui.prefs(this).getInt("fps", 10);
         recordedSpeed = Ui.prefs(this).getBoolean("cine_recorded", true);
+        bounce = Ui.prefs(this).getBoolean("cine_rock", false);
 
         FrameLayout root = new FrameLayout(this);
         LinearLayout main = Ui.col(this);
@@ -209,6 +222,13 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         rootView = root;
         if (!Ui.prefs(this).getBoolean("viewer_tips_v2", false)) showTips(root);
         detectStudyType(first);
+        final List<Library.Series> docs = DocSummary.nonImage(study);
+        if (!docs.isEmpty()) {
+            boolean images = false;
+            for (Library.Series se : study.series) images |= !se.slices().isEmpty();
+            if (!images) showDocs(docs);
+            else Ui.toast(this, "This study also has " + docs.size() + (docs.size() == 1 ? " report or document" : " reports or documents") + ": More › Reports and documents.");
+        }
     }
 
     @Override protected void onResume() {
@@ -240,6 +260,9 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         DicomView v = new DicomView(this);
         v.listener = this;
         v.showBorder = true;
+        v.overlay = !clean;
+        v.scaleBar = Ui.prefs(this).getBoolean("scale_bar", true);
+        v.showOverlays = Ui.prefs(this).getBoolean("dicom_overlays", true);
         v.topInset = Ui.dp(this, 40);
         v.emptyText = "Tap the series name above to choose a series.";
         port.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -316,6 +339,15 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         Ui.switchRow(this, c, "crossref", "Cross-references", crossRefs, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { crossRefs = on; updateRefs(); }
         });
+        Ui.switchRow(this, c, "ruler", "Scale bar", Ui.prefs(this).getBoolean("scale_bar", true), new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { Ui.prefs(ViewerActivity.this).edit().putBoolean("scale_bar", on).apply(); for (DicomView d : views) if (d != null) { d.scaleBar = on; d.invalidate(); } }
+        });
+        Ui.switchRow(this, c, "layers", "Overlays stored in the file (60xx)", Ui.prefs(this).getBoolean("dicom_overlays", true), new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { Ui.prefs(ViewerActivity.this).edit().putBoolean("dicom_overlays", on).apply(); for (DicomView d : views) if (d != null) { d.showOverlays = on; d.invalidate(); } }
+        });
+        Ui.switchRow(this, c, "clean", "Clean view: hide all overlays", clean, new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { setClean(on); }
+        });
         Ui.switchRow(this, c, "teacher", "Teacher mode", teacher, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) {
                 teacher = on;
@@ -327,6 +359,11 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         Ui.actionRow(this, c, "cube", "MPR (3 planes)", new View.OnClickListener() { public void onClick(View v) { drawer.close(); mpr(activeSeries()); } });
         Ui.actionRow(this, c, "orbit", "3D VRT (Beta): tissues, cuts, sessions", new View.OnClickListener() { public void onClick(View v) { drawer.close(); vrt(activeSeries()); } });
         Ui.actionRow(this, c, "tags", "DICOM tags", new View.OnClickListener() { public void onClick(View v) { drawer.close(); tags(); } });
+        Ui.actionRow(this, c, "layers", "Spine and rib labels (Beta)", new View.OnClickListener() { public void onClick(View v) { drawer.close(); spineMenu(); } });
+        Ui.actionRow(this, c, "ruler", "Calibrate with the selected line", new View.OnClickListener() { public void onClick(View v) { drawer.close(); calibrate(); } });
+        Ui.actionRow(this, c, "server", "Send series to PACS", new View.OnClickListener() { public void onClick(View v) { drawer.close(); Library.Series se = activeSeries(); if (se != null) MainActivity.sendToPacs(ViewerActivity.this, se.images, "series"); } });
+        if (study != null && !DocSummary.nonImage(study).isEmpty())
+            Ui.actionRow(this, c, "report", "Reports and documents", new View.OnClickListener() { public void onClick(View v) { drawer.close(); showDocs(DocSummary.nonImage(study)); } });
         Ui.actionRow(this, c, "book", "Guide to every tool", new View.OnClickListener() { public void onClick(View v) { drawer.close(); startActivity(new Intent(ViewerActivity.this, GuideActivity.class)); } });
 
         Button reset = Ui.pill(this, "Reset", "reset", new View.OnClickListener() {
@@ -403,6 +440,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         autoAlign(k);
         views[k].showAnnotations = showAnn;
         views[k].showMeasures = showMeas;
+        views[k].spine = spineShown ? Spine.cached(se.uid) : null;
         updateHeaders();
         updateStrip();
         if (link) syncFrom(views[active]);
@@ -469,7 +507,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     void selectTool(int t) {
         tool = t;
         mbar.setTool(t);
-        for (DicomView v : views) v.setTool(t);
+        for (DicomView v : views) { v.setTool(t); if (t != Ann.T_TRI && v.triMark != null) { v.triMark = null; v.invalidate(); } }
         updateQuick();
     }
 
@@ -557,22 +595,40 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         ((TextView) sp.getChildAt(1)).setText(rec ? "Rec" : fps + "");
     }
 
-    /** Loop speed, picked right next to Play. */
+    /** Loop speed and mode, picked from the arrow next to Play. */
     void speedPicker() {
         final DicomView v = views[active];
         final boolean timed = v != null && v.prov != null && Dsa.timed(v.prov);
         final int[] speeds = {2, 5, 10, 15, 20, 24, 30, 45, 60};
         final java.util.List<String> labels = new java.util.ArrayList<>();
+        labels.add((!bounce ? "✓ " : "") + "Loop: start again after the last frame");
+        labels.add((bounce ? "✓ " : "") + "Rock: forwards, then backwards");
         if (timed) labels.add((recordedSpeed ? "✓ " : "") + "Recorded speed (from the file)");
         for (int f : speeds) labels.add((!(timed && recordedSpeed) && f == fps ? "✓ " : "") + f + " frames per second");
-        new AlertDialog.Builder(this).setTitle("Loop speed").setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle("Loop speed and mode").setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
+                if (w < 2) { bounce = w == 1; playDir = 1; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_rock", bounce).apply(); return; }
+                w -= 2;
                 if (timed && w == 0) { recordedSpeed = true; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", true).apply(); updateSpeedLabel(); return; }
                 int f = speeds[w - (timed ? 1 : 0)];
                 if (timed) { recordedSpeed = false; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", false).apply(); }
                 setFps(f);
             }
         }).show();
+    }
+
+    /** One frame back or forward (wrapping), pausing playback first. */
+    void frameStep(int d) {
+        if (loop && loopSwitch != null) loopSwitch.setChecked(false);
+        DicomView v = views[active];
+        int n = v.count();
+        if (n > 1) v.setIndex(((v.index + d) % n + n) % n);
+    }
+
+    void setClean(boolean on) {
+        clean = on;
+        for (DicomView d : views) if (d != null) { d.overlay = !on; d.invalidate(); }
+        Ui.toast(this, on ? "Clean view: overlays hidden. Turn it off in More." : "Overlays shown.");
     }
 
     // ---------------- DicomView.Listener ----------------
@@ -637,6 +693,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                         LinearLayout sm = quickItems.get("smart");
                         if (sm != null) ((TextView) sm.getChildAt(1)).setText(StudyType.GENERAL.equals(type) ? "Smart" : shortName(type));
                         updateQuick();
+                        if (hang) { hang = false; applyHanging(type); }
                         String key = "recognized_" + study.uid;
                         if (!StudyType.GENERAL.equals(type) && !Ui.prefs(ViewerActivity.this).getBoolean(key, false)) {
                             Ui.prefs(ViewerActivity.this).edit().putBoolean(key, true).apply();
@@ -646,6 +703,17 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 });
             }
         }.start();
+    }
+
+    /** Default layouts by study (Settings): prior side by side, MR 2 × 2, MPR for spine CT. */
+    void applyHanging(String type) {
+        List<Library.Study> all;
+        synchronized (Library.class) { all = new ArrayList<>(Library.studies); }
+        Hanging.Plan p = Hanging.plan(study, type, all, Platform.get().prefs("insula"));
+        if (p.prior != null) startCompare(p.prior);
+        else if (p.rows == 2 && p.cols == 2) { for (int i = 0; i < LAYOUTS.length; i++) if (LAYOUTS[i][0] == 2 && LAYOUTS[i][1] == 2) applyLayout(i); }
+        if (p.mpr && activeSeries() != null && activeSeries().slices().size() >= 30) mpr(activeSeries());
+        if (!p.why.isEmpty()) Ui.toast(this, "Default layout: " + p.why);
     }
 
     static String shortName(String type) {
@@ -800,7 +868,37 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         for (DicomView v : views) v.nextText = "";
         hintBar.setVisibility(View.GONE);
     }
-    public void onImageTap(DicomView v, float x, float y) { }
+    public void onImageTap(DicomView v, float x, float y) { if (tool == Ann.T_TRI) triangulate(v, x, y); }
+
+    boolean triWarned;
+
+    /** Triangulation: the tapped point is found in every other viewport showing the same scan, which jumps to it. */
+    void triangulate(DicomView src, float ix, float iy) {
+        if (src.prov == null || src.img == null) return;
+        double[] sp = Triangulate.spacing(src.prov, src.index, src.img.colSp, src.img.rowSp);
+        double[] P = Triangulate.toPatient(src.prov, src.index, sp, ix, iy);
+        src.triMark = new float[]{ix, iy};
+        src.invalidate();
+        if (P == null) { if (!triWarned) { triWarned = true; Ui.toast(this, "This series has no position data, so it can't be triangulated."); } return; }
+        String fr = src.prov.frameOfRef();
+        int found = 0;
+        for (int k = 0; k < visibleCount(); k++) {
+            DicomView o = views[k];
+            if (o == src || o.prov == null) continue;
+            if (fr == null || !fr.equals(o.prov.frameOfRef())) { o.triMark = null; o.invalidate(); continue; }
+            double[] r = Triangulate.locate(o.prov, P, o.img != null ? o.img.colSp : 0, o.img != null ? o.img.rowSp : 0);
+            if (r == null) continue;
+            if ((int) r[0] != o.index) o.setIndex((int) r[0]);
+            o.triMark = new float[]{(float) r[1], (float) r[2]};
+            o.invalidate();
+            found++;
+        }
+        updateRefs();
+        if (found == 0 && !triWarned) {
+            triWarned = true;
+            Ui.toast(this, visibleCount() < 2 ? "Triangulation: show two or more series of the same scan (Layout), then tap one; the others jump to the same point." : "No other viewport shows the same scan, so there's nothing to triangulate.");
+        }
+    }
 
     public void onArrowCreated(final DicomView v, final Ann a) {
         LinearLayout l = Ui.col(this);
@@ -950,10 +1048,16 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         qItem("smart", "smart", "Smart", new View.OnClickListener() { public void onClick(View v) { showSmart(); } });
         qItem("scroll", "layers", "Scroll", new View.OnClickListener() { public void onClick(View v) { primaryTool = DicomView.T_SCROLL; showPalette(false); } });
         qItem("window", "brightness", "Window", new View.OnClickListener() { public void onClick(View v) { primaryTool = DicomView.T_WL; showPalette(false); } });
+        qItem("tri", "tri", "Tri", new View.OnClickListener() { public void onClick(View v) {
+            primaryTool = Ann.T_TRI; showPalette(false);
+            if (visibleCount() < 2) Ui.toast(ViewerActivity.this, "Triangulation: show two or more series of the same scan (Layout), then tap one; the others jump to the same point.");
+        } });
         qItem("measure", "ruler", "Measure", new View.OnClickListener() { public void onClick(View v) { showPalette(!railOpen); } });
         qItem("presets", "sliders", "Presets", new View.OnClickListener() { public void onClick(View v) { presets(); } });
+        qItem("prevf", "prevframe", "Back", new View.OnClickListener() { public void onClick(View v) { frameStep(-1); } });
         qItem("play", "play", "Play", new View.OnClickListener() { public void onClick(View v) { if (loopSwitch != null) loopSwitch.setChecked(!loop); } });
         speedArrow();
+        qItem("nextf", "nextframe", "Next", new View.OnClickListener() { public void onClick(View v) { frameStep(1); } });
         qItem("dsa", "dsa", "DSA", new View.OnClickListener() { public void onClick(View v) { dsaBar.toggle(); } });
         qItem("compare", "compare", "Compare", new View.OnClickListener() { public void onClick(View v) { compare(); } });
         qItem("vrt", "orbit", "3D Beta", new View.OnClickListener() { public void onClick(View v) { vrt(activeSeries()); } });
@@ -1023,6 +1127,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     void updateQuick() {
         if (quick == null) return;
         setQuickOn("scroll", !railOpen && tool == DicomView.T_SCROLL);
+        setQuickOn("tri", !railOpen && tool == Ann.T_TRI);
         setQuickOn("window", !railOpen && tool == DicomView.T_WL);
         setQuickOn("measure", railOpen);
         setQuickOn("play", loop);
@@ -1197,17 +1302,141 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         }).show();
     }
 
-    void presets() {
-        String[] names = new String[Windows.ALL.length + 2];
-        names[0] = "Default (from the file)";
-        names[1] = "Full range";
-        for (int k = 0; k < Windows.ALL.length; k++) names[k + 2] = Windows.ALL[k].label();
-        new AlertDialog.Builder(this).setTitle("Window presets").setItems(names, new DialogInterface.OnClickListener() {
+    void spineMenu() {
+        final Library.Series se = activeSeries();
+        if (se == null) return;
+        final Spine.Result r = Spine.cached(se.uid);
+        if (r == null) { labelSpine(se); return; }
+        String[] items = {spineShown ? "Hide labels" : "Show labels", "Move every label up one level", "Move every label down one level", "How the numbering was made", "Label again"};
+        new AlertDialog.Builder(this).setTitle("Spine and rib labels (Beta)").setItems(items, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
-                DicomView v = views[active];
+                if (w == 0) spineShown = !spineShown;
+                else if (w == 1) Spine.shift(r, 1);
+                else if (w == 2) Spine.shift(r, -1);
+                else if (w == 3) { new AlertDialog.Builder(ViewerActivity.this).setTitle("Spine and rib labels (Beta)").setMessage(spineAbout(r)).setPositiveButton("OK", null).show(); return; }
+                else { labelSpine(se); return; }
+                refreshSpine();
+            }
+        }).show();
+    }
+
+    static String spineAbout(Spine.Result r) {
+        return r.anchor + (r.note.isEmpty() ? "" : "\n\n" + r.note) + "\n\n" + r.levels.size() + " vertebrae and " + r.ribs.size() + " ribs found. "
+                + "These labels are assistive and not validated: count the vertebrae yourself before reporting a level. Unusual anatomy (cervical or lumbar ribs, 11 or 13 pairs of ribs, a lumbarised or sacralised segment) shifts the count; move the labels up or down to correct it.";
+    }
+
+    void labelSpine(final Library.Series se) {
+        final Ui.Busy pd = new Ui.Busy(this);
+        pd.setMessage("Labelling the spine…");
+        pd.setCancelable(false);
+        pd.show();
+        new Thread() {
+            public void run() {
+                Spine.Result r = null;
+                String err = null;
+                try {
+                    r = Spine.run(se, new Spine.Progress() {
+                        public void update(final String m, final int pct) { h.post(new Runnable() { public void run() { pd.setMessage(m + "… " + pct + "%"); } }); }
+                    });
+                } catch (OutOfMemoryError oom) { err = "Not enough memory on this phone for this series."; }
+                catch (Exception e) { err = e.getMessage(); }
+                final Spine.Result fr = r;
+                final String fe = err;
+                h.post(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        if (fe != null) { Ui.toast(ViewerActivity.this, fe); return; }
+                        spineShown = true;
+                        refreshSpine();
+                        Ui.toast(ViewerActivity.this, "Labelled " + fr.levels.size() + " vertebrae and " + fr.ribs.size() + " ribs (Beta, check them). " + fr.anchor);
+                    }
+                });
+            }
+        }.start();
+    }
+
+    void refreshSpine() {
+        for (DicomView d : views) {
+            if (d == null) continue;
+            Library.Series se = seriesOf(d);
+            d.spine = spineShown && se != null ? Spine.cached(se.uid) : null;
+            d.invalidate();
+        }
+    }
+
+    /** Manual calibration: a selected length line over something of known size sets the pixel size for the series. */
+    void calibrate() {
+        final DicomView v = views[active];
+        final Library.Series se = activeSeries();
+        final Ann a = v.selected;
+        if (se == null || a == null || a.type != DicomView.T_LENGTH || !a.done) {
+            new AlertDialog.Builder(this).setTitle("Calibrate").setMessage("Draw a length line over something of known size (a ruler on the film, a catheter, a calibration ball), select it, then choose Calibrate again."
+                    + (Library.manualCalibration(se == null ? "" : se.uid) > 0 ? "\n\nThis series already has your calibration." : ""))
+                    .setPositiveButton("OK", null)
+                    .setNeutralButton(se != null && Library.manualCalibration(se.uid) > 0 ? "Remove calibration" : null, new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { Library.setManualCalibration(se.uid, 0); reloadAll(); Ui.toast(ViewerActivity.this, "Calibration removed."); }
+                    }).show();
+            return;
+        }
+        final EditText f = Ui.field(this, "Length in mm");
+        f.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        new AlertDialog.Builder(this).setTitle("Real length of this line").setMessage("Every image in this series is then measured with this pixel size.").setView(f)
+                .setPositiveButton("Calibrate", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        double mm;
+                        try { mm = Double.parseDouble(f.getText().toString().trim().replace(',', '.')); } catch (Exception e) { Ui.toast(ViewerActivity.this, "Enter a number of millimetres."); return; }
+                        double c = Measure.calibrationFor(a, mm);
+                        if (c <= 0) { Ui.toast(ViewerActivity.this, "The line is too short to calibrate with."); return; }
+                        Library.setManualCalibration(se.uid, c);
+                        reloadAll();
+                        Ui.toast(ViewerActivity.this, String.format(Locale.ROOT, "Calibrated: %.4f mm per pixel for this series.", c));
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    void reloadAll() {
+        for (int k = 0; k < views.length; k++) { DicomView d = views[k]; if (d == null || d.prov == null) continue; Library.Series se = seriesOf(d); if (se != null) { int idx = d.index; load(k, se); d.setIndex(idx); } }
+    }
+
+    void presets() {
+        final Library.Series se = activeSeries();
+        final String mod = se == null ? "" : se.modality;
+        final List<Windows.Preset> mine = Windows.custom(Platform.get().prefs("insula"), mod);
+        final List<String> names = new ArrayList<>();
+        names.add("Default (from the file)");
+        names.add("Full range");
+        for (Windows.Preset p : mine) names.add("★ " + p.label());
+        for (Windows.Preset p : Windows.ALL) names.add(p.label());
+        names.add("+ Save the current window as a preset");
+        if (!mine.isEmpty()) names.add("Delete one of your presets…");
+        new AlertDialog.Builder(this).setTitle("Window presets").setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) {
+                final DicomView v = views[active];
+                int base = 2 + mine.size() + Windows.ALL.length;
                 if (w == 0) v.defaultWindow();
                 else if (w == 1) v.autoWindow();
-                else v.setWindow(Windows.ALL[w - 2].level, Windows.ALL[w - 2].width);
+                else if (w < 2 + mine.size()) { Windows.Preset p = mine.get(w - 2); v.setWindow(p.level, p.width); }
+                else if (w < base) { Windows.Preset p = Windows.ALL[w - 2 - mine.size()]; v.setWindow(p.level, p.width); }
+                else if (w == base) {
+                    final EditText f = Ui.field(ViewerActivity.this, "Name, for example Liver lesion");
+                    new AlertDialog.Builder(ViewerActivity.this).setTitle("Save W " + Windows.fmt(Math.round(v.ww)) + " / L " + Windows.fmt(Math.round(v.wc))).setView(f)
+                            .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d2, int w2) {
+                                    String n = f.getText().toString().trim();
+                                    if (n.isEmpty()) return;
+                                    Windows.saveCustom(Platform.get().prefs("insula"), n, Math.round(v.wc), Math.round(v.ww), mod);
+                                    Ui.toast(ViewerActivity.this, "Saved \u201c" + n + "\u201d for " + mod + " images.");
+                                }
+                            }).setNegativeButton("Cancel", null).show();
+                    return;
+                } else {
+                    String[] mn = new String[mine.size()];
+                    for (int k = 0; k < mn.length; k++) mn[k] = mine.get(k).label();
+                    new AlertDialog.Builder(ViewerActivity.this).setTitle("Delete which preset?").setItems(mn, new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d2, int k) { Windows.deleteCustom(Platform.get().prefs("insula"), mine.get(k)); Ui.toast(ViewerActivity.this, "Deleted."); }
+                    }).show();
+                    return;
+                }
                 markWl(v);
                 updateQuick();
             }
@@ -1326,6 +1555,12 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 .setMessage(Notices.ANONYMIZE.brief)
                 .setPositiveButton("Export", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
+                        MainActivity.burnedInCheck(ViewerActivity.this, se.images, new MainActivity.Picked() { public void picked(List<Library.ImageInfo> l) { runAnon(se, l); } });
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    void runAnon(final Library.Series se, final List<Library.ImageInfo> imgs) {
                         pd = new Ui.Busy(ViewerActivity.this);
                         pd.setMessage("Anonymizing…");
                         pd.setCancelable(false);
@@ -1335,7 +1570,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                                 final File out = new File(Library.exportDir, "anonymized_" + stamp() + ".zip");
                                 final boolean[] warn = {false};
                                 int n = 0;
-                                try { n = Anonymizer.writeZip(MainActivity.fileList(se.images), out, warn, null); } catch (Exception ignored) { }
+                                try { n = Anonymizer.writeZip(MainActivity.fileList(imgs), out, warn, null); } catch (Exception ignored) { }
                                 final int fn = n;
                                 Store.log(ViewerActivity.this, "share", "Anonymized series", fn > 0 ? se.label() + ", " + fn + " images" : "Failed", fn > 0);
                                 h.post(new Runnable() {
@@ -1348,8 +1583,6 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                                 });
                             }
                         }.start();
-                    }
-                }).setNegativeButton("Cancel", null).show();
     }
 
     void guide() {

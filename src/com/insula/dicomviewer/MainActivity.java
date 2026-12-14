@@ -312,10 +312,17 @@ public class MainActivity extends BaseActivity {
             public long getItemId(int i) { return i; }
             public View getView(int pos, View cv, ViewGroup parent) {
                 Store.Transfer t = transfers.get(pos);
-                return listRow(t.kind, t.title, t.detail + "\n" + when(t.time), t.ok ? Ui.SUB : Ui.WARN);
+                return listRow(t.kind, t.title, t.detail + "\n" + when(t.time) + (!t.ok && !t.retry.isEmpty() ? "  ·  Tap to retry" : ""), t.ok ? Ui.SUB : Ui.WARN);
             }
         };
         transferList.setAdapter(transferAdapter);
+        transferList.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+            public void onItemClick(android.widget.AdapterView<?> a, View v, int pos, long id) {
+                final Store.Transfer t = transfers.get(pos);
+                if (t.ok || t.retry.isEmpty()) return;
+                Ui.confirm(MainActivity.this, "Retry \"" + t.title + "\"?", "Retry", new Runnable() { public void run() { retry(MainActivity.this, t); } });
+            }
+        });
         f.addView(transferList);
         transferEmpty = Ui.empty(this, "download", "Nothing transferred yet", "Imports, PACS downloads, and exports appear here with their size, speed, and any problems.", "Import studies", new View.OnClickListener() { public void onClick(View v) { importSheet(); } });
         f.addView(transferEmpty, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -428,12 +435,7 @@ public class MainActivity extends BaseActivity {
         transferEmpty.setVisibility(transfers.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    boolean matches(Library.Study s, String q) {
-        String hay = (s.patientName + " " + s.patientId + " " + s.desc + " " + s.accession + " " + s.modalities() + " " + s.date).toLowerCase(Locale.ROOT);
-        if (hay.contains(q)) return true;
-        for (Library.Series se : s.series) if ((se.desc + " " + se.bodyPart).toLowerCase(Locale.ROOT).contains(q)) return true;
-        return false;
-    }
+    boolean matches(Library.Study s, String q) { return Library.matches(s, q); }
 
     String when(long t) {
         SimpleDateFormat day = new SimpleDateFormat("yyyyMMdd", Locale.ROOT);
@@ -718,6 +720,7 @@ public class MainActivity extends BaseActivity {
         if (albumFilter != null) { labels.add("Remove from this album"); icons.add("close"); }
         labels.add("Export study set"); icons.add("export");
         labels.add("Export anonymized ZIP"); icons.add("share");
+        labels.add("Send to PACS"); icons.add("server");
         labels.add("Delete study"); icons.add("trash");
         Ui.choices(this, s.displayName(false), null, icons.toArray(new String[0]), labels.toArray(new String[0]), new Ui.OnChoice() {
             public void choose(int i) {
@@ -726,11 +729,16 @@ public class MainActivity extends BaseActivity {
                 else if (l.equals("Study details")) studyInfo(MainActivity.this, s, false);
                 else if (l.equals("Add to album")) addToAlbum(s);
                 else if (l.startsWith("Remove")) { Store.removeFromAlbum(MainActivity.this, albumFilter, s.uid); refresh(); }
+                else if (l.equals("Send to PACS")) {
+                    List<Library.ImageInfo> all = new ArrayList<>();
+                    for (Library.Series se : s.series) all.addAll(se.images);
+                    sendToPacs(MainActivity.this, all, "study");
+                }
                 else if (l.equals("Export study set")) { List<Library.Study> one = new ArrayList<>(); one.add(s); exportStudySet(one, s.desc.isEmpty() ? "Study" : s.desc); }
                 else if (l.startsWith("Export")) {
                     List<Library.ImageInfo> all = new ArrayList<>();
                     for (Library.Series se : s.series) all.addAll(se.images);
-                    exportAnon(fileList(all));
+                    exportAnon(all);
                 } else Ui.confirm(MainActivity.this, "Delete this study from the library?", "Delete", new Runnable() { public void run() { Library.deleteStudy(s); refresh(); } });
             }
         }).show();
@@ -821,8 +829,98 @@ public class MainActivity extends BaseActivity {
         return f;
     }
 
-    void exportAnon(final List<File> files) {
-        Ui.notice(this, Notices.ANONYMIZE, "Export", new Runnable() { public void run() { runAnon(files); } });
+    void exportAnon(final List<Library.ImageInfo> imgs) {
+        Ui.notice(this, Notices.ANONYMIZE, "Export", new Runnable() { public void run() { burnedInCheck(MainActivity.this, imgs, new Picked() { public void picked(List<Library.ImageInfo> l) { runAnon(fileList(l)); } }); } });
+    }
+
+    interface Picked { void picked(List<Library.ImageInfo> l); }
+
+    // ---------------- send to PACS (STOW-RS) and retry ----------------
+    static void sendToPacs(final BaseActivity a, final List<Library.ImageInfo> imgs, final String what) {
+        final List<Store.Profile> ps = Store.profiles(a);
+        if (ps.isEmpty()) { Ui.toast(a, "Add a PACS profile first (PACS on the main screen). Sending uses the same DICOMweb address as search and download."); return; }
+        String[] labels = new String[ps.size()], icons = new String[ps.size()];
+        for (int i = 0; i < ps.size(); i++) { labels[i] = ps.get(i).label(); icons[i] = "server"; }
+        Ui.choices(a, "Send " + what + " to which PACS?", imgs.size() + " images, sent unchanged (not anonymized) over DICOMweb (STOW-RS).", icons, labels, new Ui.OnChoice() {
+            public void choose(int w) {
+                final Store.Profile prof = ps.get(w);
+                Ui.confirm(a, "Send to " + prof.name + "? The images go unchanged, with the patient's details. Only send to a PACS you are allowed to use for this patient.", "Send",
+                        new Runnable() { public void run() { sendFiles(a, prof, fileList(imgs), what); } });
+            }
+        });
+    }
+
+    static void sendFiles(final BaseActivity a, final Store.Profile prof, final List<File> files, final String what) {
+        final Stow.Control ctl = new Stow.Control();
+        final Ui.Busy pd = new Ui.Busy(a);
+        pd.setMessage("Sending to " + prof.name + "…");
+        pd.setCancelable(false);
+        pd.setButton(DialogInterface.BUTTON_NEGATIVE, "Cancel", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { ctl.cancel = true; } });
+        pd.addPause(new Ui.Busy.OnPause() { public void paused(boolean on) { ctl.paused = on; } });
+        pd.show();
+        final long t0 = System.currentTimeMillis();
+        new Thread() {
+            public void run() {
+                final Stow.Result r = Stow.send(prof, files, ctl, new Library.Progress() {
+                    public void update(final int d, final int t, String m) {
+                        a.ui.post(new Runnable() { public void run() { pd.setMessage("Sending to " + prof.name + "\n" + d + " of " + t + " images " + (d * 100 / Math.max(1, t)) + "%"); } });
+                    }
+                });
+                long secs = Math.max(1, (System.currentTimeMillis() - t0) / 1000);
+                final boolean ok = r.failed == 0 && !ctl.cancel;
+                final String detail = r.sent + " image" + (r.sent == 1 ? "" : "s") + " sent" + (r.failed > 0 ? ", " + r.failed + " not sent" : "") + " in " + secs + " s" + (r.message != null && !ok ? ". " + r.message : "");
+                Store.log(a, "server", "Sent " + what + " to " + prof.name, detail, ok, ok ? null : Store.retrySend(prof.id, r.failedFiles));
+                a.ui.post(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        if (a instanceof MainActivity) ((MainActivity) a).refresh();
+                        if (ok) Ui.toast(a, r.sent + " images sent to " + prof.name + ".");
+                        else new AlertDialog.Builder(a).setTitle(ctl.cancel ? "Sending stopped" : "Some images weren't sent").setMessage(detail + (r.failedFiles.isEmpty() ? "" : "\n\nRetry them from Transfers.")).setPositiveButton("OK", null).show();
+                    }
+                });
+            }
+        }.start();
+    }
+
+    /** Runs a failed transfer again: send, download (through the PACS screen), or import. */
+    void retry(BaseActivity a, Store.Transfer t) {
+        org.json.JSONObject o;
+        try { o = new org.json.JSONObject(t.retry); } catch (Exception e) { return; }
+        String type = o.optString("type");
+        if (type.equals("import")) {
+            List<File> f = Store.retryFiles(o);
+            if (f.isEmpty()) { Ui.toast(a, "The files are no longer there."); return; }
+            List<Uri> u = new ArrayList<>();
+            for (File x : f) u.add(Uri.fromFile(x));
+            importUris(u, null);
+            return;
+        }
+        Store.Profile prof = Store.profile(a, o.optString("profile"));
+        if (prof == null) { Ui.toast(a, "The PACS profile used for this transfer no longer exists."); return; }
+        if (type.equals("send")) {
+            List<File> f = Store.retryFiles(o);
+            if (f.isEmpty()) { Ui.toast(a, "The images are no longer in the library."); return; }
+            sendFiles(a, prof, f, f.size() + " images");
+        } else if (type.equals("download")) {
+            Intent i = new Intent(a, PacsActivity.class);
+            i.putExtra("retry_profile", prof.id);
+            i.putExtra("retry_study", o.optString("study"));
+            i.putExtra("retry_label", o.optString("label"));
+            a.startActivity(i);
+        }
+    }
+
+    /** Ultrasound, screen captures, dose reports: asks whether to leave out images likely to have text in the pixels. */
+    static void burnedInCheck(android.app.Activity a, final List<Library.ImageInfo> imgs, final Picked then) {
+        String sum = Anonymizer.burnedInSummary(imgs);
+        if (sum == null) { then.picked(imgs); return; }
+        final List<Library.ImageInfo> safe = Anonymizer.withoutBurnedIn(imgs);
+        AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle("Text in the pixels?")
+                .setMessage(Anonymizer.burnedInQuestion(imgs.size() - safe.size(), imgs.size(), sum))
+                .setNeutralButton("Include them", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { then.picked(imgs); } })
+                .setNegativeButton("Cancel", null);
+        if (!safe.isEmpty()) b.setPositiveButton("Leave them out", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { then.picked(safe); } });
+        b.show();
     }
 
     void runAnon(final List<File> files) {

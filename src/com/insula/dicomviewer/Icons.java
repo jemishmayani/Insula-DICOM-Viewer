@@ -65,6 +65,10 @@ public final class Icons extends Drawable {
             case "unlink": open(c, 10, 8, 7.5f, 5.5f, 4.5f, 5.5f, 3, 7, 3, 10, 5.5f, 12.5f); open(c, 14, 16, 16.5f, 18.5f, 19.5f, 18.5f, 21, 17, 21, 14, 18.5f, 11.5f); line(c, 4, 20, 8, 16); line(c, 16, 8, 20, 4); break;
             case "empty": c.drawRoundRect(new RectF(3.5f, 6, 20.5f, 19.5f), 2, 2, p); open(c, 3.5f, 10, 9, 10, 10.5f, 12.5f, 13.5f, 12.5f, 15, 10, 20.5f, 10); break;
             case "play": fill(); closed(c, 7, 4.5f, 19.5f, 12, 7, 19.5f); break;
+            case "prevframe": line(c, 6, 5, 6, 19); fill(); closed(c, 19, 5, 9, 12, 19, 19); break;
+            case "nextframe": line(c, 18, 5, 18, 19); fill(); closed(c, 5, 5, 15, 12, 5, 19); break;
+            case "bounce": open(c, 3, 9, 21, 9); open(c, 17, 5, 21, 9, 17, 13); open(c, 21, 15, 3, 15); open(c, 7, 11, 3, 15, 7, 19); break;
+            case "clean": c.drawRoundRect(new RectF(3, 4, 21, 20), 2, 2, p); open(c, 3, 4, 7, 4); line(c, 2, 2, 22, 22); break;
             case "pause": fill(); c.drawRoundRect(new RectF(6, 5, 10, 19), 1, 1, p); c.drawRoundRect(new RectF(14, 5, 18, 19), 1, 1, p); break;
             case "compare": c.drawRoundRect(new RectF(2.5f, 5, 11, 19), 1.5f, 1.5f, p); c.drawRoundRect(new RectF(13, 5, 21.5f, 19), 1.5f, 1.5f, p); line(c, 5.5f, 12, 8, 12); line(c, 16, 12, 18.5f, 12); break;
             case "align": line(c, 3, 12, 21, 12); open(c, 7, 7, 3, 12, 7, 17); open(c, 17, 7, 21, 12, 17, 17); line(c, 12, 3, 12, 8); line(c, 12, 16, 12, 21); break;

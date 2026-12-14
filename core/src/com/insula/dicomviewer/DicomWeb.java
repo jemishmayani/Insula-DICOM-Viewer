@@ -38,6 +38,9 @@ public final class DicomWeb {
         }
     }
 
+    /** Shortest read timeout; tests lower it to check the timeout message quickly. */
+    static int READ_MIN = Integer.getInteger("insula.readTimeoutMin", 60000);
+
     static byte[] http(Store.Profile p, String url, String accept, String[] ctOut) throws Exception { return http(p, url, accept, ctOut, 15000); }
 
     static byte[] http(Store.Profile p, String url, String accept, String[] ctOut, int timeout) throws Exception {
@@ -45,7 +48,7 @@ public final class DicomWeb {
         try { c = (HttpURLConnection) new URL(url).openConnection(); }
         catch (java.net.MalformedURLException e) { throw new Exception("The address isn't a valid URL."); }
         c.setConnectTimeout(timeout);
-        c.setReadTimeout(Math.max(timeout, 60000));
+        c.setReadTimeout(Math.max(timeout, READ_MIN));
         c.setRequestProperty("Accept", accept);
         if ("basic".equals(p.auth) && !p.user.isEmpty()) {
             String tok = B64.encode((p.user + ":" + p.secret).getBytes("UTF-8"));

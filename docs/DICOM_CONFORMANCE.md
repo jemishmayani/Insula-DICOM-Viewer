@@ -39,7 +39,7 @@ Insula reads files with or without a PS3.10 preamble and File Meta Information. 
 | JPEG Extended (Process 2 & 4) | 1.2.840.10008.1.2.4.51 | Yes (8- and 12-bit, sequential Huffman, Insula's own decoder) |
 | JPEG Lossless, Non-Hierarchical (Process 14) | 1.2.840.10008.1.2.4.57 | Yes |
 | JPEG Lossless, First-Order Prediction (Process 14, SV1) | 1.2.840.10008.1.2.4.70 | Yes |
-| JPEG-LS Lossless / Near-Lossless | 1.2.840.10008.1.2.4.80 / .81 | No |
+| JPEG-LS Lossless / Near-Lossless | 1.2.840.10008.1.2.4.80 / .81 | Yes (own decoder, 1.14.0; 2–16 bits, grey and colour, all interleave modes) |
 | JPEG 2000 Image Compression (Lossless Only) | 1.2.840.10008.1.2.4.90 | Yes (JJ2000) |
 | JPEG 2000 Image Compression | 1.2.840.10008.1.2.4.91 | Yes (JJ2000) |
 | JPEG 2000 Part 2 Multi-component | 1.2.840.10008.1.2.4.92 / .93 | Not supported (Part 1 codestreams may decode) |

@@ -11,6 +11,8 @@ final class Windows {
     static final class Preset {
         final String name;
         final double level, width;
+        /** For your own presets: the modality it was saved for, or "" for all. */
+        String modality = "";
         Preset(String n, double l, double w) { name = n; level = l; width = w; }
         String label() { return name + "   W " + fmt(width) + " / L " + fmt(level); }
     }
@@ -36,6 +38,51 @@ final class Windows {
             new Preset("Pulmonary embolism", 100, 700),
             new Preset("Blood / hematoma", 60, 150),
     };
+
+    // ---- your own presets (saved in settings, per modality; travel with settings export) ----
+    static final String CUSTOM = "wl_custom";
+
+    /** Presets the user saved for this modality ("" = every modality). */
+    static java.util.List<Preset> custom(KV prefs, String modality) {
+        java.util.List<Preset> l = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(prefs.getString(CUSTOM, "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                String m = o.optString("m", "");
+                if (modality != null && !m.isEmpty() && !m.equalsIgnoreCase(modality)) continue;
+                Preset p = new Preset(o.optString("n"), o.optDouble("l"), o.optDouble("w"));
+                p.modality = m;
+                l.add(p);
+            }
+        } catch (Exception ignored) { }
+        return l;
+    }
+
+    static void saveCustom(KV prefs, String name, double level, double width, String modality) {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(prefs.getString(CUSTOM, "[]")), n = new org.json.JSONArray();
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                if (o.optString("n").equalsIgnoreCase(name) && o.optString("m", "").equalsIgnoreCase(modality == null ? "" : modality)) continue;   // replace
+                n.put(o);
+            }
+            n.put(new org.json.JSONObject().put("n", name).put("l", level).put("w", width).put("m", modality == null ? "" : modality));
+            prefs.edit().putString(CUSTOM, n.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    static void deleteCustom(KV prefs, Preset p) {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(prefs.getString(CUSTOM, "[]")), n = new org.json.JSONArray();
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                if (o.optString("n").equals(p.name) && o.optString("m", "").equalsIgnoreCase(p.modality)) continue;
+                n.put(o);
+            }
+            prefs.edit().putString(CUSTOM, n.toString()).apply();
+        } catch (Exception ignored) { }
+    }
 
     static Preset get(String name) {
         for (Preset p : ALL) if (p.name.equals(name)) return p;

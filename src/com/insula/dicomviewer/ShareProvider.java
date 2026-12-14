@@ -49,6 +49,8 @@ public class ShareProvider extends ContentProvider {
         if (n.endsWith(".jpg")) return "image/jpeg";
         if (n.endsWith(".pdf")) return "application/pdf";
         if (n.endsWith(".zip")) return "application/zip";
+        if (n.endsWith(".apk")) return "application/vnd.android.package-archive";
+        if (n.endsWith(".stl")) return "model/stl";
         return "application/octet-stream";
     }
 

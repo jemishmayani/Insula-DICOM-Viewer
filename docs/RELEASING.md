@@ -50,6 +50,13 @@ GitHub Actions builds, tests, signs, and attaches the APK to a GitHub Release. W
 
 The installers aren't code-signed. Signing removes the SmartScreen and Gatekeeper warnings: Windows needs a code-signing certificate (passed to WiX/signtool), macOS an Apple Developer ID and notarization (`jpackage --mac-sign` plus `notarytool`). Both can be added to `desktop/package.sh` with repository secrets.
 
+## Every release
+
+- [ ] Version in `desktop/VERSION` and `AndroidManifest.xml` (`versionCode` + 1).
+- [ ] `CHANGELOG.md`, README, USER_GUIDE (and the in-app guides `GuideActivity` / `DeskGuide`), VALIDATION, ARCHITECTURE updated. `tests/run_tests.sh` fails if a document's version line differs from `desktop/VERSION`.
+- [ ] `tests/run_tests.sh` and `desktop/tests/smoke.sh` pass.
+- [ ] Release notes in `release-binaries/notes/vX.Y.Z.md`.
+
 ## Before a public release
 
 - [ ] Create a new release key with a strong password (the current key's password has been shared), and keep two offline backups.

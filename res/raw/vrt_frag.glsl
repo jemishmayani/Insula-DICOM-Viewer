@@ -14,6 +14,7 @@ uniform vec3 uHalf;           // box half extents in model space
 uniform vec3 uN;              // volume dimensions in voxels
 uniform vec3 uClipLo;         // clip box in texture space
 uniform vec3 uClipHi;
+uniform vec4 uPlane;          // oblique cut: keep dot(p, n) <= d; off when n = 0
 uniform vec2 uPan;
 uniform float uZoom;
 uniform float uAspect;
@@ -68,6 +69,11 @@ void main() {
     vec3 tmax = max(ta, tb);
     float tnear = max(max(max(tmin.x, tmin.y), tmin.z), 0.0);
     float tfar = min(min(tmax.x, tmax.y), tmax.z);
+    if (dot(uPlane.xyz, uPlane.xyz) > 0.0) {
+        float dn = dot(rd, uPlane.xyz), pn = dot(ro, uPlane.xyz);
+        if (abs(dn) < 1e-9) { if (pn > uPlane.w) tfar = -1.0; }
+        else { float tp = (uPlane.w - pn) / dn; if (dn > 0.0) tfar = min(tfar, tp); else tnear = max(tnear, tp); }
+    }
     if (tfar <= tnear) { fragColor = vec4(uBg, 1.0); return; }
 
     vec3 vox = 2.0 * uHalf / uN;

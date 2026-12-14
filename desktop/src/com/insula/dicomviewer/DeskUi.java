@@ -738,8 +738,11 @@ final class DeskUi {
         static final java.util.List<Runnable> WATCHERS = new java.util.concurrent.CopyOnWriteArrayList<>();
         static final Pattern P = Pattern.compile("(\\d{1,3})\\s*%");
 
-        final JLabel msg = label("", 14, TEXT), pct = label(" ", 12.5f, SUB);
-        final JProgressBar bar = new JProgressBar(0, 100);
+        final JLabel msg = label("", 14, TEXT), pct = label(" ", 12.5f, SUB), big = label("", 22, TEXT), head = label("", 12, SUB);
+        final Meter bar = new Meter();
+        /** Optional counts for the stats line: done / total items, bytes so far (for the speed), item word. */
+        volatile long sDone = -1, sTotal, sBytes;
+        volatile String sUnit = "files";
         final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         final Window ownerWin;
         final long started = System.currentTimeMillis();
@@ -754,25 +757,51 @@ final class DeskUi {
             ownerWin = getOwner();
             setUndecorated(true);
             // Opaque on purpose: see-through windows aren't drawn on every system (they showed as a white box).
-            JPanel c = new JPanel(new BorderLayout(0, 12));
+            JPanel c = new JPanel(new BorderLayout(0, 0));
             c.setBackground(CARD);
-            c.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(18, 22, 14, 18)));
+            c.setBorder(BorderFactory.createLineBorder(LINE));
+            // header: what's running, with Minimise and Transfers at the top right like a window's own buttons
+            JPanel top = new JPanel(new BorderLayout(8, 0));
+            top.setBackground(BAR);
+            top.setBorder(new EmptyBorder(6, 16, 6, 6));
+            head.setText("Insula  ·  working");
+            top.add(head, BorderLayout.WEST);
+            JPanel wb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+            wb.setOpaque(false);
+            Btn tr = new Btn(null, "download", Btn.GHOST, e -> { minimize(); if (DeskLibrary.instance != null) DeskLibrary.instance.showTransfers(); }) { public Dimension getPreferredSize() { return new Dimension(30, 26); } };
+            tr.tip("Keep this running and open Transfers");
+            Btn min = new Btn("—", null, Btn.GHOST, e -> minimize()) { public Dimension getPreferredSize() { return new Dimension(34, 26); } };
+            min.tip("Minimise: keep this running in the background (it shows at the bottom of the window)");
+            wb.add(tr);
+            wb.add(min);
+            top.add(wb, BorderLayout.EAST);
+            MouseAdapter drag = new MouseAdapter() {
+                Point at;
+                public void mousePressed(MouseEvent e) { at = e.getPoint(); }
+                public void mouseDragged(MouseEvent e) { if (at != null) { Point l = getLocation(); setLocation(l.x + e.getX() - at.x, l.y + e.getY() - at.y); } }
+            };
+            top.addMouseListener(drag);
+            top.addMouseMotionListener(drag);
+            c.add(top, BorderLayout.NORTH);
+            JPanel body = new JPanel(new BorderLayout(0, 10));
+            body.setOpaque(false);
+            body.setBorder(new EmptyBorder(16, 22, 14, 18));
+            JPanel line = new JPanel(new BorderLayout(16, 0));
+            line.setOpaque(false);
             msg.setOpaque(false);
-            c.add(msg, BorderLayout.NORTH);
-            bar.setIndeterminate(true);
-            bar.setPreferredSize(new Dimension(420, 8));
-            bar.setOpaque(true);
-            c.add(bar, BorderLayout.CENTER);
+            line.add(msg, BorderLayout.CENTER);
+            big.setFont(font(22, Font.BOLD));
+            line.add(big, BorderLayout.EAST);
+            body.add(line, BorderLayout.NORTH);
+            bar.setPreferredSize(new Dimension(460, 8));
+            body.add(bar, BorderLayout.CENTER);
             JPanel south = new JPanel(new BorderLayout(12, 0));
             south.setOpaque(false);
             south.add(pct, BorderLayout.WEST);
             buttons.setOpaque(false);
-            Btn transfers = btn("Transfers", "download", e -> { minimize(); if (DeskLibrary.instance != null) DeskLibrary.instance.showTransfers(); });
-            transfers.tip("Keep this running and open the list of transfers");
-            buttons.add(transfers);
-            buttons.add(btn("Minimise", null, e -> minimize()).tip("Keep this running in the background; it shows at the bottom of the window"));
             south.add(buttons, BorderLayout.EAST);
-            c.add(south, BorderLayout.SOUTH);
+            body.add(south, BorderLayout.SOUTH);
+            c.add(body, BorderLayout.CENTER);
             setContentPane(c);
             setMessage(message);
             pack();
@@ -782,6 +811,32 @@ final class DeskUi {
         }
 
         static void fire() { SwingUtilities.invokeLater(() -> { for (Runnable r : WATCHERS) r.run(); }); }
+
+        /** Counts for the stats line (speed, items left, time left); bytes may be 0 when unknown. */
+        void stats(long done, long total, long bytes, String unit) {
+            sDone = done; sTotal = total; sBytes = bytes; sUnit = unit;
+            if (total > 0) setMessage(text.isEmpty() ? "Working" : text, (int) Math.min(100, done * 100 / total));
+        }
+
+        void setMessage(String m, int pctValue) { setMessage(m + " " + pctValue + "%"); }
+
+        String statsLine() {
+            long ms = Math.max(1, System.currentTimeMillis() - started);
+            StringBuilder b = new StringBuilder();
+            if (sDone >= 0 && sTotal > 0) {
+                b.append(sDone).append(" of ").append(sTotal).append(' ').append(sUnit);
+                long left = sTotal - sDone;
+                if (sBytes > 0) b.append("  ·  ").append(Library.fmtSize((long) (sBytes * 1000.0 / ms))).append("/s");
+                else b.append("  ·  ").append(Math.round(sDone * 1000.0 / ms)).append(' ').append(sUnit).append("/s");
+                if (sDone > 0 && left > 0) {
+                    long eta = (long) (left * (ms / (double) sDone) / 1000);
+                    b.append("  ·  ").append(left).append(" left, about ").append(eta < 60 ? eta + " s" : (eta / 60) + " min " + (eta % 60) + " s");
+                }
+                b.append("  ·  ");
+            }
+            b.append(elapsed()).append(" so far");
+            return b.toString();
+        }
 
         String elapsed() {
             long s = (System.currentTimeMillis() - started) / 1000;
@@ -797,8 +852,10 @@ final class DeskUi {
             percent = v;
             Runnable r = () -> {
                 msg.setText(text);
-                if (percent >= 0) { bar.setIndeterminate(false); bar.setValue(percent); pct.setText(percent + "% done · " + elapsed()); }
-                else pct.setText(elapsed());
+                if (percent >= 0) { bar.setIndeterminate(false); bar.setValue(percent); big.setText(percent + "%"); }
+                else big.setText("");
+                pct.setText(statsLine());
+                if (head.getText().startsWith("Insula")) head.setText(text.replaceAll("[:…].*$", "").trim());
                 if (pill != null) pill.repaint();
                 if (isVisible()) { Dimension d = getPreferredSize(); if (d.width > getWidth()) { pack(); } }
                 for (Runnable w : WATCHERS) w.run();
@@ -837,6 +894,27 @@ final class DeskUi {
 
         void cancel() { cancelled = true; if (onCancel != null) onCancel.run(); setMessage("Stopping…"); }
 
+        volatile boolean paused;
+        java.util.function.Consumer<Boolean> onPause;
+        Btn pauseBtn;
+
+        /** Adds Pause / Resume; p receives the new state (the task checks it between files or batches). */
+        Busy pausable(java.util.function.Consumer<Boolean> p) {
+            onPause = p;
+            pauseBtn = btn("Pause", null, e -> setPaused(!paused));
+            buttons.add(pauseBtn, 0);
+            pack();
+            setLocationRelativeTo(ownerWin);
+            return this;
+        }
+
+        void setPaused(boolean on) {
+            paused = on;
+            if (onPause != null) onPause.accept(on);
+            if (pauseBtn != null) { pauseBtn.text = on ? "Resume" : "Pause"; pauseBtn.revalidate(); pauseBtn.repaint(); }
+            fire();
+        }
+
         /** Adds a Cancel button that runs r (on the UI thread). */
         Busy cancellable(Runnable r) {
             onCancel = r;
@@ -844,6 +922,29 @@ final class DeskUi {
             pack();
             setLocationRelativeTo(ownerWin);
             return this;
+        }
+
+        /** A slim rounded progress bar in the accent colour; indeterminate shows a sliding segment. */
+        static final class Meter extends JComponent {
+            boolean ind = true;
+            int value;
+            float phase;
+            final javax.swing.Timer t = new javax.swing.Timer(30, e -> { phase = (phase + 0.012f) % 1.4f; repaint(); });
+            Meter() { t.start(); }
+            void setIndeterminate(boolean b) { ind = b; if (b) t.start(); else t.stop(); repaint(); }
+            void setValue(int v) { value = v; repaint(); }
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create();
+                aa(g);
+                int w = getWidth(), h = getHeight();
+                g.setColor(new Color(0x45454A));
+                g.fillRoundRect(0, 0, w, h, h, h);
+                g.setColor(ACCENT);
+                if (ind) { int x = (int) ((phase - 0.4f) * w), sw = (int) (w * 0.35f); g.setClip(new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, h, h)); g.fillRoundRect(x, 0, sw, h, h, h); }
+                else g.fillRoundRect(0, 0, Math.max(h, w * Math.max(0, Math.min(100, value)) / 100), h, h, h);
+                g.dispose();
+            }
+            public void removeNotify() { super.removeNotify(); t.stop(); }
         }
 
         /** A minimised task: a small rounded pill with its progress, bottom left of its window. Click to show it again. */

@@ -35,6 +35,8 @@ public final class Library {
     public static final class Geo {
         public double[] pos, orient;
         public double rowSp, colSp, thick, slope = 1, intercept = 0, wc = Double.NaN, ww = Double.NaN, sliceLoc = Double.NaN;
+        /** Where the pixel size came from when not Pixel Spacing: "ultrasound region", or null. */
+        public String calib;
     }
 
     public static final class ImageInfo {
@@ -147,6 +149,34 @@ public final class Library {
         return null;
     }
 
+    /**
+     * Ultrasound images rarely have Pixel Spacing; they describe each region of the screen in the Sequence of Ultrasound
+     * Regions (0018,6011). The largest 2D tissue region measured in cm in both directions gives the spacing.
+     */
+    static void usRegion(Dicom.DataSet ds, Geo g) {
+        Dicom.Element e = ds.get(0x00186011);
+        if (e == null || e.items == null) return;
+        double best = 0;
+        for (Dicom.DataSet r : e.items) {
+            int ux = r.getInt(0x00186024, 0), uy = r.getInt(0x00186026, 0), fmt = r.getInt(0x00186012, 1);
+            if (ux != 3 || uy != 3 || (fmt != 1 && fmt != 0)) continue;   // 3 = cm; 1 = 2D tissue
+            double dx = r.getDouble(0x0018602C, 0), dy = r.getDouble(0x0018602E, 0);
+            if (!(dx > 0) || !(dy > 0)) continue;
+            double area = (double) (r.getInt(0x0018601C, 0) - r.getInt(0x00186018, 0)) * (r.getInt(0x0018601E, 0) - r.getInt(0x0018601A, 0));
+            if (area > best || best == 0) { best = Math.max(area, 1); g.colSp = dx * 10; g.rowSp = dy * 10; g.calib = "ultrasound region"; }
+        }
+    }
+
+    /** Pixel size you set by measuring something of known length (mm per pixel), per series; 0 = none. */
+    static double manualCalibration(String seriesUid) {
+        try { return Double.parseDouble(Platform.get().prefs("insula").getString("calib_" + seriesUid, "0")); } catch (Exception e) { return 0; }
+    }
+
+    static void setManualCalibration(String seriesUid, double mmPerPx) {
+        Platform.get().prefs("insula").edit().putString("calib_" + seriesUid, mmPerPx > 0 ? String.valueOf(mmPerPx) : "0").apply();
+        clearCache();
+    }
+
     static Geo geoFrom(Dicom.DataSet ds, int frame, boolean enhanced) {
         Geo g = new Geo();
         g.pos = ds.getDoubles(0x00200032);
@@ -170,6 +200,7 @@ public final class Library {
             if (it != null) { double[] a = it.getDoubles(0x00281050), b = it.getDoubles(0x00281051); if (a != null) wc = a; if (b != null) ww = b; }
         }
         if (ps != null && ps.length >= 2 && ps[0] > 0 && ps[1] > 0) { g.rowSp = ps[0]; g.colSp = ps[1]; }
+        else usRegion(ds, g);
         if (wc != null && ww != null && wc.length > 0 && ww.length > 0 && ww[0] > 0) { g.wc = wc[0]; g.ww = ww[0]; }
         if (g.pos != null && g.pos.length < 3) g.pos = null;
         if (g.orient != null && g.orient.length < 6) g.orient = null;
@@ -288,6 +319,52 @@ public final class Library {
     }
 
     public interface Progress { void update(int done, int total, String msg); }
+
+    /**
+     * Library search: every word must match somewhere (patient, ID, accession, descriptions, modality, body part, date,
+     * institution), so "smith ct 2024" narrows step by step.
+     */
+    static boolean matches(Study s, String query) {
+        String q = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
+        if (q.isEmpty()) return true;
+        StringBuilder h = new StringBuilder();
+        h.append(s.patientName).append(' ').append(s.patientId).append(' ').append(s.desc).append(' ').append(s.accession).append(' ')
+                .append(s.modalities()).append(' ').append(s.date).append(' ').append(fmtDateLong(s.date));
+        for (Series se : s.series) {
+            h.append(' ').append(se.desc).append(' ').append(se.bodyPart);
+            ImageInfo f = se.images.isEmpty() ? null : se.images.get(0);
+            if (f != null && f.institution != null) h.append(' ').append(f.institution);
+        }
+        String hay = h.toString().toLowerCase(java.util.Locale.ROOT);
+        for (String w : q.split("\\s+")) if (!hay.contains(w)) return false;
+        return true;
+    }
+
+    static final String[] PERIODS = {"Any date", "Today", "Last 7 days", "Last 30 days", "Last 12 months"};
+
+    /** Study date within the period (index into PERIODS); studies without a date only match "Any date". */
+    static boolean inPeriod(Study s, int period) {
+        if (period <= 0) return true;
+        if (s.date == null || s.date.length() < 8) return false;
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        int days = period == 1 ? 0 : period == 2 ? 6 : period == 3 ? 29 : 364;
+        c.add(java.util.Calendar.DAY_OF_YEAR, -days);
+        String from = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(c.getTime());
+        return s.date.substring(0, 8).compareTo(from) >= 0;
+    }
+
+    /** Modalities present in the library, for a filter list. */
+    static List<String> modalitiesInLibrary() {
+        java.util.TreeSet<String> m = new java.util.TreeSet<>();
+        synchronized (Library.class) { for (Study s : studies) for (Series se : s.series) if (se.modality != null && !se.modality.isEmpty()) m.add(se.modality); }
+        return new ArrayList<>(m);
+    }
+
+    static boolean hasModality(Study s, String mod) {
+        if (mod == null || mod.isEmpty()) return true;
+        for (Series se : s.series) if (mod.equalsIgnoreCase(se.modality)) return true;
+        return false;
+    }
 
     public static final List<Study> studies = new ArrayList<>();
     static final Map<String, Study> studyMap = new HashMap<>();
@@ -610,12 +687,16 @@ public final class Library {
                 try {
                     Dicom.DataSet ds = s.info.frames > 1 ? parsedFile(s.info.file) : Dicom.parse(readFile(s.info.file));
                     r = PixelDecoder.decode(ds, s.frame);
+                    if (Overlays.has(ds)) { try { r.overlay = Overlays.mask(ds, s.frame, r.w, r.h, null); } catch (Exception ignored) { } }
                 } catch (OutOfMemoryError oom) {
                     clearCache();
                     throw new Exception("Not enough memory to decode this image.");
                 }
                 Geo g = s.geo();
                 r.slope = g.slope; r.intercept = g.intercept; r.rowSp = g.rowSp; r.colSp = g.colSp;
+                r.calib = g.calib;
+                double manual = manualCalibration(s.info.seriesUid);
+                if (manual > 0) { r.rowSp = r.colSp = manual; r.calib = "your calibration"; }
                 r.wc = g.wc; r.ww = g.ww;
                 r.units = "CT".equals(s.info.modality) ? "HU" : "";
                 r.computeRange();

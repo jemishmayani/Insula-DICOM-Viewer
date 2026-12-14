@@ -72,6 +72,11 @@ final class CpuVrt {
             tn = Math.max(tn, Math.min(ta, tb));
             tf2 = Math.min(tf2, Math.max(ta, tb));
         }
+        if (st.planeOn()) {
+            double dn = r[3] * st.plane[0] + r[4] * st.plane[1] + r[5] * st.plane[2], pn = r[0] * st.plane[0] + r[1] * st.plane[1] + r[2] * st.plane[2];
+            if (Math.abs(dn) < 1e-9) { if (pn > st.plane[3]) return null; }
+            else { double t = (st.plane[3] - pn) / dn; if (dn > 0) tf2 = Math.min(tf2, t); else tn = Math.max(tn, t); }
+        }
         return tf2 <= tn ? null : new double[]{tn, tf2};
     }
 

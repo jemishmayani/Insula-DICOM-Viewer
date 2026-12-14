@@ -14,7 +14,9 @@ final class Vol3D {
     final int nx, ny, nz;
     final short[] hu;            // modality values (HU for CT)
     final byte[] labels;         // tissue class per voxel; bit 7 = removed by the user
-    volatile int edits;          // bumped whenever labels change after segmentation, so a GPU copy knows to reload
+    volatile int edits;
+    /** Set when the source slices are much farther apart than the pixel size (3D looks stepped), else null. */
+    String spacingNote;          // bumped whenever labels change after segmentation, so a GPU copy knows to reload
     final double sx, sy, sz;     // voxel size in mm
     final double[] origin;       // patient position of voxel (0,0,0) centre
     final boolean ct;
@@ -54,6 +56,10 @@ final class Vol3D {
         final double[] org = {lo[0] - v.minSp / 2 + s / 2, lo[1] - v.minSp / 2 + s / 2, lo[2] - v.minSp / 2 + s / 2};
         int hmin = v.ct ? -1024 : Math.min(0, v.minV), hmax = v.ct ? 3071 : Math.max(1, v.maxV);
         final Vol3D r = new Vol3D(nx, ny, nz, s, s, s, org, v.ct, v.defWc, v.defWw, hmin, hmax);
+        double la = Volume.len(v.A), lb = Volume.len(v.B), lc = Volume.len(v.C);
+        double pix = Math.min(la, lb), gap = lc;
+        if (gap > 2.5 * pix && gap > 1.6)
+            r.spacingNote = String.format(java.util.Locale.ROOT, "Slices are %.1f mm apart but pixels are %.1f mm: 3D will look stepped along the body. A thin-slice series (1 mm or less) gives a smoother model.", gap, pix);
         final double fs = s;
         final double[] step = v.dirVoxel(new double[]{s, 0, 0});
         Volume.parallelRows(nz, new Volume.RowTask() {

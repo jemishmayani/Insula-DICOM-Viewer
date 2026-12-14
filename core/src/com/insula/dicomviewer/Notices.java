@@ -49,8 +49,9 @@ public final class Notices {
                     + "validated de-identification tool.");
 
     public static final Notice BURNED_IN = new Notice("burned", "Check before sharing",
-            "Some images say they have text burned into the pixels, which may show patient details.",
-            "These images declare Burned In Annotation (0028,0301) = YES: text such as a name, ID, or date is part of the picture itself. "
+            "Some images may have text burned into the pixels, which may show patient details.",
+            "Some images declare Burned In Annotation (0028,0301) = YES, or are ultrasound, screen captures (including dose screens), documents, or photographs, "
+                    + "which usually have text such as a name, ID, or date drawn into the picture itself. Before exporting, Insula offers to leave these out. "
                     + "Anonymization blanks the DICOM attributes but can't remove text from the pixels.\n\n"
                     + "Open the exported images and check them. If they show identifiers, don't share them, or crop or cover the text first.");
 

@@ -21,12 +21,28 @@ public final class DeskMain {
     static final String VERSION = version();
     static BufferedImage logoImage;
 
+    /** Windows: dark title bars on every window (Java 22+; older runtimes keep the system colour). */
+    static void darkTitleBars() {
+        if (!DeskPlatform.isWindows()) return;
+        java.lang.reflect.Method m;
+        try { m = Class.forName("com.insula.dicomviewer.DarkTitle").getMethod("apply", java.awt.Window.class); } catch (Throwable t) { return; }
+        final java.lang.reflect.Method fm = m;
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
+            if (e.getID() != java.awt.event.WindowEvent.WINDOW_OPENED) return;
+            java.awt.Window w = ((java.awt.event.WindowEvent) e).getWindow();
+            if (w instanceof java.awt.Frame && ((java.awt.Frame) w).isUndecorated()) return;
+            if (w instanceof java.awt.Dialog && ((java.awt.Dialog) w).isUndecorated()) return;
+            try { fm.invoke(null, w); } catch (Throwable ignored) { }
+        }, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+    }
+
     public static void main(String[] args) {
         System.setProperty("sun.java2d.uiScale.enabled", "true");
         if (System.getProperty("os.name", "").toLowerCase().contains("linux") && System.getProperty("sun.java2d.opengl") == null)
             System.setProperty("sun.java2d.xrender", "true");
         DeskPlatform p = new DeskPlatform();
         Platform.set(p);
+        darkTitleBars();
         // Windows: Direct3D drawing misplaces transformed images on some graphics drivers at fractional display scaling
         // (125%, 150%), so software drawing is the default. Settings › Viewer › Hardware-accelerated drawing turns it back on.
         if (DeskPlatform.isWindows() && System.getProperty("sun.java2d.d3d") == null && !p.prefs("insula").getBoolean("gpu_drawing", false))

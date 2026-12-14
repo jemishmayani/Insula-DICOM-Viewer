@@ -111,6 +111,10 @@ final class VrtState {
     int bg = 0xFF000000;
     double winC = 300, winW = 800;
     final float[] clipLo = {0, 0, 0}, clipHi = {1, 1, 1};
+    /** Oblique cut: keeps model-space points p with dot(p, n) <= d; plane = {nx, ny, nz, d}; off when n is zero. */
+    final float[] plane = {0, 0, 0, 0};
+
+    boolean planeOn() { return plane[0] != 0 || plane[1] != 0 || plane[2] != 0; }
     final Camera cam = new Camera();
     Seg.Params params = new Seg.Params();
     String name = "", seriesUid = "";
@@ -177,6 +181,7 @@ final class VrtState {
         o.put("bg", bg); o.put("winC", winC); o.put("winW", winW);
         o.put("clipLo", new JSONArray(new double[]{clipLo[0], clipLo[1], clipLo[2]}));
         o.put("clipHi", new JSONArray(new double[]{clipHi[0], clipHi[1], clipHi[2]}));
+        o.put("plane", new JSONArray(new double[]{plane[0], plane[1], plane[2], plane[3]}));
         o.put("camera", cam.json());
         JSONArray a = new JSONArray();
         for (Cls k : cls) {
@@ -204,6 +209,8 @@ final class VrtState {
             if (lo != null) s.clipLo[i] = (float) lo.optDouble(i, 0);
             if (hi != null) s.clipHi[i] = (float) hi.optDouble(i, 1);
         }
+        JSONArray pl = o.optJSONArray("plane");
+        if (pl != null && pl.length() == 4) for (int i = 0; i < 4; i++) s.plane[i] = (float) pl.optDouble(i, 0);
         JSONObject cam = o.optJSONObject("camera");
         if (cam != null) s.cam.read(cam);
         JSONArray a = o.optJSONArray("classes");

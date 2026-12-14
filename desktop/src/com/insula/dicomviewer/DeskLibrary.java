@@ -38,6 +38,7 @@ final class DeskLibrary extends JFrame {
     final JPanel pageHost = new JPanel(pages), studyHost = new JPanel(studyCards), albumHost = new JPanel(albumCards), transferHost = new JPanel(transferCards);
     final NavItem[] nav = new NavItem[3];
     final JComboBox<String> sortBox = new JComboBox<>(SORTS);
+    final JComboBox<String> periodBox = new JComboBox<>(Library.PERIODS), modBox = new JComboBox<>(new String[]{"All modalities"});
     final JLabel status = DeskUi.label("", 13, DeskUi.SUB);
     DeskUi.Btn albumChip;
     final Empty studyEmpty = new Empty();
@@ -185,6 +186,18 @@ final class DeskLibrary extends JFrame {
         sortBox.addActionListener(e -> { DeskActions.prefs().edit().putInt("sort", sortBox.getSelectedIndex()).apply(); refresh(); });
         left.add(DeskUi.label("Sort", 13.5f, DeskUi.SUB));
         left.add(sortBox);
+        periodBox.setPreferredSize(new Dimension(140, 32));
+        periodBox.addActionListener(e -> refresh());
+        modBox.setPreferredSize(new Dimension(130, 32));
+        modBox.addActionListener(e -> refresh());
+        modBox.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) { fillModalities(); }
+            public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) { }
+            public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) { }
+        });
+        left.add(DeskUi.label("Show", 13.5f, DeskUi.SUB));
+        left.add(periodBox);
+        left.add(modBox);
         albumChip = DeskUi.btn("", "close", e -> { albumFilter = null; refresh(); });
         albumChip.tip("Show all studies");
         left.add(albumChip);
@@ -274,8 +287,20 @@ final class DeskLibrary extends JFrame {
         JPanel p = new JPanel(new BorderLayout());
         p.setBackground(DeskUi.BG);
         JPanel north = DeskUi.col();
-        JComponent head = pageHeader(DeskUi.label("Imports, PACS downloads, and exports: what's running now, and a log with sizes, speeds, and any errors.", 13.5f, DeskUi.SUB),
-                DeskUi.btn("Clear log", "trash", e -> { Store.clearTransfers(null); refresh(); }));
+        JPanel tools = DeskUi.row(8);
+        transferFilter.setPreferredSize(new Dimension(220, 32));
+        transferFilter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { refresh(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { refresh(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { refresh(); }
+        });
+        failedOnly.setOpaque(false);
+        failedOnly.setForeground(DeskUi.TEXT);
+        failedOnly.addActionListener(e -> refresh());
+        tools.add(transferFilter);
+        tools.add(failedOnly);
+        tools.add(DeskUi.btn("Clear log", "trash", e -> { Store.clearTransfers(null); refresh(); }));
+        JComponent head = pageHeader(DeskUi.label("Imports, PACS downloads and sends, and exports: what's running now, and a log with any errors. Failed ones can be retried.", 13.5f, DeskUi.SUB), tools);
         head.setAlignmentX(0);
         north.add(head);
         running.setAlignmentX(0);
@@ -285,7 +310,22 @@ final class DeskLibrary extends JFrame {
         DeskUi.Busy.WATCHERS.add(() -> runningTimer.restart());
         runningTimer.setRepeats(false);
         transferList.setCellRenderer(new RowCell<Store.Transfer>() {
-            void fill(Store.Transfer t) { set(t.kind, t.title, t.detail + "   ·   " + when(t.time), t.ok ? DeskUi.SUB : DeskUi.WARN); }
+            void fill(Store.Transfer t) { set(t.kind, t.title, t.detail + "   ·   " + when(t.time) + (!t.ok && !t.retry.isEmpty() ? "   ·   Double-click to retry" : ""), t.ok ? DeskUi.SUB : DeskUi.WARN); }
+        });
+        transferList.addMouseListener(new MouseAdapter() {
+            public void mouseClicked(MouseEvent e) {
+                int i = transferList.locationToIndex(e.getPoint());
+                if (i < 0) return;
+                Store.Transfer t = transferModel.get(i);
+                if (t.ok || t.retry.isEmpty()) return;
+                if (e.getClickCount() == 2 || SwingUtilities.isRightMouseButton(e)) {
+                    if (SwingUtilities.isRightMouseButton(e)) {
+                        JPopupMenu m = new JPopupMenu();
+                        m.add(item("Retry", "reset", x -> DeskActions.retry(DeskLibrary.this, t)));
+                        m.show(transferList, e.getX(), e.getY());
+                    } else DeskActions.retry(DeskLibrary.this, t);
+                }
+            }
         });
         transferList.setBackground(DeskUi.BG);
         transferList.setFixedCellHeight(64);
@@ -301,6 +341,8 @@ final class DeskLibrary extends JFrame {
     }
 
     final JPanel running = DeskUi.col();
+    final JTextField transferFilter = DeskUi.field("Filter the log");
+    final JCheckBox failedOnly = new JCheckBox("Problems only");
     final javax.swing.Timer runningTimer = new javax.swing.Timer(150, e -> updateRunning());
     final Map<DeskUi.Busy, RunRow> runRows = new java.util.LinkedHashMap<>();
 
@@ -338,6 +380,7 @@ final class DeskLibrary extends JFrame {
         final DeskUi.Busy b;
         final JLabel title = DeskUi.label("", 14, DeskUi.TEXT), sub = DeskUi.label("", 12.5f, DeskUi.SUB);
         final JProgressBar bar = new JProgressBar(0, 100);
+        DeskUi.Btn pauseBtn;
         RunRow(DeskUi.Busy b) {
             super(new BorderLayout(14, 6), DeskUi.CARD, 14);
             this.b = b;
@@ -354,6 +397,7 @@ final class DeskLibrary extends JFrame {
             add(c, BorderLayout.CENTER);
             JPanel btns = DeskUi.row(6);
             btns.add(DeskUi.btn("Show", null, e -> b.restore()));
+            if (b.onPause != null) { pauseBtn = DeskUi.btn(b.paused ? "Resume" : "Pause", null, e -> b.setPaused(!b.paused)); btns.add(pauseBtn); }
             if (b.onCancel != null) btns.add(DeskUi.btn("Cancel", null, e -> b.cancel()));
             JPanel w = new JPanel(new GridBagLayout());
             w.setOpaque(false);
@@ -364,7 +408,8 @@ final class DeskLibrary extends JFrame {
         void update() {
             title.setText(b.text.isEmpty() ? "Working…" : b.text);
             if (b.percent >= 0) { bar.setIndeterminate(false); bar.setValue(b.percent); } else bar.setIndeterminate(true);
-            sub.setText((b.percent >= 0 ? b.percent + "% done · " : "") + "running for " + b.elapsed() + (b.cancelled ? " · stopping" : b.minimized ? " · in the background" : ""));
+            sub.setText((b.percent >= 0 ? b.percent + "% done · " : "") + "running for " + b.elapsed() + (b.cancelled ? " · stopping" : b.paused ? " · paused" : b.minimized ? " · in the background" : ""));
+            if (pauseBtn != null && !pauseBtn.text.equals(b.paused ? "Resume" : "Pause")) { pauseBtn.text = b.paused ? "Resume" : "Pause"; pauseBtn.revalidate(); pauseBtn.repaint(); }
         }
     }
 
@@ -441,6 +486,8 @@ final class DeskLibrary extends JFrame {
         List<Library.Study> shown = new ArrayList<>();
         for (Library.Study s : all) {
             if (inAlbum != null && !inAlbum.contains(s.uid)) continue;
+            if (!Library.inPeriod(s, periodBox.getSelectedIndex())) continue;
+            if (modBox.getSelectedIndex() > 0 && !Library.hasModality(s, (String) modBox.getSelectedItem())) continue;
             if (q.isEmpty() || matches(s, q)) shown.add(s);
         }
         int sort = sortBox.getSelectedIndex();
@@ -473,17 +520,27 @@ final class DeskLibrary extends JFrame {
         albumCards.show(albumHost, albums.isEmpty() ? "empty" : "list");
         List<Store.Transfer> tr = Store.transfers(null);
         transferModel.clear();
-        for (Store.Transfer t : tr) transferModel.addElement(t);
+        String tq = transferFilter.getText().trim().toLowerCase(Locale.ROOT);
+        for (Store.Transfer t : tr) {
+            if (failedOnly.isSelected() && t.ok) continue;
+            if (!tq.isEmpty() && !(t.title + " " + t.detail).toLowerCase(Locale.ROOT).contains(tq)) continue;
+            transferModel.addElement(t);
+        }
         transferCards.show(transferHost, tr.isEmpty() ? "empty" : "list");
         int[] counts = {all.size(), albums.size(), tr.size()};
         for (int k = 0; k < 3; k++) { nav[k].count = counts[k] > 0 ? String.valueOf(counts[k]) : ""; nav[k].repaint(); }
     }
 
-    static boolean matches(Library.Study s, String q) {
-        String hay = (s.patientName + " " + s.patientId + " " + s.desc + " " + s.accession + " " + s.modalities() + " " + s.date + " " + Library.fmtDateLong(s.date)).toLowerCase(Locale.ROOT);
-        if (hay.contains(q)) return true;
-        for (Library.Series se : s.series) if ((se.desc + " " + se.bodyPart).toLowerCase(Locale.ROOT).contains(q)) return true;
-        return false;
+    static boolean matches(Library.Study s, String q) { return Library.matches(s, q); }
+
+    void fillModalities() {
+        Object cur = modBox.getSelectedItem();
+        List<String> mods = Library.modalitiesInLibrary();
+        if (modBox.getItemCount() == mods.size() + 1) return;
+        modBox.removeAllItems();
+        modBox.addItem("All modalities");
+        for (String m : mods) modBox.addItem(m);
+        modBox.setSelectedItem(cur != null && mods.contains(cur) ? cur : "All modalities");
     }
 
     static String when(long t) {
@@ -556,10 +613,15 @@ final class DeskLibrary extends JFrame {
         m.add(item(one ? "Add to album…" : "Add " + sel.size() + " studies to album…", "album", e -> addToAlbum(sel)));
         if (albumFilter != null) m.add(item("Remove from this album", "close", e -> { for (Library.Study x : sel) Store.removeFromAlbum(null, albumFilter, x.uid); refresh(); }));
         m.add(item("Export study set…", "export", e -> DeskActions.exportStudySet(this, sel, one ? (s.desc.isEmpty() ? "Study" : s.desc) : "Study set")));
+        m.add(item("Send to PACS…", "server", e -> {
+            List<Library.ImageInfo> imgs = new ArrayList<>();
+            for (Library.Study x : sel) for (Library.Series se : x.series) imgs.addAll(se.images);
+            DeskActions.sendToPacs(this, imgs, one ? "study" : sel.size() + " studies");
+        }));
         m.add(item("Export anonymized ZIP…", "share", e -> {
-            List<File> files = new ArrayList<>();
-            for (Library.Study x : sel) files.addAll(DeskActions.studyFiles(x));
-            DeskActions.exportAnon(this, files, one ? "study" : sel.size() + " studies");
+            List<Library.ImageInfo> imgs = new ArrayList<>();
+            for (Library.Study x : sel) for (Library.Series se : x.series) imgs.addAll(se.images);
+            DeskActions.exportAnon(this, imgs, one ? "study" : sel.size() + " studies");
         }));
         if (one) m.add(item("Show files", "folder", e -> { Library.ImageInfo i = s.series.isEmpty() ? null : s.series.get(0).first(); if (i != null) DeskActions.reveal(i.file); }));
         m.addSeparator();

@@ -234,6 +234,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
 
     void afterFirstBuild() {
         betaNotice();
+        if (vol.spacingNote != null) Ui.toast(this, vol.spacingNote);
         final List<VrtStore.Saved> saved = VrtStore.states(series);
         if (!Ui.prefs(this).getBoolean("vrt_help_v1", false)) { help(); Ui.prefs(this).edit().putBoolean("vrt_help_v1", true).apply(); }
         else if (tier >= 2) Ui.toast(this, TIER_HELP[tier]);
@@ -826,8 +827,28 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
             });
         }
         Ui.actionRow(this, g, "reset", "Reset clipping", new View.OnClickListener() {
-            public void onClick(View v) { for (int a = 0; a < 3; a++) { st.clipLo[a] = 0; st.clipHi[a] = 1; } redraw(false); clipPanel(); }
+            public void onClick(View v) { for (int a = 0; a < 3; a++) { st.clipLo[a] = 0; st.clipHi[a] = 1; } java.util.Arrays.fill(st.plane, 0); redraw(false); clipPanel(); }
         });
+        LinearLayout q = Ui.group(this, c, "Quick slab");
+        String[] slabs = {"Sagittal slab", "Coronal slab", "Axial slab"};
+        for (int a = 0; a < 3; a++) {
+            final int ax = a;
+            Ui.actionRow(this, q, "layers", slabs[a] + " (20%, centred)", new View.OnClickListener() {
+                public void onClick(View v) { for (int k = 0; k < 3; k++) { st.clipLo[k] = 0; st.clipHi[k] = 1; } st.clipLo[ax] = 0.4f; st.clipHi[ax] = 0.6f; redraw(false); clipPanel(); }
+            });
+        }
+        LinearLayout o = Ui.group(this, c, "Oblique cut");
+        Ui.actionRow(this, o, "crop", "Set a plane facing me", new View.OnClickListener() {
+            public void onClick(View v) { st.plane[0] = (float) st.cam.R[6]; st.plane[1] = (float) st.cam.R[7]; st.plane[2] = (float) st.cam.R[8]; st.plane[3] = 1.8f; redraw(false); clipPanel(); }
+        });
+        if (st.planeOn()) {
+            Ui.slider(this, o, "crop", 0, "Cut depth", 0, 100, Math.round((1.8f - st.plane[3]) / 3.6f * 100), "%", new Ui.OnValue() {
+                public void value(int v) { st.plane[3] = 1.8f - 3.6f * v / 100f; redraw(false); }
+            });
+            Ui.actionRow(this, o, "close", "Remove the plane", new View.OnClickListener() {
+                public void onClick(View v) { java.util.Arrays.fill(st.plane, 0); redraw(false); clipPanel(); }
+            });
+        }
     }
 
     void displayPanel() {
@@ -902,13 +923,54 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
 
     void captureMenu() {
         if (vol == null) return;
-        String[] items = {"Save image to this phone", "Share image", "Add image to the study", "Add a 36-view rotation series to the study"};
+        String[] items = {"Save image to this phone", "Share image", "Add image to the study", "Add a 36-view rotation series to the study", "Export 3D model for printing (STL)"};
         new AlertDialog.Builder(this).setTitle("Capture").setItems(items, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 if (w == 3) { rotationSeries(); return; }
+                if (w == 4) { exportStl(); return; }
                 capture(w == 0 ? TAG_SAVE : w == 1 ? TAG_SHARE : TAG_STUDY);
             }
         }).show();
+    }
+
+    /** The tissues shown (not faint ones), minus cuts and clipping, as an STL surface in mm, at half detail on a phone. */
+    void exportStl() {
+        final boolean[] cls = Stl.defaultClasses(st);
+        StringBuilder nb = new StringBuilder();
+        for (int i = 1; i < 8; i++) if (cls[i]) nb.append(nb.length() == 0 ? "" : ", ").append(VrtState.CLASS_NAMES[i]);
+        if (nb.length() == 0) { Ui.toast(this, "Show at least one tissue with an opacity of 20% or more."); return; }
+        final String names = nb.toString();
+        final VrtState snap = VrtState.fromJson(safeJson(st));
+        final Vol3D v = vol;
+        final Ui.Busy pd = new Ui.Busy(this);
+        pd.setMessage("Building the 3D model…");
+        pd.setCancelable(false);
+        pd.show();
+        new Thread() {
+            public void run() {
+                final java.io.File dir = new java.io.File(getCacheDir(), "exports");
+                dir.mkdirs();
+                final java.io.File to = new java.io.File(dir, "insula_" + names.toLowerCase(Locale.ROOT).replaceAll("[^a-z]+", "_") + ".stl");
+                long n = 0;
+                String err = null;
+                try {
+                    n = Stl.export(v, snap, cls, 2, to, new Stl.Progress() {
+                        public void update(final int pct) { runOnUiThread(new Runnable() { public void run() { pd.setMessage("Building the 3D model " + pct + "%"); } }); }
+                    });
+                } catch (OutOfMemoryError oom) { err = "Not enough memory on this phone. Clip the volume to the part you need first."; }
+                catch (Exception e) { err = e.getMessage(); }
+                final long fn = n;
+                final String fe = err;
+                Store.log(VrtActivity.this, "share", "3D model (STL)", fe == null ? fn + " triangles, " + Library.fmtSize(to.length()) : "Failed: " + fe, fe == null);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        if (fe != null) { Ui.toast(VrtActivity.this, fe); return; }
+                        saveOrShare(to.getName(), "model/stl", to);
+                    }
+                });
+            }
+        }.start();
     }
 
     int[] captureSize() {

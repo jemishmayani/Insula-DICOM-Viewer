@@ -40,6 +40,10 @@ final class Downloader {
     final AtomicInteger done = new AtomicInteger();
     final AtomicLong bytes = new AtomicLong();
     volatile boolean cancel;
+    /** Paused: no new series or images start, and reading waits (a long pause may make the server drop the connection; the series is then fetched again). */
+    volatile boolean paused;
+
+    void waitIfPaused() { while (paused && !cancel) { try { Thread.sleep(200); } catch (InterruptedException e) { return; } } }
     volatile int total;
     volatile boolean usedFallback;
 
@@ -122,6 +126,7 @@ final class Downloader {
             }
             if (eof) return parts;
             if (owner != null && owner.cancel) return parts;
+            if (owner != null) owner.waitIfPaused();
             int n = in.read(chunk);
             if (n < 0) { eof = true; continue; }
             if (counter != null) counter.addAndGet(n);
@@ -185,6 +190,7 @@ final class Downloader {
         for (final String sop : sops) {
             fs.add(pool.submit(new Callable<Void>() {
                 public Void call() throws Exception {
+                    waitIfPaused();
                     if (cancel) return null;
                     HttpURLConnection c;
                     try { c = open(p, base + sop, accept[0], 20000); }
@@ -249,6 +255,7 @@ final class Downloader {
                 final List<String> list = sops.get(i);
                 fs.add(pool.submit(new Callable<Void>() {
                     public Void call() throws Exception {
+                        waitIfPaused();
                         if (cancel) return null;
                         try { fetchSeries(se); }
                         catch (DicomWeb.HttpErr e) {

@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.14.0
+**Viewer**
+- **MPR in the viewer:** the MPR button shows the original series beside its other two planes, in the same window. Its arrow offers two views (the original and one plane, or the two other planes) and choosing a plane per viewport. Small A, C, and S buttons on each viewport switch its plane. Reference lines, triangulation, scale bars, and spine labels work across the planes. The former MPR window is now **Adv. MPR** (oblique planes, slabs, curved MPR), with its crosshair labelled Tri
+- **Layout panel:** grids for Images (consecutive images of one series, scrolled together), Series (viewports), and Study (this study beside the patient's other studies), presets, and **Save as default** / **Reload default** layouts per modality and study type
+- **Default layouts:** a prior study of the same patient and modality opens side by side; MR with four or more series opens 2 × 2; spine and trauma CT also opens MPR (Settings › Viewer)
+- **Spine and rib labels (Beta, CT):** vertebrae and ribs numbered automatically (More › Spine and rib labels), shown on axial, coronal, sagittal, and MPR images, with Move every label up or down a level and an explanation of how the numbering was anchored
+- **Cine:** Back and Next frame buttons beside Play (comma and full stop on a computer), Rock mode (forwards then backwards) besides Loop
+- **Clean view** hides all text, the scale bar, and reference lines for screenshots and teaching (Shift+C); a **scale bar** at the right edge of calibrated images
+- **Rotate** turns freely: drag round the image (Shift snaps to 15°); its arrow has 90° left and right, 180°, flips, and an exact angle
+- **Cursors** drawn for each tool: a plain arrow for Stack, a hand for Pan, badges for window level, zoom, and rotate, and a thin open crosshair for measuring. No more resize arrows
+- **Your own window presets:** + Save on the preset row (per modality); right-click to delete. On the phone: Presets › Save the current window
+- **Polygon ROI:** with the Freehand tool, click corners and double-click to close. On the phone: circle, freehand, curve length, and ratio (CTR) tools, also in MPR
+- **Manual calibration:** draw a line over something of known length, then Measure › Calibrate with the selected line; and ultrasound images measure in mm from their region calibration (0018,6011)
+- **DICOM overlays (60xx)** drawn over the image (More › Overlays stored in the file)
+- **Phone: triangulation** (Tri in the toolbar)
+
+**Formats and documents**
+- **JPEG-LS** (lossless and near-lossless) decodes, with Insula's own decoder; HTJ2K and video now explain how to convert
+- **Reports and documents:** structured reports, radiation dose reports, and presentation states show as readable text; PDFs can be saved and opened (More › Reports and documents). A study with only reports opens them directly
+
+**PACS and transfers**
+- **Send to PACS** (DICOMweb STOW-RS) from the library, the viewer, and the phone, in batches, with pause and cancel
+- **Transfers:** Retry failed downloads, sends, and stopped imports; filter the log and show only problems; Pause and Resume imports, downloads, and sends
+- **Library filters** by date (today, 7 days, 30 days, 12 months) and modality; search matches every word (for example "smith ct 2024")
+- **Text in the pixels:** before an anonymized export, Insula lists ultrasound, screen captures, dose screens, documents, and photographs, which usually have the name drawn into the image, and offers to leave them out
+- **Progress window** redesigned: Minimise and Transfers at the top, percentage, items done and left, speed, and time left
+
+**3D**
+- **Export 3D model (STL)** of the tissues shown, for 3D printing or planning (Capture menu)
+- **Quick slabs** (axial, coronal, sagittal) and an **oblique cut** with a plane facing you, on the GPU and the processor
+- A note when slices are much thicker than the pixels (stepped 3D)
+
+**Updates and installation**
+- **Download and install** updates from the update window (computer: installer for how Insula was installed, checksum verified; phone: Android's installer). Release notes are formatted
+- **Windows:** dark title bars; a setup .exe with the Insula icon besides the .msi; updates install without asking for a folder
+- About shows Dr. Jemish Mayani as developer
+
 ## 1.13.0
 - **3D VRT: better tissue separation** on contrast CT, checked on two real CTA scans (a cardiac CTA and an abdominal aortic aneurysm). "Vessels only" now shows the heart, aorta, and arteries without ribs, vertebrae, pelvis, or soft tissue:
   - Contrast is now detected from uniform tissue only, so it is no longer missed when blood and spongy bone have similar densities

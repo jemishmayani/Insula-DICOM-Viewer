@@ -37,8 +37,8 @@ printf 'extension=dcm\nmime-type=application/dicom\ndescription=DICOM image\n' >
 COMMON=(
   --name "Insula DICOM Viewer"
   --app-version "$VERSION"
-  --vendor "Jemish Mayani"
-  --copyright "Copyright (C) 2026 Jemish Mayani. GPL-3.0-or-later."
+  --vendor "Dr. Jemish Mayani"
+  --copyright "Copyright (C) 2026 Dr. Jemish Mayani. GPL-3.0-or-later."
   --description "Free, open-source DICOM viewer: MPR, 3D, measurements, PACS. Not for primary diagnosis."
   --input "$IN" --main-jar InsulaDICOMViewer.jar --main-class com.insula.dicomviewer.DeskMain
   --add-modules "$MODULES"
@@ -55,9 +55,15 @@ case $OS in
   windows)
     ICON=(--icon desktop/packaging/insula.ico)
     jpackage --type msi "${COMMON[@]}" "${INST[@]}" "${ICON[@]}" --license-file LICENSE \
-      --win-per-user-install --win-menu --win-menu-group "Insula" --win-shortcut --win-shortcut-prompt --win-dir-chooser \
+      --win-per-user-install --win-menu --win-menu-group "Insula" --win-shortcut --win-shortcut-prompt \
       --win-upgrade-uuid 6f7e2c4a-1b8d-4f6e-9a3c-2d5b8e7f1a04
     mv "$DIST"/*.msi "$DIST/InsulaDICOMViewer-$VERSION-windows-$ARCH.msi"
+    rm -rf "$WORK/tmp"
+    # Setup .exe: the same installer, but the file itself shows the Insula icon (an .msi always shows Windows Installer's).
+    jpackage --type exe "${COMMON[@]}" "${INST[@]}" "${ICON[@]}" --license-file LICENSE \
+      --win-per-user-install --win-menu --win-menu-group "Insula" --win-shortcut --win-shortcut-prompt \
+      --win-upgrade-uuid 6f7e2c4a-1b8d-4f6e-9a3c-2d5b8e7f1a04
+    mv "$DIST"/*.exe "$DIST/InsulaDICOMViewer-$VERSION-windows-$ARCH-setup.exe"
     rm -rf "$WORK/tmp"
     jpackage --type app-image "${COMMON[@]}" "${ICON[@]}" --dest "$WORK/portable"
     (cd "$WORK/portable" && powershell -NoProfile -Command "Compress-Archive -Path 'Insula DICOM Viewer' -DestinationPath 'portable.zip'")

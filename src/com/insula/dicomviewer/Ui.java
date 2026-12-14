@@ -630,6 +630,19 @@ final class Ui {
             msg.setText(s);
         }
 
+        /** Pause / Resume: the label flips and p gets the new state. */
+        void addPause(final OnPause p) {
+            final TextView b = text(getContext(), "Pause", 15, VALUE);
+            b.setPadding(dp(getContext(), 14), dp(getContext(), 10), dp(getContext(), 4), dp(getContext(), 4));
+            b.setOnClickListener(new View.OnClickListener() {
+                boolean paused;
+                public void onClick(View v) { paused = !paused; b.setText(paused ? "Resume" : "Pause"); p.paused(paused); }
+            });
+            buttons.addView(b, 0);
+        }
+
+        interface OnPause { void paused(boolean on); }
+
         void setButton(int which, CharSequence label, final android.content.DialogInterface.OnClickListener l) {
             TextView b = text(getContext(), label.toString(), 15, VALUE);
             b.setPadding(dp(getContext(), 14), dp(getContext(), 10), dp(getContext(), 4), dp(getContext(), 4));

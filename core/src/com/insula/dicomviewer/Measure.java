@@ -41,6 +41,21 @@ public final class Measure {
 
     static double sx(RawImage img) { return img != null && img.colSp > 0 ? img.colSp : 0; }
     static double sy(RawImage img) { return img != null && img.rowSp > 0 ? img.rowSp : 0; }
+
+    /**
+     * Length in mm for an on-screen scale bar: the longest round value (1, 2, 5 × 10ⁿ mm) that fits in maxPx at the given
+     * screen pixels per mm, or 0 when even 1 mm doesn't fit or the image isn't calibrated.
+     */
+    static double scaleBarMm(double pxPerMm, double maxPx) {
+        if (!(pxPerMm > 0)) return 0;
+        double best = 0;
+        for (double mm : new double[]{1, 2, 5, 10, 20, 50, 100, 200, 500}) if (mm * pxPerMm <= maxPx) best = mm;
+        return best;
+    }
+
+    static String scaleLabel(double mm) { return mm >= 10 ? Measure.fmt1(mm / 10) + " cm" : Measure.fmt1(mm) + " mm"; }
+
+    static String fmt1(double v) { return Math.abs(v - Math.rint(v)) < 1e-9 ? String.valueOf((long) Math.rint(v)) : String.format(java.util.Locale.US, "%.1f", v); }
     static boolean calibrated(RawImage img) { return sx(img) > 0 && sy(img) > 0; }
 
     /** Foot of the perpendicular from (px, py) to the line through (ax, ay)-(bx, by). */
@@ -70,6 +85,13 @@ public final class Measure {
             if (Double.isNaN(A) || Double.isNaN(B)) return "";
             return String.format("ABC/2 \u2248 %.1f mL (C %.1f cm)", A * B * c / 2, c);
         } catch (Exception e) { return ""; }
+    }
+
+    /** mm per pixel so that this line measures mm (square pixels), or 0 if the line is too short. */
+    static double calibrationFor(Ann a, double mm) {
+        if (a == null || a.p.length < 4 || !(mm > 0)) return 0;
+        double px = Math.hypot(a.p[2] - a.p[0], a.p[3] - a.p[1]);
+        return px < 3 ? 0 : mm / px;
     }
 
     static String fmtLen(RawImage img, float x1, float y1, float x2, float y2) {

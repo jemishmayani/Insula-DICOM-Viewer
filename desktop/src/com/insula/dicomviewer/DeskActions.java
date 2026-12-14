@@ -141,7 +141,7 @@ final class DeskActions {
         boolean folder = false;
         for (File f : given) if (f.isDirectory()) folder = true;
         final boolean isFolder = folder;
-        DeskUi.Busy pd = new DeskUi.Busy(parent, folder ? "Scanning folder…" : "Importing…").cancellable(() -> { });
+        DeskUi.Busy pd = new DeskUi.Busy(parent, folder ? "Scanning folder…" : "Importing…").cancellable(() -> { }).pausable(on -> { });
         pd.setVisible(true);
         bg(() -> {
             int[] st = new int[3];
@@ -154,13 +154,16 @@ final class DeskActions {
             // network drives stay busy. Progress is shown at most every quarter second.
             java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger(), done = new java.util.concurrent.atomic.AtomicInteger();
             java.util.concurrent.atomic.AtomicLong bytesA = new java.util.concurrent.atomic.AtomicLong(), lastMsg = new java.util.concurrent.atomic.AtomicLong();
+            boolean[] processed = new boolean[total];
             int nThreads = Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors()));
             Thread[] ts = new Thread[Math.min(nThreads, Math.max(1, total))];
             for (int t = 0; t < ts.length; t++) {
                 ts[t] = new Thread(() -> {
                     int i;
                     while ((i = next.getAndIncrement()) < total) {
-                        if (pd.cancelled) break;
+                        while (pd.paused && !pd.cancelled) { try { Thread.sleep(200); } catch (InterruptedException ex) { break; } }
+                        if (pd.cancelled) { next.set(total); break; }
+                        processed[i] = true;
                         File f = files.get(i);
                         try { Library.importFile(f, st, manifests); bytesA.addAndGet(f.length()); }
                         catch (Throwable e) { Library.bump(st, 1); }
@@ -169,9 +172,8 @@ final class DeskActions {
                         if ((now - last > 250 && lastMsg.compareAndSet(last, now)) || k == total) {
                             int added;
                             synchronized (st) { added = st[0]; }
-                            double secs = Math.max(0.2, (now - t0) / 1000.0);
-                            pd.setMessage("Importing " + k + " of " + total + " files · " + added + " images added · " + Math.round(k / secs) + " files/s "
-                                    + (k * 100L / Math.max(1, total)) + "%");
+                            pd.sDone = k; pd.sTotal = total; pd.sBytes = bytesA.get(); pd.sUnit = "files";
+                            pd.setMessage("Importing: " + added + " images added", (int) (k * 100L / Math.max(1, total)));
                         }
                     }
                 }, "insula-import-" + t);
@@ -184,7 +186,10 @@ final class DeskActions {
             for (byte[] m : manifests) { String r = Backup.applyManifest(null, m); if (!r.isEmpty()) extra.append(" ").append(r).append("."); }
             double secs = Math.max(0.1, (System.currentTimeMillis() - t0) / 1000.0);
             String name = isFolder ? "Folder import" : (total == 1 ? "File import: " + files.get(0).getName() : total + " files imported");
-            Store.log(null, isFolder ? "folder" : "file", name, summary(st) + ", " + Library.fmtSize(bytes) + " at " + Library.fmtSize((long) (bytes / secs)) + "/s", st[0] > 0 || st[2] > 0);
+            List<File> left = new ArrayList<>();
+            for (int i = 0; i < total; i++) if (!processed[i]) left.add(files.get(i));
+            Store.log(null, isFolder ? "folder" : "file", name + (left.isEmpty() ? "" : " (stopped)"), summary(st) + ", " + Library.fmtSize(bytes) + " at " + Library.fmtSize((long) (bytes / secs)) + "/s"
+                    + (left.isEmpty() ? "" : ", " + left.size() + " files not imported yet"), (st[0] > 0 || st[2] > 0) && left.isEmpty(), left.isEmpty() ? null : Store.retryImport(left));
             ui(() -> {
                 pd.close();
                 if (after != null) after.run();
@@ -293,8 +298,28 @@ final class DeskActions {
         return fileList(all);
     }
 
-    static void exportAnon(Component parent, List<File> files, String what) {
+    /**
+     * Images likely to have patient details burned into the pixels (ultrasound, screen captures, dose reports): asks
+     * whether to leave them out. Returns the images to export, or null if cancelled.
+     */
+    static List<Library.ImageInfo> burnedInCheck(Component parent, List<Library.ImageInfo> imgs) {
+        String sum = Anonymizer.burnedInSummary(imgs);
+        if (sum == null) return imgs;
+        List<Library.ImageInfo> safe = Anonymizer.withoutBurnedIn(imgs);
+        int risky = imgs.size() - safe.size();
+        String[] labels = safe.isEmpty() ? new String[]{"Include them: I'll check the pixels before sharing"}
+                : new String[]{"Leave them out: export the other " + safe.size() + " images", "Include them: I'll check the pixels before sharing"};
+        String[] icons = safe.isEmpty() ? new String[]{"eye"} : new String[]{"shield", "eye"};
+        int w = DeskUi.choose(parent, "Text in the pixels?", "<html><div style='width:440px'>" + DeskUi.esc(Anonymizer.burnedInQuestion(risky, imgs.size(), sum)) + "</div></html>", icons, labels);
+        if (w < 0) return null;
+        return !safe.isEmpty() && w == 0 ? safe : imgs;
+    }
+
+    static void exportAnon(Component parent, List<Library.ImageInfo> imgs, String what) {
         if (!DeskUi.notice(parent, Notices.ANONYMIZE, "Export " + what)) return;
+        List<Library.ImageInfo> chosen = burnedInCheck(parent, imgs);
+        if (chosen == null) return;
+        List<File> files = fileList(chosen);
         DeskUi.Busy pd = new DeskUi.Busy(parent, "Anonymizing…");
         pd.setVisible(true);
         bg(() -> {
@@ -341,6 +366,13 @@ final class DeskActions {
         String n0 = name.getText().trim();
         String n = n0.isEmpty() ? "Study set" : n0;
         boolean an = anon.isSelected();
+        if (an) {
+            List<Library.ImageInfo> all = new ArrayList<>();
+            for (Library.Study s : studies) for (Library.Series se : s.series) all.addAll(se.images);
+            String sum = Anonymizer.burnedInSummary(all);
+            if (sum != null && !DeskUi.confirm(parent, "Text in the pixels?", Anonymizer.burnedInQuestion(all.size() - Anonymizer.withoutBurnedIn(all).size(), all.size(), sum)
+                    + " Check those images before sharing the study set.", "Export anyway")) return;
+        }
         DeskUi.Busy pd = new DeskUi.Busy(parent, "Packing study set…");
         pd.setVisible(true);
         bg(() -> {
@@ -433,6 +465,111 @@ final class DeskActions {
         d.setLocationRelativeTo(DeskUi.owner(parent));
         d.getRootPane().registerKeyboardAction(e -> d.dispose(), KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         d.setVisible(true);
+    }
+
+    // ---------------- send to PACS (STOW-RS) ----------------
+    /** Picks a PACS profile and sends the images over DICOMweb STOW-RS, with pause, cancel, and Retry for failures. */
+    static void sendToPacs(Component parent, List<Library.ImageInfo> imgs, String what) {
+        List<Store.Profile> ps = Store.profiles(null);
+        if (ps.isEmpty()) { DeskUi.info(parent, "No PACS profiles", "Add a PACS profile first (PACS › Profiles). Sending uses the same DICOMweb address as search and download."); return; }
+        String[] labels = new String[ps.size()], icons = new String[ps.size()];
+        for (int i = 0; i < ps.size(); i++) { labels[i] = ps.get(i).label(); icons[i] = "server"; }
+        int w = DeskUi.choose(parent, "Send " + what + " to which PACS?", imgs.size() + " images, sent unchanged (not anonymized) over DICOMweb (STOW-RS).", icons, labels);
+        if (w < 0) return;
+        Store.Profile prof = ps.get(w);
+        if (!DeskUi.confirm(parent, "Send to " + prof.name + "?", "The images go unchanged, with the patient's details, to " + prof.base()
+                + ". Only send to a PACS you are allowed to use for this patient.", "Send")) return;
+        sendFiles(parent, prof, fileList(imgs), what);
+    }
+
+    static void sendFiles(Component parent, Store.Profile prof, List<File> files, String what) {
+        Stow.Control ctl = new Stow.Control();
+        DeskUi.Busy pd = new DeskUi.Busy(parent, "Sending to " + prof.name + "…").cancellable(() -> ctl.cancel = true).pausable(on -> ctl.paused = on);
+        pd.setVisible(true);
+        long t0 = System.currentTimeMillis();
+        bg(() -> {
+            long totalBytes = 0;
+            for (File f : files) totalBytes += f.length();
+            long tb = totalBytes;
+            Stow.Result r = Stow.send(prof, files, ctl, (d, t, m) -> { pd.sDone = d; pd.sTotal = t; pd.sBytes = (long) (tb * (d / (double) Math.max(1, t))); pd.sUnit = "images"; pd.setMessage("Sending to " + prof.name, d * 100 / Math.max(1, t)); });
+            long secs = Math.max(1, (System.currentTimeMillis() - t0) / 1000);
+            boolean ok = r.failed == 0 && !ctl.cancel;
+            String detail = r.sent + " image" + (r.sent == 1 ? "" : "s") + " sent" + (r.failed > 0 ? ", " + r.failed + " not sent" : "") + " in " + secs + " s" + (r.message != null && !ok ? ". " + r.message : "");
+            Store.log(null, "server", "Sent " + what + " to " + prof.name, detail, ok, ok ? null : Store.retrySend(prof.id, r.failedFiles));
+            ui(() -> {
+                pd.close();
+                if (DeskLibrary.instance != null) DeskLibrary.instance.refresh();
+                if (ok) DeskUi.toast(parent, r.sent + " images sent to " + prof.name + ".");
+                else DeskUi.info(parent, ctl.cancel ? "Sending stopped" : "Some images weren't sent", detail + (r.failedFiles.isEmpty() ? "" : "\n\nRetry them from Transfers."));
+            });
+        });
+    }
+
+    /** Runs a failed transfer again (Transfers page): send, download, or import. */
+    static void retry(Component parent, Store.Transfer t) {
+        org.json.JSONObject o;
+        try { o = new org.json.JSONObject(t.retry); } catch (Exception e) { return; }
+        String type = o.optString("type");
+        if (type.equals("import")) {
+            List<File> f = Store.retryFiles(o);
+            if (f.isEmpty()) { DeskUi.info(parent, "Nothing to retry", "The files are no longer there."); return; }
+            importFiles(parent, f, () -> { if (DeskLibrary.instance != null) DeskLibrary.instance.refresh(); });
+            return;
+        }
+        Store.Profile prof = Store.profile(null, o.optString("profile"));
+        if (prof == null) { DeskUi.info(parent, "Profile removed", "The PACS profile used for this transfer no longer exists."); return; }
+        if (type.equals("send")) {
+            List<File> f = Store.retryFiles(o);
+            if (f.isEmpty()) { DeskUi.info(parent, "Nothing to retry", "The images are no longer in the library."); return; }
+            sendFiles(parent, prof, f, f.size() + " images");
+        } else if (type.equals("download")) DeskPacs.download(parent, prof, o.optString("study"), o.optString("label"));
+    }
+
+    /** Reports, dose reports, documents, and presentation states of a study, as readable text (not raw tags). */
+    static void showDocs(Component parent, List<Library.Series> series) {
+        if (series.isEmpty()) { DeskUi.toast(parent, "This study has no reports or documents."); return; }
+        bg(() -> {
+            List<DocSummary.Doc> docs = DocSummary.read(series);
+            ui(() -> {
+                JDialog d = new JDialog(DeskUi.owner(parent), "Reports and documents", Dialog.ModalityType.MODELESS);
+                JTabbedPane tabs = new JTabbedPane();
+                for (DocSummary.Doc doc : docs) {
+                    JPanel p = new JPanel(new BorderLayout(0, 8));
+                    p.setBackground(DeskUi.BAR);
+                    p.setBorder(new EmptyBorder(12, 12, 12, 12));
+                    JPanel head = DeskUi.col();
+                    head.add(DeskUi.title(doc.title, 16));
+                    head.add(DeskUi.label(doc.kind, 12.5f, DeskUi.SUB));
+                    p.add(head, BorderLayout.NORTH);
+                    JTextArea ta = textArea(doc.text, false);
+                    ta.setBackground(DeskUi.BG);
+                    ta.setCaretPosition(0);
+                    p.add(DeskUi.scroll(ta), BorderLayout.CENTER);
+                    JPanel btns = DeskUi.row(8);
+                    btns.add(new DeskUi.Btn("Copy text", "copy", DeskUi.Btn.NORMAL, e -> { Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(doc.title + "\n" + doc.text), null); DeskUi.toast(d, "Copied."); }));
+                    if (doc.document != null) {
+                        String ext = doc.mime != null && doc.mime.contains("pdf") ? ".pdf" : ".bin";
+                        String name = doc.title.replaceAll("[^A-Za-z0-9 _-]", "").trim().replace(' ', '_');
+                        btns.add(new DeskUi.Btn("Save document…", "save", DeskUi.Btn.PRIMARY, e -> saveBytes(d, pdfTrim(doc.document), (name.isEmpty() ? "document" : name) + ext)));
+                    }
+                    p.add(btns, BorderLayout.SOUTH);
+                    String tab = doc.title.length() > 28 ? doc.title.substring(0, 27) + "…" : doc.title;
+                    tabs.addTab(tab, p);
+                }
+                d.setContentPane(tabs);
+                d.setSize(820, 680);
+                d.setLocationRelativeTo(DeskUi.owner(parent));
+                d.getRootPane().registerKeyboardAction(e -> d.dispose(), KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+                d.setVisible(true);
+            });
+        });
+    }
+
+    /** Drops the padding byte after a PDF's last %%EOF. */
+    static byte[] pdfTrim(byte[] b) {
+        int n = b.length;
+        while (n > 0 && (b[n - 1] == 0 || b[n - 1] == ' ')) n--;
+        return n == b.length ? b : java.util.Arrays.copyOf(b, n);
     }
 
     static void addTags(List<String> all, Dicom.DataSet ds, int depth) {

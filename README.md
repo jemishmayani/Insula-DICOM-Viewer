@@ -45,15 +45,19 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 **Library**
 - Import DICOM files, ZIP archives, whole folders (patient CDs, USB drives), direct download links, and studies from PACS
 - Study cards with patient, age/sex, description, source institution, date, size, and modality
-- Search, sort, albums (teaching files, follow-ups), and a transfer log with sizes, speeds, and errors
+- Search (every word must match), date and modality filters, sort, albums (teaching files, follow-ups), and a transfer log with sizes, speeds, errors, filters, and Retry
+- Send studies and series to a PACS (DICOMweb STOW-RS); readable structured reports, dose reports, and PDFs from patient CDs
 - On a computer: fast imports (several files at a time, copied without loading them into memory); progress windows can be minimised, and the Transfers page lists what's running with Show and Cancel
 
 **3D VRT**
 - GPU volume rendering (OpenGL ES 3.0 on phones; OpenGL 3.3 on computers when the graphics card passes a one-time test, otherwise all processor cores) with automatic tissue separation for contrast CT: bone, vessels and chambers, calcium, soft tissue, lungs, skin. "Vessels only" shows vessels without bone
 - Manual refinement: per-tissue colour, opacity, and range; pick, cut, clip, undo; presets; VRT, MIP, MinIP, Surface
-- Sessions and captures saved into the study as DICOM; 36-view rotation series; quality chosen for the phone, with a CPU mode for older phones
+- Sessions and captures saved into the study as DICOM; 36-view rotation series; STL export for 3D printing; quick slabs and an oblique cut; quality chosen for the phone, with a CPU mode for older phones
 
 **Viewer**
+- MPR in the viewer (the original beside its other two planes, A/C/S plane buttons per viewport) and Advanced MPR (oblique, slabs, curved)
+- Layout panel with image tiles, viewport grids, study grids, presets, and saved default layouts per study type; automatic prior comparison
+- Spine and rib labels (Beta, CT), triangulation, free rotation, scale bar, clean view, DICOM overlays, manual and ultrasound calibration, your own window presets
 - Smart tools by study type: recognizes spine, CVJ, brain, cardiac CTA, CTA, CTPA, trauma, neck, chest, and abdomen studies and offers suited window presets, MPR planes, MIP/MinIP slabs, 3D, and measurement shortcuts (ADI, BDI, Chamberlain, McGregor, canal diameter, Cobb, midline shift, hematoma ABC/2) with reference values for guidance
 - Window presets strip with the brightness tool; Study quality report (spacing, gaps, resolution, compression, dose settings, measured noise)
 - Smooth scrolling (background decoding, direction-aware prefetch), flick to glide, a scrub bar, and long-press presets
@@ -106,7 +110,8 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 | JPEG Extended (12-bit) | ✅ Insula's own decoder |
 | JPEG Lossless (process 14, SV1) | ✅ |
 | JPEG 2000 lossless and lossy | ✅ via JJ2000 |
-| JPEG-LS, HTJ2K, MPEG video | ❌ not yet |
+| JPEG-LS lossless and near-lossless | ✅ Insula's own decoder |
+| HTJ2K, MPEG video | ❌ not yet (the error message explains how to convert) |
 
 Grayscale (8–32 bit, signed and unsigned), RGB, YBR (full, 4:2:2, ICT, RCT), palette color, multi-frame, and enhanced multi-frame CT/MR are supported.
 
@@ -239,7 +244,7 @@ Signed APKs and the Windows, macOS, and Linux installers are published on the [R
 
 ## License
 
-Copyright (C) 2026 Jemish Mayani.
+Copyright (C) 2026 Dr. Jemish Mayani.
 
 Insula is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed **without any warranty**.
 

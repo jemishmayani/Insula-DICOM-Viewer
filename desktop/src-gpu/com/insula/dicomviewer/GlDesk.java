@@ -49,6 +49,7 @@ final class GlDesk implements DeskGpu.Renderer {
     MemorySegment eglDpy, eglCtx, eglSurf, hwnd, hdc, hglrc, cglCtx;
     MethodHandle eglTerminate, eglDestroyContext, wglDeleteContext, wglMakeCurrent, destroyWindow, releaseDc, cglDestroy, cglSetCurrent;
 
+    MemorySegment mat;
     int prog, vao, vbo, texVol, texLab, texTf, fbo, fboTex, fboW, fboH;
     Vol3D lastVol;
     int lastEdits = -1;
@@ -212,8 +213,15 @@ final class GlDesk implements DeskGpu.Renderer {
         return p.address() == 0 ? "" : p.reinterpret(4096).getString(0);
     }
 
+    final Map<String, Integer> locs = new HashMap<>();
+
+    /** Uniform locations, looked up once (each lookup allocates native memory that lives until close). */
     int loc(String n) throws Throwable {
-        return (int) gl("glGetUniformLocation", FunctionDescriptor.of(I, I, A)).invokeExact(prog, arena.allocateFrom(n));
+        Integer l = locs.get(n);
+        if (l != null) return l;
+        int v = (int) gl("glGetUniformLocation", FunctionDescriptor.of(I, I, A)).invokeExact(prog, arena.allocateFrom(n));
+        locs.put(n, v);
+        return v;
     }
     void u1i(String n, int v) throws Throwable { gl("glUniform1i", V_II).invokeExact(loc(n), v); }
     void u1f(String n, float v) throws Throwable { gl("glUniform1f", FunctionDescriptor.ofVoid(I, F)).invokeExact(loc(n), v); }
@@ -393,7 +401,7 @@ final class GlDesk implements DeskGpu.Renderer {
             call2("glBindTexture", TEXTURE_2D, texTf);
             u1i("uVol", 0); u1i("uLab", 1); u1i("uTf", 2);
             float[] r = s.cam.toModel();
-            MemorySegment mat = arena.allocate(36);
+            if (mat == null) mat = arena.allocate(36);
             for (int i = 0; i < 9; i++) mat.setAtIndex(F, i, r[i]);
             gl("glUniformMatrix3fv", FunctionDescriptor.ofVoid(I, I, ValueLayout.JAVA_BYTE, A)).invokeExact(loc("uToModel"), 1, (byte) 0, mat);
             double[] hf = v.half();
@@ -401,6 +409,7 @@ final class GlDesk implements DeskGpu.Renderer {
             u3f("uN", v.nx, v.ny, v.nz);
             u3f("uClipLo", s.clipLo[0], s.clipLo[1], s.clipLo[2]);
             u3f("uClipHi", s.clipHi[0], s.clipHi[1], s.clipHi[2]);
+            gl("glUniform4f", FunctionDescriptor.ofVoid(I, F, F, F, F)).invokeExact(loc("uPlane"), s.plane[0], s.plane[1], s.plane[2], s.plane[3]);
             u2f("uPan", (float) s.cam.panX, (float) s.cam.panY);
             u1f("uZoom", (float) s.cam.zoom); u1f("uAspect", w / (float) h); u1f("uStepScale", (float) step);
             u1f("uHuMin", v.huMin); u1f("uHuMax", v.huMax);

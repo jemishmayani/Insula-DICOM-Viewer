@@ -319,27 +319,34 @@ final class DeskPacs extends JFrame {
     }
 
     void download(Result r) {
-        Downloader dl = new Downloader(r.p, r.uid);
-        DeskUi.Busy pd = new DeskUi.Busy(this, "Listing series…").cancellable(() -> dl.cancel = true);
+        download(this, r.p, r.uid, r.name.isEmpty() ? r.uid : r.name);
+    }
+
+    /** Downloads a study from a profile (also used by Retry on the Transfers page). */
+    static void download(Component parent, Store.Profile prof, String uid, String label) {
+        Downloader dl = new Downloader(prof, uid);
+        DeskUi.Busy pd = new DeskUi.Busy(parent, "Listing series…").cancellable(() -> dl.cancel = true).pausable(on -> dl.paused = on);
         pd.setVisible(true);
         long t0 = System.currentTimeMillis();
         DeskActions.bg(() -> {
             String err = dl.run((done, total, bytes) -> {
-                double secs = Math.max(0.5, (System.currentTimeMillis() - t0) / 1000.0);
-                pd.setMessage("Downloading from " + r.p.name + ": " + done + (total > 0 ? " of " + total : "") + " images, " + Library.fmtSize(bytes) + " at "
-                        + Library.fmtSize((long) (bytes / secs)) + "/s" + (total > 0 ? " " + (done * 100 / total) + "%" : ""));
+                pd.sDone = done; pd.sTotal = total; pd.sBytes = bytes; pd.sUnit = "images";
+                if (total > 0) pd.setMessage("Downloading from " + prof.name + ": " + Library.fmtSize(bytes), done * 100 / total);
+                else pd.setMessage("Downloading from " + prof.name + ": " + done + " images, " + Library.fmtSize(bytes));
             });
             int[] st = dl.stats;
-            if (st[0] + st[2] > 0) Store.setSource(null, r.uid, r.p.label());
+            if (st[0] + st[2] > 0) Store.setSource(null, uid, prof.label());
             long secs = Math.max(1, (System.currentTimeMillis() - t0) / 1000);
             String speed = Library.fmtSize(dl.bytes.get()) + " in " + secs + " s";
-            Store.log(null, "server", "Download from " + r.p.name,
-                    (err != null ? "Stopped: " + err + ". " : "") + st[0] + " images saved" + (st[2] > 0 ? ", " + st[2] + " already in library" : "") + ", " + speed, err == null);
+            boolean ok = err == null && !dl.cancel;
+            Store.log(null, "server", "Download from " + prof.name + ": " + label,
+                    (err != null ? "Stopped: " + err + ". " : dl.cancel ? "Cancelled. " : "") + st[0] + " images saved" + (st[2] > 0 ? ", " + st[2] + " already in library" : "") + ", " + speed,
+                    ok, Store.retryDownload(prof.id, uid, label));
             DeskActions.ui(() -> {
                 pd.close();
                 if (DeskLibrary.instance != null) DeskLibrary.instance.refresh();
-                if (err != null) DeskUi.info(this, "Download stopped", err + " (" + st[0] + " images saved)");
-                else DeskUi.toast(this, (dl.cancel ? "Cancelled. " : "") + st[0] + " images downloaded" + (st[2] > 0 ? ", " + st[2] + " already in library" : "") + " (" + speed + ").");
+                if (err != null) DeskUi.info(parent, "Download stopped", err + " (" + st[0] + " images saved). Retry it from Transfers.");
+                else DeskUi.toast(parent, (dl.cancel ? "Cancelled. " : "") + st[0] + " images downloaded" + (st[2] > 0 ? ", " + st[2] + " already in library" : "") + " (" + speed + ").");
             });
         });
     }

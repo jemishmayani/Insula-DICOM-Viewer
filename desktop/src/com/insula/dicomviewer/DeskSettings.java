@@ -140,6 +140,10 @@ final class DeskSettings {
                 size.addActionListener(e -> p().edit().putInt("series_size", size.getSelectedIndex()).apply());
                 c.add(DeskUi.settingRow("Series card size", "Applies to viewers opened after the change.", size));
                 c.add(toggle("cross_refs", true, "Reference lines", "Dashed lines showing where other viewports' slices cut the image (Scout)."));
+                c.add(DeskUi.heading("Default layouts"));
+                c.add(toggle(Hanging.PRIOR, true, "Prior study side by side", "When the library has an earlier study of the same patient and modality, it opens next to the current one."));
+                c.add(toggle(Hanging.GRID, true, "MR: four series at once", "MR studies with four or more series open 2 × 2."));
+                c.add(toggle(Hanging.SPINE_MPR, true, "Spine and trauma CT: open MPR", "Recognized spine or trauma CT with a thin stack opens MPR (three planes) as well."));
                 if (DeskPlatform.isWindows()) {
                     c.add(DeskUi.heading("Display"));
                     c.add(toggle("gpu_drawing", false, "Hardware-accelerated drawing",

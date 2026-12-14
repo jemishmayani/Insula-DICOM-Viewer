@@ -84,6 +84,8 @@ final class Store {
     // ---- Transfers ----
     static final class Transfer {
         String kind, title, detail;
+        /** What Retry should do for a failed entry (JSON: type send / download / import), or empty. */
+        String retry = "";
         long time;
         boolean ok;
     }
@@ -96,7 +98,7 @@ final class Store {
                 JSONObject o = a.getJSONObject(i);
                 Transfer t = new Transfer();
                 t.kind = o.optString("k"); t.title = o.optString("t"); t.detail = o.optString("d");
-                t.time = o.optLong("time"); t.ok = o.optBoolean("ok", true);
+                t.time = o.optLong("time"); t.ok = o.optBoolean("ok", true); t.retry = o.optString("r", "");
                 l.add(t);
             }
         } catch (Exception ignored) { }
@@ -104,11 +106,15 @@ final class Store {
     }
 
     /** kind: file, folder, download, server, share */
-    static synchronized void log(Object c, String kind, String title, String detail, boolean ok) {
+    static void log(Object c, String kind, String title, String detail, boolean ok) { log(c, kind, title, detail, ok, null); }
+
+    /** retry: what the Retry button does for a failed entry (see Transfer.retry), or null. */
+    static synchronized void log(Object c, String kind, String title, String detail, boolean ok, JSONObject retry) {
         try {
             JSONArray a = new JSONArray(sp(c).getString("transfers", "[]")), n = new JSONArray();
             JSONObject o = new JSONObject();
             o.put("k", kind); o.put("t", title); o.put("d", detail); o.put("time", System.currentTimeMillis()); o.put("ok", ok);
+            if (retry != null && !ok) o.put("r", retry.toString());
             n.put(o);
             for (int i = 0; i < a.length() && i < 99; i++) n.put(a.get(i));
             sp(c).edit().putString("transfers", n.toString()).apply();
@@ -116,6 +122,35 @@ final class Store {
     }
 
     static void clearTransfers(Object c) { sp(c).edit().remove("transfers").apply(); }
+
+    /** Retry specs: files to send to a PACS profile, a study to download again, files to import again. */
+    static JSONObject retrySend(String profileId, List<java.io.File> files) {
+        try {
+            JSONObject o = new JSONObject().put("type", "send").put("profile", profileId);
+            JSONArray a = new JSONArray();
+            for (int i = 0; i < files.size() && i < 5000; i++) a.put(files.get(i).getAbsolutePath());
+            return o.put("files", a);
+        } catch (Exception e) { return null; }
+    }
+
+    static JSONObject retryDownload(String profileId, String studyUid, String label) {
+        try { return new JSONObject().put("type", "download").put("profile", profileId).put("study", studyUid).put("label", label); } catch (Exception e) { return null; }
+    }
+
+    static JSONObject retryImport(List<java.io.File> files) {
+        try {
+            JSONArray a = new JSONArray();
+            for (int i = 0; i < files.size() && i < 5000; i++) a.put(files.get(i).getAbsolutePath());
+            return new JSONObject().put("type", "import").put("files", a);
+        } catch (Exception e) { return null; }
+    }
+
+    static List<java.io.File> retryFiles(JSONObject o) {
+        List<java.io.File> l = new ArrayList<>();
+        JSONArray a = o.optJSONArray("files");
+        if (a != null) for (int i = 0; i < a.length(); i++) { java.io.File f = new java.io.File(a.optString(i)); if (f.exists()) l.add(f); }
+        return l;
+    }
 
     // ---- PACS profiles ----
     static final class Profile {

@@ -56,7 +56,7 @@ cat > "$OUT/manifest.txt" <<MF
 Main-Class: com.insula.dicomviewer.DeskMain
 Implementation-Title: Insula DICOM Viewer
 Implementation-Version: $VERSION
-Implementation-Vendor: Jemish Mayani
+Implementation-Vendor: Dr. Jemish Mayani
 Enable-Native-Access: ALL-UNNAMED
 MF
 JAR="$OUT/InsulaDICOMViewer-$VERSION.jar"

@@ -48,7 +48,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             new Tl(DeskView.T_ELLIPSE, "ellipse", "Ellipse", "E", "Area, mean, SD, min and max"),
             new Tl(DeskView.T_CIRCLE, "circle", "Circle", "O", "Drag from the centre outwards"),
             new Tl(DeskView.T_RECT, "rect", "Rectangle", "R", "Area, mean, SD, min and max"),
-            new Tl(DeskView.T_FREEHAND, "freehand", "Freehand", "H", "Trace round a region; it closes when you let go"),
+            new Tl(DeskView.T_FREEHAND, "freehand", "Freehand or polygon", "H", "Drag round a region (it closes when you let go), or click corners and double-click to close a polygon"),
             new Tl(DeskView.T_PROBE, "probe", "Pixel value", "V", "The value (HU on CT) under a point"),
     };
     static final Tl[] ANNOTATE = {
@@ -78,6 +78,11 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     final DeskUi.Btn[] headers = new DeskUi.Btn[MAX];
     int rows = 1, cols = 1, layout = 0, active = 0, fps = 10, tool = DeskView.T_SCROLL, maximized = -1;
     int lastMeasure = DeskView.T_LENGTH, lastRoi = DeskView.T_ELLIPSE, lastAnnot = DeskView.T_ARROW, zoomTool = DeskView.T_ZOOM;
+    /** Rock: play forwards then backwards (good for angiography runs). Clean: no text, scale bar, or reference lines. */
+    boolean bounce, clean, spineShown = true;
+    /** Apply the default layout (hanging protocol) once the study type is known; not when opened on a chosen series. */
+    boolean hang;
+    int playDir = 1;
     boolean link = true, loop, crossRefs = true, refEnds, syncWl, showAnn = true, showMeas = true, teacher, syncing, panelShown = true, triTold;
     final double[] align = new double[MAX];
     final boolean[] wlTouched = new boolean[MAX];
@@ -137,8 +142,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         for (Library.Series se : study.series) if (!se.slices().isEmpty()) seriesList.add(se);
         teacher = DeskActions.prefs().getBoolean("teacher", false);
+        hang = startSeries == null;
         fps = DeskActions.prefs().getInt("fps", 10);
         recordedSpeed = DeskActions.prefs().getBoolean("cine_recorded", true);
+        bounce = DeskActions.prefs().getBoolean("cine_rock", false);
         crossRefs = DeskActions.prefs().getBoolean("cross_refs", true);
         panelShown = DeskActions.prefs().getBoolean("series_panel", true);
         saveWl.setRepeats(false);
@@ -194,6 +201,11 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         Library.ImageInfo fi = first != null ? first.first() : null;
         if (fi != null && fi.frameTime > 0) setFps((int) Math.max(1, Math.min(60, Math.round(1000 / fi.frameTime))));
         detectStudyType(first);
+        List<Library.Series> docs = DocSummary.nonImage(study);
+        if (!docs.isEmpty()) SwingUtilities.invokeLater(() -> {
+            if (seriesList.isEmpty()) DeskActions.showDocs(this, docs);
+            else DeskUi.toast(this, "This study also has " + docs.size() + (docs.size() == 1 ? " report or document" : " reports or documents") + ": More › Reports and documents.");
+        });
 
         Rectangle b = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         setSize(Math.min(1440, b.width - 40), Math.min(920, b.height - 40));
@@ -230,8 +242,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         quickRow = q;
         qItem(q, "panel", "sidebar", "Panel", "Show or hide the series panel", e -> setPanel(!panelShown));
         split(q, "layout", "lay4", "Layout", "Viewports: pick rows and columns (up to 4 × 4)", null, this::layoutPopup);
-        split(q, "play", "movie", "Movie", "Play the series as a loop (Space). Arrow: speed", e -> setLoop(!loop), this::movieMenu);
-        split(q, "speed", "speed", fps + " fps", "Loop speed: frames per second, or the speed recorded in the file", null, this::movieMenu);
+        qItem(q, "prevf", "prevframe", "Back", "Previous frame (comma)", e -> frameStep(-1));
+        split(q, "play", "movie", "Movie", "Play the series (Space). Arrow: speed, loop or rock, frame by frame", e -> setLoop(!loop), this::movieMenu);
+        qItem(q, "nextf", "nextframe", "Next", "Next frame (full stop)", e -> frameStep(1));
         q.add(sep());
         qItem(q, "scroll", "layers", "Stack", "Left button scrolls through images (S)", e -> selectTool(DeskView.T_SCROLL));
         split(q, "window", "brightness", "WL", "Left button sets window level and width (W). The right button always does. Arrow: presets", e -> selectTool(DeskView.T_WL), this::wlMenu);
@@ -243,14 +256,15 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         split(q, "roi", "ellipse", "ROI", "Regions: area, mean, SD. Arrow: ellipse, circle, rectangle, freehand, pixel value", e -> selectTool(lastRoi), this::roiMenu);
         split(q, "annot", "arrow", "Annotate", "Arrows and text. Arrow: select, eraser", e -> selectTool(lastAnnot), this::annotMenu);
         q.add(sep());
-        split(q, "rotate", "rotate", "Rotate", "Rotate 90° clockwise (Shift+R). Arrow: flip, rotate left", e -> rotate(90), this::rotateMenu);
+        split(q, "rotate", "rotate", "Rotate", "Free rotation: drag round the centre of the image (Shift snaps to 15°). Arrow: 90°, 180°, flip, an exact angle", e -> selectTool(DeskView.T_ROTATE), this::rotateMenu);
         split(q, "sync", "sync", "Sync", "Scroll viewports together. Arrow: align, sync window", e -> setLink(!link), this::syncMenu);
         split(q, "scout", "crossref", "Scout", "Reference lines: where other viewports' slices cut this image", e -> setScout(!crossRefs, refEnds), this::scoutMenu);
         q.add(sep());
         qItem(q, "smart", "smart", "Smart", "Tools suited to this study", e -> showSmart());
         qItem(q, "dsa", "dsa", "DSA", "Digital subtraction angiography: each frame minus a mask frame (Shift+S)", e -> dsaUi.toggle());
         qItem(q, "compare", "compare", "Compare", "Show a prior or later study side by side", e -> compare());
-        split(q, "3d", "cube", "MPR/3D", "Multiplanar reconstruction. Arrow: MIP, MinIP, 3D", e -> mpr(activeSeries(), -1, -1, 0), this::threeDMenu);
+        split(q, "mprv", "lay3v", "MPR", "The original beside its other two planes, in this window. Arrow: 2 views, choose planes", e -> mprInViewer(0, -1), this::mprMenu);
+        split(q, "3d", "cube", "Adv. MPR", "Advanced MPR in its own window: oblique planes, slabs (MIP, MinIP), curved MPR. Arrow: 3D VRT", e -> mpr(activeSeries(), -1, -1, 0), this::threeDMenu);
         q.add(sep());
         qItem(q, "tools", "tools", "Tools", "Every tool in one place", e -> toolsPanel((Component) e.getSource()));
         qItem(q, "reset", "reset", "Reset", "Reset zoom, pan, rotation, and windows", e -> resetAll());
@@ -342,6 +356,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.add(DeskLibrary.item("Undo   (Ctrl+Z)", "undo", e -> { if (!av().undo()) DeskUi.toast(this, "Nothing to undo on this image."); }));
         m.add(DeskLibrary.item("Clear marks on this image", "clearimg", e -> clearMarks()));
         m.add(check("Show measurements", showMeas, b -> setShowMeas(b)));
+        m.addSeparator();
+        m.add(DeskLibrary.item("Calibrate with the selected line…", "ruler", e -> calibrate()));
+        Library.Series cs = activeSeries();
+        if (cs != null && Library.manualCalibration(cs.uid) > 0) m.add(DeskLibrary.item("Remove my calibration for this series", "close", e -> { Library.setManualCalibration(cs.uid, 0); reloadAll(); DeskUi.toast(this, "Calibration removed."); }));
         return m;
     }
 
@@ -406,9 +424,16 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     JPopupMenu rotateMenu(Component c) {
         JPopupMenu m = new JPopupMenu();
+        m.add(DeskLibrary.item("Free rotation (drag)", "rotate", e -> selectTool(DeskView.T_ROTATE)));
+        m.addSeparator();
         m.add(DeskLibrary.item("Rotate right 90°   (Shift+R)", "rotate", e -> rotate(90)));
-        m.add(DeskLibrary.item("Rotate left 90°", (KeyStroke) null, e -> rotate(270)));
+        m.add(DeskLibrary.item("Rotate left 90°", (KeyStroke) null, e -> rotate(-90)));
         m.add(DeskLibrary.item("Rotate 180°", (KeyStroke) null, e -> rotate(180)));
+        m.add(DeskLibrary.item("Exact angle…", (KeyStroke) null, e -> {
+            String t = DeskUi.input(this, "Rotate to an angle (degrees, clockwise)", null, String.valueOf(Math.round(av().rot)));
+            if (t == null) return;
+            try { DeskView d = av(); d.rot = ((Double.parseDouble(t.trim().replace(',', '.')) % 360) + 360) % 360; d.repaint(); } catch (Exception ex) { DeskUi.toast(this, "Enter a number of degrees."); }
+        }));
         m.addSeparator();
         m.add(DeskLibrary.item("Flip horizontally   (Shift+H)", "fliph", e -> { DeskView d = av(); d.flipH = !d.flipH; d.repaint(); }));
         m.add(DeskLibrary.item("Flip vertically   (Shift+V)", "flipv", e -> { DeskView d = av(); d.flipV = !d.flipV; d.repaint(); }));
@@ -442,7 +467,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     JPopupMenu threeDMenu(Component c) {
         JPopupMenu m = new JPopupMenu();
-        m.add(DeskLibrary.item("MPR (3 planes)", "cube", e -> mpr(activeSeries(), -1, -1, 0)));
+        m.add(DeskLibrary.item("Advanced MPR (oblique, slabs, curved)", "cube", e -> mpr(activeSeries(), -1, -1, 0)));
         m.add(DeskLibrary.item("MIP slab, 10 mm", "mip", e -> mpr(activeSeries(), -1, Volume.MIP, 10)));
         m.add(DeskLibrary.item("MinIP slab, 10 mm", "minip", e -> mpr(activeSeries(), -1, Volume.MINIP, 10)));
         m.addSeparator();
@@ -456,7 +481,14 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.addSeparator();
         boolean timed = av().prov != null && Dsa.timed(av().prov);
         if (timed) m.add(check("Recorded speed (from the file)", recordedSpeed, b -> { recordedSpeed = b; DeskActions.prefs().edit().putBoolean("cine_recorded", b).apply(); updateSpeedLabel(); }));
-        m.add(header("Speed: " + fps + " frames per second"));
+        m.add(DeskLibrary.item("Previous frame", "prevframe", e -> frameStep(-1)));
+        m.add(DeskLibrary.item("Next frame", "nextframe", e -> frameStep(1)));
+        m.addSeparator();
+        m.add(header("Mode"));
+        m.add(check("Loop: start again after the last frame", !bounce, b -> setBounce(!b)));
+        m.add(check("Rock: forwards, then backwards", bounce, b -> setBounce(b)));
+        m.addSeparator();
+        m.add(header("Speed: " + (timed && recordedSpeed ? "as recorded" : fps + " frames per second")));
         for (int f : new int[]{2, 5, 10, 15, 20, 24, 30, 45, 60}) {
             JMenuItem it = DeskLibrary.item(f + " fps", (KeyStroke) null, e -> { if (timed && recordedSpeed) { recordedSpeed = false; DeskActions.prefs().edit().putBoolean("cine_recorded", false).apply(); } setFps(f); });
             if (f == fps) it.setFont(it.getFont().deriveFont(Font.BOLD));
@@ -465,26 +497,171 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         return m;
     }
 
-    /** A popup with a 4 × 4 grid to pick rows and columns, and common layouts. */
+    /**
+     * The layout panel: images of one series tiled (Image), viewports of different series (Series), or several
+     * studies of the patient side by side (Study); presets; and saving the layout as the default for this kind of study.
+     */
     JPopupMenu layoutPopup(Component c) {
         JPopupMenu m = new JPopupMenu();
-        JPanel p = new JPanel(new BorderLayout(0, 8));
+        JPanel p = new JPanel(new BorderLayout(0, 10));
         p.setOpaque(true);
         p.setBackground(DeskUi.CARD);
-        p.setBorder(new EmptyBorder(10, 12, 10, 12));
-        JLabel lab = DeskUi.label("Viewports: " + rows + " × " + cols, 13, DeskUi.SUB);
-        GridPicker gp = new GridPicker(rows, cols, (r, k) -> { m.setVisible(false); applyGrid(r, k); }, lab);
-        p.add(gp, BorderLayout.CENTER);
-        p.add(lab, BorderLayout.SOUTH);
-        m.add(p);
-        m.addSeparator();
+        p.setBorder(new EmptyBorder(12, 14, 12, 14));
+        JLabel lab = DeskUi.label("Hover a grid, then click", 12.5f, DeskUi.SUB);
+        JPanel grids = new JPanel(new GridLayout(1, 3, 14, 0));
+        grids.setOpaque(false);
+        String[] names = {"Image", "Series", "Study"};
+        String[] tips = {"Images: tiles of one series, scrolled together", "Viewports: ", "Studies of this patient: "};
+        for (int g = 0; g < 3; g++) {
+            int fg = g;
+            JPanel col = new JPanel(new BorderLayout(0, 6));
+            col.setOpaque(false);
+            JLabel h = DeskUi.label(names[g], 13.5f, DeskUi.TEXT);
+            h.setFont(DeskUi.font(13.5f, Font.BOLD));
+            col.add(h, BorderLayout.NORTH);
+            int r0 = g == 1 && tileN == 0 ? rows : g == 0 && tileN > 0 ? rows : 1, c0 = g == 1 && tileN == 0 ? cols : g == 0 && tileN > 0 ? cols : 1;
+            GridPicker gp = new GridPicker(r0, c0, (r, k) -> {
+                m.setVisible(false);
+                if (fg == 0) tileImages(r, k);
+                else if (fg == 1) { tileN = 0; applyGrid(r, k); }
+                else studyGrid(r, k);
+            }, lab);
+            gp.cellSize(18);
+            gp.prefix = fg == 0 ? "Images: " : fg == 1 ? "Viewports: " : "Studies: ";
+            col.add(gp, BorderLayout.CENTER);
+            grids.add(col);
+        }
+        p.add(grids, BorderLayout.NORTH);
+        p.add(lab, BorderLayout.CENTER);
+        JPanel south = DeskUi.col();
+        south.setOpaque(false);
+        south.add(DeskUi.label("Presets", 12.5f, DeskUi.SUB));
+        JPanel pr = DeskUi.row(4);
         for (int i = 0; i < LAYOUTS.length; i++) {
             int k = i;
-            JMenuItem it = DeskLibrary.item(LAYOUT_NAMES[i], LAYOUT_ICONS[i], e -> applyLayout(k));
-            if (LAYOUTS[i][0] == rows && LAYOUTS[i][1] == cols) it.setFont(it.getFont().deriveFont(Font.BOLD));
-            m.add(it);
+            DeskUi.Btn b = new DeskUi.Btn(null, LAYOUT_ICONS[i], DeskUi.Btn.GHOST, e -> { m.setVisible(false); tileN = 0; applyLayout(k); });
+            b.tip(LAYOUT_NAMES[i]);
+            b.setOn(tileN == 0 && LAYOUTS[i][0] == rows && LAYOUTS[i][1] == cols);
+            pr.add(b);
         }
+        DeskUi.Btn mprB = new DeskUi.Btn(null, "lay3v", DeskUi.Btn.GHOST, e -> { m.setVisible(false); mprInViewer(0, -1); });
+        mprB.tip("MPR: the original beside its other two planes");
+        pr.add(mprB);
+        south.add(pr);
+        JPanel hp = DeskUi.row(8);
+        hp.setBorder(new EmptyBorder(8, 0, 0, 0));
+        String kind = hpKey();
+        hp.add(DeskUi.btn("Save as default", "save", e -> { m.setVisible(false); saveHanging(); }).tip("Open " + hpLabel() + " studies with this layout from now on"));
+        DeskUi.Btn rl = DeskUi.btn("Reload default", "reset", e -> { m.setVisible(false); applyHanging(studyType); });
+        rl.tip("Apply the default layout for " + hpLabel() + " studies again");
+        hp.add(rl);
+        if (!DeskActions.prefs().getString("hp_user_" + kind, "").isEmpty())
+            hp.add(DeskUi.btn("Forget", "trash", e -> { m.setVisible(false); DeskActions.prefs().edit().putString("hp_user_" + kind, "").apply(); DeskUi.toast(this, "Your default layout for " + hpLabel() + " studies was removed."); }));
+        south.add(hp);
+        p.add(south, BorderLayout.SOUTH);
+        m.add(p);
         return m;
+    }
+
+    // ---------------- image tiles (one series over several viewports) ----------------
+    /** Number of tiles when the viewports show consecutive images of one series; 0 when off. */
+    int tileN;
+    Library.Series tileSeries;
+
+    void tileImages(int r, int c) {
+        Library.Series se = activeSeries();
+        if (se == null) return;
+        int start = av().index;
+        tileN = 0;
+        for (int k = 0; k < r * c; k++) views[k].setProvider(null, 0);
+        applyGrid(r, c);
+        if (r * c == 1) return;
+        tileSeries = se;
+        tileN = r * c;
+        link = false;
+        for (int k = 0; k < tileN; k++) {
+            load(k, se);
+            // only the first tile carries the patient text and plane buttons; the rest stay clean
+            if (k > 0) { views[k].cornerInfo = false; views[k].planeChips = false; }
+        }
+        setTileBase(start);
+        setActive(0);
+        updateQuick();
+        DeskUi.toast(this, "Image tiles: " + r + " × " + c + " consecutive images of this series. Scrolling moves them together; choose a Series layout to go back.");
+    }
+
+    void setTileBase(int base) {
+        int n = views[0].count();
+        base = Math.max(0, Math.min(Math.max(0, n - tileN), base));
+        syncing = true;
+        for (int k = 0; k < tileN; k++) { int i = Math.min(n - 1, base + k); if (views[k].index != i) views[k].setIndex(i); }
+        syncing = false;
+        updateRefs();
+    }
+
+    // ---------------- study grid ----------------
+    /** Shows this study and up to r × c − 1 other studies of the patient, newest first, each with its best-matching series. */
+    void studyGrid(int r, int c) {
+        tileN = 0;
+        Library.Series cur = activeSeries();
+        if (cur == null && !seriesList.isEmpty()) cur = seriesList.get(0);
+        if (cur == null) return;
+        List<Library.Study> all;
+        synchronized (Library.class) { all = new ArrayList<>(Library.studies); }
+        List<Library.Study> others = Compare.related(study, all);
+        others.sort((a, b) -> (b.date + b.time).compareTo(a.date + a.time));
+        int n = r * c;
+        if (others.isEmpty() && n > 1) { DeskUi.info(this, "Study layout", "The library has no other studies of this patient. Import a prior study to compare."); return; }
+        for (int k = 0; k < n; k++) views[k].setProvider(null, 0);
+        applyGrid(r, c);
+        load(0, cur);
+        int k = 1;
+        for (Library.Study o : others) {
+            if (k >= n) break;
+            Library.Series match = Compare.bestMatch(cur, o);
+            if (match != null) load(k++, match);
+        }
+        setActive(0);
+        link = true;
+        syncFrom(views[0]);
+        updateHeaders();
+        updateQuick();
+    }
+
+    // ---------------- your default layouts (hanging protocols) ----------------
+    String hpKey() {
+        Library.Series se = activeSeries();
+        return (se == null ? "" : se.modality) + "|" + (studyType == null ? "" : studyType);
+    }
+
+    String hpLabel() {
+        Library.Series se = activeSeries();
+        String t = studyType == null || studyType.isEmpty() ? "" : " " + shortName(studyType);
+        return (se == null ? "" : se.modality) + t;
+    }
+
+    /** Remembers the current arrangement (viewport grid, image tiles, or MPR) for this modality and study type. */
+    void saveHanging() {
+        String v;
+        boolean mprShown = false;
+        for (int k = 0; k < visibleCount(); k++) if (views[k].prov instanceof PlaneProvider) mprShown = true;
+        if (tileN > 0) v = "tiles:" + rows + "x" + cols;
+        else if (mprShown) v = "mpr:" + visibleCount();
+        else v = "grid:" + rows + "x" + cols;
+        DeskActions.prefs().edit().putString("hp_user_" + hpKey(), v).apply();
+        DeskUi.toast(this, "Saved: " + hpLabel() + " studies open like this from now on (Layout › Reload default, or Forget).");
+    }
+
+    /** Applies your saved layout for this kind of study; returns false when there is none. */
+    boolean applyUserHanging() {
+        String v = DeskActions.prefs().getString("hp_user_" + hpKey(), "");
+        if (v.isEmpty()) return false;
+        try {
+            if (v.startsWith("tiles:")) { String[] rc = v.substring(6).split("x"); tileImages(Integer.parseInt(rc[0]), Integer.parseInt(rc[1])); }
+            else if (v.startsWith("mpr:")) mprInViewer(Integer.parseInt(v.substring(4)) >= 3 ? 0 : 2, -1);
+            else { String[] rc = v.substring(5).split("x"); tileN = 0; applyGrid(Integer.parseInt(rc[0]), Integer.parseInt(rc[1])); }
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     static final String[] LAYOUT_ICONS = {"lay1", "lay2v", "lay2h", "lay3v", "lay3h", "lay4"};
@@ -494,14 +671,17 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     /** Hover to choose rows × columns, click to apply. */
     static final class GridPicker extends JComponent {
-        static final int N = 4, CELL = 26, GAP = 4;
+        static final int N = 4, GAP = 4;
+        int CELL = 26;
         int hr, hc;
+        String prefix = "Viewports: ";
+        void cellSize(int c) { CELL = c; revalidate(); }
         GridPicker(int r, int c, GridPick pick, JLabel lab) {
             hr = r; hc = c;
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             MouseAdapter ma = new MouseAdapter() {
                 int[] cell(MouseEvent e) { return new int[]{Math.max(1, Math.min(N, e.getY() / (CELL + GAP) + 1)), Math.max(1, Math.min(N, e.getX() / (CELL + GAP) + 1))}; }
-                public void mouseMoved(MouseEvent e) { int[] k = cell(e); hr = k[0]; hc = k[1]; lab.setText("Viewports: " + hr + " × " + hc); repaint(); }
+                public void mouseMoved(MouseEvent e) { int[] k = cell(e); hr = k[0]; hc = k[1]; lab.setText(prefix + hr + " × " + hc); repaint(); }
                 public void mouseReleased(MouseEvent e) { int[] k = cell(e); pick.pick(k[0], k[1]); }
             };
             addMouseListener(ma);
@@ -648,6 +828,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         DeskView v = new DeskView();
         v.listener = this;
         v.showBorder = true;
+        v.overlay = !clean;
+        v.scaleBar = DeskActions.prefs().getBoolean("scale_bar", true);
+        v.showOverlays = DeskActions.prefs().getBoolean("dicom_overlays", true);
         v.emptyText = "Drag a series here from the panel on the left, or choose one from the menu above this viewport.";
         JPanel port = new JPanel(new BorderLayout());
         port.setBackground(Color.BLACK);
@@ -924,6 +1107,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0), () -> nextSeries(-1));
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0), () -> nextSeries(1));
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0), () -> setLoop(!loop));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_COMMA, 0), () -> frameStep(-1));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PERIOD, 0), () -> frameStep(1));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.SHIFT_DOWN_MASK), () -> setClean(!clean));
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), () -> {
             if (hintBar.isVisible()) { endShortcut(); return; }
             if (!av().cancel() && DeskView.isAnnTool(tool)) selectTool(DeskView.T_SCROLL);
@@ -995,11 +1181,154 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         views[k].showMeasures = showMeas;
         views[k].hidePhi = teacher;
         views[k].triMark = null;
+        views[k].spine = spineShown ? Spine.cached(se.uid) : null;
+        setChips(views[k], se, -1);
+        views[k].cornerInfo = views[0] == views[k] || views[0].cornerInfo || tileN > 0;
         updateHeaders();
         strip.repaint();
         if (link) syncFrom(views[active]);
         updateRefs();
         if (k == active) { buildPresetRow(); dsaUi.rebuild(); updateQuick(); }
+    }
+
+    // ---------------- MPR in the viewer ----------------
+    Volume mprVol;
+    Library.Series mprVolSeries;
+
+    static boolean reformattable(Library.Series se) {
+        return se != null && se.slices().size() >= 20 && !"US".equals(se.modality) && !"XA".equals(se.modality) && !"RF".equals(se.modality) && !"CR".equals(se.modality) && !"DX".equals(se.modality);
+    }
+
+    void setChips(DeskView v, Library.Series se, int plane) {
+        v.planeChips = reformattable(se) && DeskActions.prefs().getBoolean("plane_chips", true);
+        v.planeAcquired = se == null ? -1 : PlaneProvider.acquired(se);
+        v.planeNow = plane >= 0 ? plane : v.planeAcquired;
+    }
+
+    /** Builds (or reuses) the volume of a series off the UI thread, then runs then.accept on the UI thread. */
+    void withVolume(Library.Series se, java.util.function.Consumer<Volume> then) {
+        if (mprVol != null && mprVolSeries == se) { then.accept(mprVol); return; }
+        DeskUi.Busy pd = new DeskUi.Busy(this, "Preparing MPR…");
+        pd.setVisible(true);
+        DeskActions.bg(() -> {
+            Volume v = null;
+            String err = null;
+            try { v = Volume.build(se, (d, t, m) -> pd.setMessage("Preparing MPR: reading " + d + " of " + t + " " + (d * 100 / Math.max(1, t)) + "%")); }
+            catch (OutOfMemoryError oom) { err = "Not enough memory for this series."; }
+            catch (Exception e) { err = e.getMessage(); }
+            Volume fv = v;
+            String fe = err;
+            DeskActions.ui(() -> {
+                pd.close();
+                if (fe != null || fv == null) { DeskUi.info(this, "MPR", fe == null ? "This series can't be reformatted." : fe); return; }
+                mprVol = fv; mprVolSeries = se;
+                then.accept(fv);
+            });
+        });
+    }
+
+    /** Shows a series in viewport k in the given plane: the original stack, or a reformat; at is a patient point to centre on. */
+    void showPlane(int k, Library.Series se, int plane, double[] at) {
+        if (se == null) return;
+        if (plane == PlaneProvider.acquired(se)) {
+            load(k, se);
+            if (at != null) views[k].setIndex(nearestSlice(se, at));
+            return;
+        }
+        withVolume(se, vol -> {
+            PlaneProvider pp = new PlaneProvider(se, vol, plane);
+            DeskView v = views[k];
+            v.setProvider(pp, at != null ? pp.indexFor(at) : pp.count() / 2);
+            v.setTool(tool);
+            v.showAnnotations = showAnn; v.showMeasures = showMeas; v.hidePhi = teacher; v.triMark = null;
+            v.spine = spineShown ? Spine.cached(se.uid) : null;
+            setChips(v, se, plane);
+            updateHeaders();
+            updateRefs();
+            if (k == active) { buildPresetRow(); updateQuick(); }
+        });
+    }
+
+    int nearestSlice(Library.Series se, double[] p) {
+        List<Library.SliceRef> sl = se.slices();
+        int best = 0; double bd = Double.MAX_VALUE;
+        for (int i = 0; i < sl.size(); i++) {
+            double[] q = sl.get(i).geo().pos, o = sl.get(i).geo().orient;
+            if (q == null || o == null) continue;
+            double nx = o[1] * o[5] - o[2] * o[4], ny = o[2] * o[3] - o[0] * o[5], nz = o[0] * o[4] - o[1] * o[3];
+            double d = Math.abs((p[0] - q[0]) * nx + (p[1] - q[1]) * ny + (p[2] - q[2]) * nz);
+            if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+
+    /** The patient point at the centre of what viewport v shows now (to keep the same place when switching planes). */
+    double[] centreOf(DeskView v) {
+        if (v.prov == null || v.img == null) return null;
+        double[] pos = v.prov.position(v.index), o = v.prov.orientation(v.index);
+        if (pos == null || o == null) return null;
+        double cx = v.img.w / 2.0 * v.img.colSp, cy = v.img.h / 2.0 * v.img.rowSp;
+        return new double[]{pos[0] + o[0] * cx + o[3] * cy, pos[1] + o[1] * cx + o[4] * cy, pos[2] + o[2] * cx + o[5] * cy};
+    }
+
+    @Override public void onPlaneChip(DeskView v, int plane) {
+        int k = java.util.Arrays.asList(views).indexOf(v);
+        Library.Series se = seriesOf(v);
+        if (k < 0 || se == null || plane == v.planeNow) return;
+        showPlane(k, se, plane, centreOf(v));
+    }
+
+    /**
+     * MPR in the viewer. mode 0: the original beside its other two planes; 1: the original beside one plane (pick);
+     * 2: the two other planes only; 3: the active viewport switches to one plane (pick).
+     */
+    void mprInViewer(int mode, int pick) {
+        DeskView av = av();
+        Library.Series se = seriesOf(av);
+        if (!reformattable(se)) { DeskUi.info(this, "MPR", "MPR needs a CT, MR, or nuclear medicine stack of at least 20 slices."); return; }
+        int acq = PlaneProvider.acquired(se);
+        int[] others = new int[2];
+        for (int p = 0, j = 0; p < 3; p++) if (p != acq) others[j++] = p;
+        double[] at = centreOf(av);
+        withVolume(se, vol -> {
+            if (mode == 3) { showPlane(active, se, pick, at); return; }
+            int n = mode == 0 ? 3 : 2;
+            for (int k = 0; k < n; k++) views[k].setProvider(null, 0);
+            applyGrid(1, n);
+            if (mode == 0) { showPlane(0, se, acq, at); showPlane(1, se, others[0], at); showPlane(2, se, others[1], at); }
+            else if (mode == 1) { showPlane(0, se, acq, at); showPlane(1, se, pick, at); }
+            else { showPlane(0, se, others[0], at); showPlane(1, se, others[1], at); }
+            setActive(0);
+            if (DeskActions.prefs().getBoolean("mpr_tip", true)) {
+                DeskActions.prefs().edit().putBoolean("mpr_tip", false).apply();
+                DeskUi.toast(this, "MPR: the A, C, S buttons on each viewport switch its plane. Tri (triangulation) and Scout link the planes. Advanced MPR has oblique planes, slabs, and curved MPR.");
+            }
+        });
+    }
+
+    JPopupMenu mprMenu(Component c) {
+        JPopupMenu m = new JPopupMenu();
+        Library.Series se = activeSeries();
+        int acq = se == null ? 0 : PlaneProvider.acquired(se);
+        String an = PlaneProvider.NAMES[acq].toLowerCase(Locale.ROOT);
+        m.add(DeskLibrary.item("Original + the other 2 planes (3 views)", "lay3v", e -> mprInViewer(0, -1)));
+        for (int p = 0; p < 3; p++) {
+            if (p == acq) continue;
+            int fp = p;
+            m.add(DeskLibrary.item("Original + " + PlaneProvider.NAMES[p].toLowerCase(Locale.ROOT) + " (2 views)", "lay2v", e -> mprInViewer(1, fp)));
+        }
+        m.add(DeskLibrary.item("The other 2 planes only (no " + an + ")", "lay2v", e -> mprInViewer(2, -1)));
+        m.addSeparator();
+        for (int p = 0; p < 3; p++) {
+            int fp = p;
+            m.add(DeskLibrary.item("This viewport: " + PlaneProvider.NAMES[p] + (p == acq ? " (original)" : ""), (KeyStroke) null, e -> mprInViewer(3, fp)));
+        }
+        m.addSeparator();
+        m.add(check("Plane buttons (A, C, S) on viewports", DeskActions.prefs().getBoolean("plane_chips", true), b -> {
+            DeskActions.prefs().edit().putBoolean("plane_chips", b).apply();
+            for (DeskView d : views) if (d != null) { Library.Series s2 = seriesOf(d); if (s2 != null) d.planeChips = b && reformattable(s2); d.repaint(); }
+        }));
+        return m;
     }
 
     /** Called when series were added to this study (for example a saved MPR reformat). */
@@ -1154,7 +1483,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     }
     boolean triWarned;
 
-    void rotate(int deg) { DeskView d = av(); d.rot = (d.rot + deg) % 360; d.repaint(); }
+    void rotate(double deg) { DeskView d = av(); d.rot = ((d.rot + deg) % 360 + 360) % 360; d.repaint(); }
 
     void applyPreset(Windows.Preset p) { av().setWindow(p.level, p.width); markWl(av()); buildPresetRow(); if (syncWl) copyWindowFrom(av()); }
 
@@ -1267,8 +1596,41 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     void step() {
         DeskView v = av();
-        if (v.count() > 1) v.setIndex((v.index + 1) % v.count());
+        int n = v.count();
+        if (n > 1) {
+            if (bounce) {
+                if (v.index + playDir >= n || v.index + playDir < 0) playDir = -playDir;
+                v.setIndex(Math.max(0, Math.min(n - 1, v.index + playDir)));
+            } else v.setIndex((v.index + 1) % n);
+        }
         cine.setDelay(delay(v));
+    }
+
+    /** One frame back or forward (wrapping), stopping playback first. */
+    void frameStep(int d) {
+        if (loop) setLoop(false);
+        DeskView v = av();
+        int n = v.count();
+        if (n > 1) v.setIndex(((v.index + d) % n + n) % n);
+    }
+
+    void setBounce(boolean b) {
+        bounce = b; playDir = 1;
+        DeskActions.prefs().edit().putBoolean("cine_rock", b).apply();
+        updateQuick();
+    }
+
+    /** Clean view for screenshots and teaching: hides the text, scale bar, and reference lines (Shift+C). */
+    void setClean(boolean on) {
+        clean = on;
+        for (DeskView d : views) if (d != null) { d.overlay = !on; d.repaint(); }
+        updateQuick();
+        DeskUi.toast(this, on ? "Clean view: overlays hidden. Shift+C shows them again." : "Overlays shown.");
+    }
+
+    void setScaleBar(boolean on) {
+        DeskActions.prefs().edit().putBoolean("scale_bar", on).apply();
+        for (DeskView d : views) if (d != null) { d.scaleBar = on; d.repaint(); }
     }
 
     /** How long the frame shown now stays: its recorded time (variable frame rates included), or the chosen speed. */
@@ -1286,6 +1648,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     public void onActivated(DeskView v) { for (int k = 0; k < 4; k++) if (views[k] == v && k != active) setActive(k); }
 
     public void onIndexChanged(DeskView v) {
+        if (tileN > 0 && !syncing) {
+            int k = java.util.Arrays.asList(views).indexOf(v);
+            if (k >= 0 && k < tileN && seriesOf(v) == tileSeries) { setTileBase(v.index - k); return; }
+        }
         if (v == av()) {
             Library.Series se = seriesOf(v);
             if (se != null) Library.prefetch(se.slices(), v.index, v.scrollDir);
@@ -1396,6 +1762,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
                 profile = StudyType.profile(type, se.modality);
                 quick.get("smart").setText(StudyType.GENERAL.equals(type) ? "Smart" : shortName(type));
                 buildPresetRow();
+                if (hang) { hang = false; applyHanging(type); }
                 String key = "recognized_" + study.uid;
                 if (!StudyType.GENERAL.equals(type) && !DeskActions.prefs().getBoolean(key, false)) {
                     DeskActions.prefs().edit().putBoolean(key, true).apply();
@@ -1403,6 +1770,18 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
                 }
             });
         });
+    }
+
+    /** Default layouts by study (Settings › Viewer › Default layouts): prior side by side, MR 2 × 2, MPR for spine CT. */
+    void applyHanging(String type) {
+        if (applyUserHanging()) { DeskUi.toast(this, "Your default layout for " + hpLabel() + " studies."); return; }
+        List<Library.Study> all;
+        synchronized (Library.class) { all = new ArrayList<>(Library.studies); }
+        Hanging.Plan p = Hanging.plan(study, type, all, DeskActions.prefs());
+        if (p.prior != null) startCompare(p.prior);
+        else if (p.rows * p.cols > 1) applyGrid(p.rows, p.cols);
+        if (p.mpr && activeSeries() != null && activeSeries().slices().size() >= 30) mpr(activeSeries(), -1, -1, 0);
+        if (!p.why.isEmpty()) DeskUi.toast(this, "Default layout: " + p.why + " Change it in Settings › Viewer.");
     }
 
     static String shortName(String type) {
@@ -1427,6 +1806,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         List<Windows.Preset> l = new ArrayList<>();
         Library.Series se = activeSeries();
         if (se != null && "CT".equals(se.modality)) for (String n : Windows.forType(studyType)) { Windows.Preset p = Windows.get(n); if (p != null) l.add(p); }
+        if (se != null) l.addAll(Windows.custom(DeskActions.prefs(), se.modality));
         return l;
     }
 
@@ -1443,12 +1823,21 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         for (Windows.Preset p : presetsHere()) {
             boolean on = Math.abs(v.wc - p.level) < 0.5 && Math.abs(v.ww - p.width) < 0.5;
             DeskUi.Btn b = DeskUi.chip(p.name, on, e -> { av().setWindow(p.level, p.width); markWl(av()); buildPresetRow(); });
-            b.tip(p.label() + "   (key " + i++ + ")");
+            b.tip(p.label() + "   (key " + i++ + ")" + (p.modality != null && Windows.get(p.name) == null ? "   ·   your preset: right-click to delete" : ""));
+            if (Windows.get(p.name) == null) b.addMouseListener(new MouseAdapter() {
+                public void mousePressed(MouseEvent e) {
+                    if (!SwingUtilities.isRightMouseButton(e)) return;
+                    JPopupMenu m = new JPopupMenu();
+                    m.add(DeskLibrary.item("Delete preset “" + p.name + "”", "trash", x -> { Windows.deleteCustom(DeskActions.prefs(), p); buildPresetRow(); }));
+                    m.show(b, e.getX(), e.getY());
+                }
+            });
             presetRow.add(b);
         }
         presetRow.add(DeskUi.chip("Default", false, e -> { av().defaultWindow(); markWl(av()); buildPresetRow(); }).tip("The window stored in the file (key 0)"));
         presetRow.add(DeskUi.chip("Full range", false, e -> { av().autoWindow(); markWl(av()); buildPresetRow(); }).tip("Show every pixel value"));
         if (ct) presetRow.add(DeskUi.chip("More…", false, e -> presetsMenu((Component) e.getSource())));
+        presetRow.add(DeskUi.chip("+ Save", false, e -> saveCustomPreset()).tip("Save the current window as your own preset for " + (se == null ? "this modality" : se.modality)));
         presetRow.revalidate();
         presetRow.repaint();
     }
@@ -1459,6 +1848,106 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         if (menu instanceof JMenu) ((JMenu) menu).addSeparator(); else ((JPopupMenu) menu).addSeparator();
         for (Windows.Preset p : Windows.ALL)
             menu.add(DeskLibrary.item(p.label(), (KeyStroke) null, e -> { av().setWindow(p.level, p.width); markWl(av()); buildPresetRow(); }));
+    }
+
+    /**
+     * Manual calibration for images without a pixel size (scanned films, photos, some ultrasound): draw a line over
+     * something of known length, select it, and enter the length. Applies to the whole series, on this device.
+     */
+    void calibrate() {
+        DeskView v = av();
+        Library.Series se = activeSeries();
+        Ann a = v.selected;
+        if (se == null || a == null || a.type != DeskView.T_LENGTH || !a.done) {
+            DeskUi.info(this, "Calibrate", "Draw a length line over something of known size (a ruler on the film, a catheter, a calibration ball), select it, then choose Calibrate again.");
+            selectTool(DeskView.T_LENGTH);
+            return;
+        }
+        String cur = Measure.calibrated(v.img) ? " It measures " + Measure.fmtLen(v.img, a.p[0], a.p[1], a.p[2], a.p[3]) + " now" + (v.img.calib == null ? " (from the file's pixel spacing)." : " (" + v.img.calib + ").") : "";
+        String t = DeskUi.input(this, "Real length of this line, in mm", "Every image in this series is then measured with this pixel size." + cur, "");
+        if (t == null) return;
+        double mm;
+        try { mm = Double.parseDouble(t.trim().replace(',', '.')); } catch (Exception e) { DeskUi.toast(this, "Enter a number of millimetres."); return; }
+        double c = Measure.calibrationFor(a, mm);
+        if (c <= 0) { DeskUi.toast(this, "The line is too short to calibrate with."); return; }
+        Library.setManualCalibration(se.uid, c);
+        reloadAll();
+        DeskUi.toast(this, String.format(Locale.ROOT, "Calibrated: %.4f mm per pixel for this series. Measurements now show “your calibration”.", c));
+    }
+
+    /** Re-reads the images in every viewport (after a calibration change). */
+    void reloadAll() {
+        for (int k = 0; k < views.length; k++) {
+            DeskView d = views[k];
+            if (d == null || d.prov == null) continue;
+            Library.Series se = seriesOf(d);
+            if (se == null) continue;
+            int idx = d.index;
+            if (d.prov instanceof PlaneProvider) { PlaneProvider pp = (PlaneProvider) d.prov; d.setProvider(new PlaneProvider(se, pp.vol, pp.plane), idx); }
+            else { load(k, se); d.setIndex(idx); }
+        }
+    }
+
+    // ---------------- spine and rib labels (assistive) ----------------
+    JMenu spineMenu() {
+        JMenu m = DeskLibrary.menu("Spine and rib labels (Beta)");
+        Library.Series se = activeSeries();
+        Spine.Result r = se == null ? null : Spine.cached(se.uid);
+        if (r == null) { m.add(DeskLibrary.item("Label vertebrae and ribs", "layers", e -> labelSpine())); return m; }
+        m.add(check("Show labels", spineShown, b -> { spineShown = b; refreshSpine(); }));
+        m.add(DeskLibrary.item("Move every label up one level", "chevron", e -> { Spine.shift(r, 1); refreshSpine(); }));
+        m.add(DeskLibrary.item("Move every label down one level", "chevron", e -> { Spine.shift(r, -1); refreshSpine(); }));
+        m.add(DeskLibrary.item("How the numbering was made", "info", e -> DeskUi.info(this, "Spine and rib labels (Beta)", spineAbout(r))));
+        m.add(DeskLibrary.item("Label again", "reset", e -> labelSpine()));
+        return m;
+    }
+
+    static String spineAbout(Spine.Result r) {
+        return r.anchor + (r.note.isEmpty() ? "" : "\n\n" + r.note) + "\n\n" + r.levels.size() + " vertebrae and " + r.ribs.size() + " ribs found. "
+                + "These labels are assistive and not validated: count the vertebrae yourself before reporting a level. Unusual anatomy (cervical or lumbar ribs, 11 or 13 pairs of ribs, a lumbarised or sacralised segment) shifts the count; use Move every label up or down to correct it.";
+    }
+
+    void labelSpine() {
+        Library.Series se = activeSeries();
+        if (se == null) return;
+        DeskUi.Busy pd = new DeskUi.Busy(this, "Labelling the spine…");
+        pd.setVisible(true);
+        DeskActions.bg(() -> {
+            Spine.Result r = null;
+            String err = null;
+            try { r = Spine.run(se, (msg, pct) -> pd.setMessage(msg + "… " + pct + "%")); }
+            catch (OutOfMemoryError oom) { err = "Not enough memory for this series."; }
+            catch (Exception e) { err = e.getMessage(); }
+            Spine.Result fr = r;
+            String fe = err;
+            DeskActions.ui(() -> {
+                pd.close();
+                if (fe != null) { DeskUi.info(this, "Spine labels", fe); return; }
+                spineShown = true;
+                refreshSpine();
+                DeskUi.toast(this, "Labelled " + fr.levels.size() + " vertebrae and " + fr.ribs.size() + " ribs (Beta, check them). " + fr.anchor + (fr.note.isEmpty() ? "" : " " + fr.note));
+            });
+        });
+    }
+
+    void refreshSpine() {
+        for (DeskView d : views) {
+            if (d == null) continue;
+            Library.Series se = seriesOf(d);
+            d.spine = spineShown && se != null ? Spine.cached(se.uid) : null;
+            d.repaint();
+        }
+    }
+
+    void saveCustomPreset() {
+        DeskView v = av();
+        Library.Series se = seriesOf(v);
+        if (v.img == null || se == null) return;
+        String n = DeskUi.input(this, "Name for this window (W " + Windows.fmt(Math.round(v.ww)) + " / L " + Windows.fmt(Math.round(v.wc)) + ")", "For example: Liver lesion", "");
+        if (n == null || n.trim().isEmpty()) return;
+        Windows.saveCustom(DeskActions.prefs(), n.trim(), Math.round(v.wc), Math.round(v.ww), se.modality);
+        buildPresetRow();
+        DeskUi.toast(this, "Saved “" + n.trim() + "” for " + se.modality + " images. Right-click it to delete.");
     }
 
     void presetsMenu(Component anchor) {
@@ -1667,6 +2156,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         quick.get("pan").setOn(tool == DeskView.T_PAN);
         quick.get("zoom").setOn(tool == DeskView.T_ZOOM || tool == DeskView.T_MAGNIFY);
         quick.get("tri").setOn(tool == DeskView.T_TRI);
+        quick.get("rotate").setOn(tool == DeskView.T_ROTATE);
         boolean m = false, r = false, an = false;
         for (Tl x : MEASURE) m |= x.id == tool;
         for (Tl x : ROI) r |= x.id == tool;
@@ -1693,6 +2183,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.add(DeskLibrary.item("Study quality", "quality", e -> DeskActions.showQuality(this, activeSeries())));
         m.add(DeskLibrary.item("Study details", "info", e -> DeskActions.studyInfo(this, study, teacher)));
         m.add(DeskLibrary.item("DICOM tags", "tags", e -> tags()));
+        m.add(spineMenu());
+        List<Library.Series> docs = DocSummary.nonImage(study);
+        if (!docs.isEmpty()) m.add(DeskLibrary.item("Reports and documents (" + docs.size() + ")", "report", e -> DeskActions.showDocs(this, DocSummary.nonImage(study))));
         m.addSeparator();
         m.add(check("Series panel", panelShown, b -> setPanel(b)));
         JMenu size = DeskLibrary.menu("Series cards");
@@ -1707,6 +2200,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.add(check("Annotations", showAnn, b -> setShowAnn(b)));
         m.add(check("Measurements", showMeas, b -> setShowMeas(b)));
         m.add(check("1 cm grid", views[0].grid, b -> setGrid(b)));
+        m.add(check("Scale bar", views[0].scaleBar, b -> setScaleBar(b)));
+        m.add(check("Overlays stored in the file (60xx)", views[0].showOverlays, b -> { DeskActions.prefs().edit().putBoolean("dicom_overlays", b).apply(); for (DeskView d : views) if (d != null) { d.showOverlays = b; d.repaint(); } }));
+        m.add(check("Clean view: hide all overlays   (Shift+C)", clean, b -> setClean(b)));
         m.add(check("Patient and study text on images", views[0].cornerInfo, b -> { for (DeskView d : views) { d.cornerInfo = b; d.repaint(); } }));
         m.add(check("Teacher mode (hide patient details)", teacher, b -> {
             teacher = b;
@@ -1853,7 +2349,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.add(DeskLibrary.item("3D VRT (Beta)", "orbit", x -> vrt(se, null)));
         m.add(DeskLibrary.item("Study quality", "quality", x -> DeskActions.showQuality(this, se)));
         m.add(DeskLibrary.item("DICOM tags", "tags", x -> { Library.ImageInfo i = se.first(); if (i != null) DeskActions.showTags(this, i.file); }));
-        m.add(DeskLibrary.item("Export anonymized series (ZIP)…", "share", x -> DeskActions.exportAnon(this, DeskActions.fileList(se.images), "series")));
+        m.add(DeskLibrary.item("Export anonymized series (ZIP)…", "share", x -> DeskActions.exportAnon(this, se.images, "series")));
+        m.add(DeskLibrary.item("Send series to PACS…", "server", x -> DeskActions.sendToPacs(this, se.images, "series")));
         m.show(e.getComponent(), e.getX(), e.getY());
     }
 
@@ -1864,7 +2361,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.add(DeskLibrary.item("Save image as JPEG…", "download", e -> saveImage(true)));
         m.add(DeskLibrary.item("Key images as PDF…", "report", e -> exportPdf()));
         m.addSeparator();
-        m.add(DeskLibrary.item("Anonymized series (ZIP)…", "file", e -> { Library.Series se = activeSeries(); if (se != null) DeskActions.exportAnon(this, DeskActions.fileList(se.images), "series"); }));
+        m.add(DeskLibrary.item("Anonymized series (ZIP)…", "file", e -> { Library.Series se = activeSeries(); if (se != null) DeskActions.exportAnon(this, se.images, "series"); }));
+        m.add(DeskLibrary.item("Send series to PACS…", "server", e -> { Library.Series se = activeSeries(); if (se != null) DeskActions.sendToPacs(this, se.images, "series"); }));
         m.add(DeskLibrary.item("Study set with measurements…", "export", e -> DeskActions.exportStudySet(this, Collections.singletonList(study), study.desc.isEmpty() ? "Study" : study.desc)));
         return m;
     }

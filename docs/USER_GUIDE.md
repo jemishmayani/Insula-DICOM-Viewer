@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.9.2*
+*Insula DICOM Viewer 1.14.0*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -81,7 +81,7 @@ Slices load in the background, so scrolling never pauses for a slow image: the p
 |---|---|
 | Scroll / Brightness / Measure | Chooses what a one-finger drag does. Brightness: left/right changes contrast (width), up/down changes brightness (level) |
 | Link | Keeps viewports at the same position while scrolling, when their series share a frame of reference |
-| Play and Loop speed | Plays the series as a movie. The arrow beside Play shows the speed and opens the list (2 to 60 frames per second). With **Recorded speed** on, runs that record their timing play as recorded, including variable frame rates |
+| Play and Loop speed | Plays the series as a movie. Back and Next step one frame. The arrow beside Play sets the speed (2 to 60 frames per second) and the mode: Loop, or Rock (forwards then backwards). With **Recorded speed** on, runs that record their timing play as recorded, including variable frame rates |
 | Layouts | 1, 2 stacked, 2 side by side, 3 stacked, 3 in a row, or 2 × 2. Empty viewports fill with the next series |
 | Presets, Invert, Rotate, Flip H, Flip V | Image adjustments for the selected viewport |
 | Annotations / Measures | Show or hide arrows and labels, or measurements |
@@ -146,6 +146,18 @@ Tap the **pencil** on a viewport. The tools appear as a rail directly below it, 
 When a measurement is selected, a bar shows its value with **Edit label** (arrows only), **Duplicate**, **Delete**, and **Deselect**. In any drawing tool, touching an existing handle edits that measurement instead of starting a new one.
 
 Measurements and key images on stored series are **saved automatically** and included in study sets. Measurements on MPR planes last until the planes change.
+
+### MPR in the viewer (1.14)
+
+**MPR** on the toolbar shows the original series beside its other two planes, in the viewer itself. Its arrow offers two views instead (the original and one plane, or the two other planes) and a single plane for the active viewport. Each reformattable viewport has small **A**, **C**, and **S** buttons at the top left that switch its plane (the yellow dot marks the plane the series was acquired in). Reference lines, triangulation (Tri), scale bars, measurements in mm, and spine labels work across the planes. **Adv. MPR** opens the full MPR window with oblique planes, slabs (MIP, MinIP, average), curved MPR, and 3D.
+
+### Layout panel
+
+**Layout** has three grids: **Image** (consecutive images of one series side by side, scrolled together), **Series** (viewports showing different series), and **Study** (this study beside the patient's other studies, each with its best-matching series). Presets sit below, with **Save as default** (this modality and study type open like this from now on) and **Reload default**.
+
+### Spine and rib labels (Beta)
+
+On CT, **More › Spine and rib labels › Label vertebrae and ribs** finds the spinal canal, the vertebral bodies and discs, and the ribs, and numbers them: vertebrae with ribs are thoracic, counted from the last rib-bearing one (T12) or the first (T1); without ribs, from the sacrum (L5). Labels appear beside the vertebral bodies and where ribs cross the image, on axial, coronal, sagittal, and MPR images. Extra or missing ribs, transitional vertebrae, or a missed rib shift the count: **Move every label up / down one level** corrects it, and **How the numbering was made** says which anchor was used. These labels are assistive and not validated; count the levels yourself before reporting one.
 
 ## 5. MPR and 3D
 
@@ -273,7 +285,7 @@ Insula isn't updated automatically. In **About Insula**, tap **Check for updates
 
 | Message or problem | What to do |
 |---|---|
-| "Compression not supported yet: JPEG-LS…" | JPEG-LS and HTJ2K aren't supported. Ask the sender for another transfer syntax, or view it on a workstation |
+| "HTJ2K … isn't supported yet" | Ask the sender to export as JPEG 2000 or uncompressed, or convert on a computer (for example `gdcmconv --raw in.dcm out.dcm`, or dcmtk's `dcmdjpls`/`dcmconv`) and import again. JPEG-LS opens since 1.14 |
 | "This object has no image" | It's a report or other non-image object. Open DICOM tags to read it |
 | PACS: HTTP 406 or "returned a web page" | The address is probably the PACS website. Use Test connection, or ask IT for the DICOMweb URL |
 | PACS: HTTP 401 or 403 | Check the username and password or token |

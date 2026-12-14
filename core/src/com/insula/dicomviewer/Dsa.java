@@ -471,6 +471,7 @@ public final class Dsa {
     /** The original series behind a provider (unwrapping subtraction), or null. */
     public static Library.Series seriesOf(SliceProvider p) {
         if (p instanceof Provider) p = ((Provider) p).b;
+        if (p instanceof PlaneProvider) return ((PlaneProvider) p).series;
         return p instanceof SliceProvider.SeriesProvider ? ((SliceProvider.SeriesProvider) p).series : null;
     }
 }

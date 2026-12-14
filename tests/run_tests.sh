@@ -97,6 +97,24 @@ step "Update checker (version compare, release parsing)" $JAVA -cp "$CP" com.ins
 step "PACS: two institutions, password and token" with_server $T/python/mock_two_hospitals.py com.insula.dicomviewer.PacsProfilesTest
 step "PACS: HTTP 406 recovery and path discovery" with_server $T/python/mock_406_portal.py com.insula.dicomviewer.Pacs406Test
 step "PACS: download speed, fallback, stream parser" with_server $T/python/mock_slow_pacs.py com.insula.dicomviewer.DownloadBenchmark
+formats() {
+  python3 $T/python/make_format_samples.py "$WORK/formats" > /dev/null || return 1
+  $JAVA -Dwork="$WORK" -Dsamples="$WORK/formats" -cp "$CP" com.insula.dicomviewer.FormatsTest
+}
+step "Overlays, ultrasound calibration, reports, damaged files" formats
+docs_versions() {
+  V=$(cat desktop/VERSION)
+  bad=0
+  for f in docs/USER_GUIDE.md docs/ARCHITECTURE.md docs/VALIDATION.md; do
+    grep -q "Insula DICOM Viewer $V" "$f" || { echo "   $f doesn't say $V"; bad=1; }
+  done
+  grep -q "android:versionName=\"$V\"" AndroidManifest.xml || { echo "   AndroidManifest.xml doesn't say $V"; bad=1; }
+  grep -q "^## $V" CHANGELOG.md || { echo "   CHANGELOG.md has no $V section"; bad=1; }
+  [ $bad = 0 ] && echo "   PASS documents and app versions match $V"
+  return $bad
+}
+step "Documents match the app version" docs_versions
+step "PACS: sending (STOW-RS) and error messages" with_server $T/python/mock_stow.py com.insula.dicomviewer.PacsSendTest
 
 echo; echo "=== Summary ==="
 for s in "${PASSED[@]}"; do echo "PASS  $s"; done

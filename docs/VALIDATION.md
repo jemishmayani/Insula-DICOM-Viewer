@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.13.0. Last updated 14 December 2026.*
+*Insula DICOM Viewer 1.14.0. Last updated 15 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -186,3 +186,29 @@ tests/run_tests.sh
 ```
 
 Reference-software versions are pinned in `tests/requirements.txt`.
+
+
+## 9. Added in 1.14.0
+
+**JPEG-LS.** Insula's own decoder (written from ITU-T T.87) matches pydicom's reference decoders exactly on all five JPEG-LS files in pydicom's test set: 8-bit and 16-bit lossless, near-lossless, and colour in line- and sample-interleaved modes (0 pixels differ). Twelve extra images encoded with CharLS at 8, 12, and 16 bits (lossless and NEAR = 2, smooth and noisy) decoded exactly (lossless) or within NEAR (near-lossless). The decoders step of `tests/run_tests.sh` checks the five reference files on every run.
+
+**Overlays (60xx).** The overlay mask of pydicom's `examples_overlay.dcm` matches pydicom pixel for pixel (`FormatsTest`).
+
+**Ultrasound calibration, reports, PDFs, damaged files.** `FormatsTest` checks: pixel size from the 2D tissue region of the Sequence of Ultrasound Regions (not a Doppler strip); a CT dose report shows the DLP with units; pydicom's test SR reads as text; an encapsulated PDF keeps its bytes; 50 cut-off and randomly corrupted files give errors, not crashes.
+
+**3D model export (STL).** A 9 mm sphere exports as a closed, outward-facing surface enclosing 3004 mm³ (true 3054 mm³, −1.6%); every edge is shared by two triangles in opposite directions. The aortic aneurysm CTA exports in 0.2–1 s (88,000–830,000 triangles).
+
+**Oblique cut.** The GPU and processor renderers agree with a cutting plane (mean difference 0.07 of 255).
+
+**Sending (STOW-RS) and PACS errors.** `PacsSendTest` against a mock server: 25 images in batches, 2 refused and reported; wrong password, server without STOW-RS, and a stopped send keep every file for Retry; 401, 403, 406, 500, and a silent server give the right messages.
+
+**Spine and rib labels (Beta).** Checked visually on two CTA scans (no ground-truth labels are available for them):
+
+| Scan | Vertebrae | Ribs | Numbering |
+|---|---|---|---|
+| Abdominal aortic aneurysm CTA | 9 (T9–L5), heights 25–36 mm | 7 on T9–T12 | From the last rib-bearing vertebra (T12); lumbar heights 30–36 mm, plausible |
+| Cardiac CTA (chest) | 9 | on every level | Not anchored: every vertebra in the scan carries ribs, so the numbering is a guess and says so |
+
+Limits: two scans is far too few to know the error rate; the numbering is wrong when ribs are missed or extra, or with transitional anatomy, and partial spines without ribs or a sacrum are not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
+
+**MPR in the viewer.** Reformatted planes report patient positions, so reference lines, triangulation, and spine labels work across them (checked on the aneurysm CTA: axial, coronal, and sagittal reference lines meet at the same point).

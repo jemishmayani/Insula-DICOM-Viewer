@@ -215,6 +215,7 @@ final class GlVrt extends GLSurfaceView implements GLSurfaceView.Renderer {
         u3f("uN", v.nx, v.ny, v.nz);
         u3f("uClipLo", s.clipLo[0], s.clipLo[1], s.clipLo[2]);
         u3f("uClipHi", s.clipHi[0], s.clipHi[1], s.clipHi[2]);
+        GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "uPlane"), s.plane[0], s.plane[1], s.plane[2], s.plane[3]);
         GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uPan"), (float) s.cam.panX, (float) s.cam.panY);
         u1f("uZoom", (float) s.cam.zoom); u1f("uAspect", w / (float) h); u1f("uStepScale", step);
         u1f("uHuMin", v.huMin); u1f("uHuMax", v.huMax);

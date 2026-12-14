@@ -354,6 +354,7 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
         Ui.actionRow(this, c, "pencil", "Curved MPR: draw a path", new View.OnClickListener() { public void onClick(View v) { drawer.close(); selectTool(DicomView.T_CURVE); } });
         Ui.actionRow(this, c, "close", "Clear curve", new View.OnClickListener() { public void onClick(View v) { drawer.close(); clearCurve(); } });
         Ui.actionRow(this, c, "download", "Save planes as a new series", new View.OnClickListener() { public void onClick(View v) { drawer.close(); saveSeriesDialog(); } });
+        Ui.actionRow(this, c, "curve", "Save curved MPR as a new series", new View.OnClickListener() { public void onClick(View v) { drawer.close(); saveCurved(); } });
         Ui.actionRow(this, c, "orbit", "Open in 3D VRT (Beta)", new View.OnClickListener() {
             public void onClick(View v) { drawer.close(); startActivity(new android.content.Intent(MprActivity.this, VrtActivity.class).putExtra(VrtActivity.EXTRA_SERIES, series.uid)); }
         });
@@ -836,6 +837,42 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
                         } catch (Exception e) { Ui.toast(MprActivity.this, "Couldn't export: " + e.getMessage()); }
                     }
                 }).show();
+    }
+
+    /** Saves the curved reformat (every sideways offset) as a series in this study. */
+    void saveCurved() {
+        if (curvePts.size() < 2) { Ui.toast(this, "Draw a curve first: choose the curve tool and tap points along the structure."); return; }
+        final double s = Math.max(vol.minSp, 0.5);
+        final String desc = "Curved MPR" + (slabMode == Volume.THIN ? "" : " " + MODES[slabMode] + " " + fmt(slabMm) + "mm");
+        final double wc = views[0].wc, ww = views[0].ww;
+        final List<double[]> path = new ArrayList<>(curvePts);
+        final double[] up = cpr != null ? cpr.up.clone() : new double[]{0, 0, 1};
+        final int mode = slabMode;
+        final double slab = slabMm;
+        pd = new Ui.Busy(this);
+        pd.setMessage("Saving " + desc + "…");
+        pd.setCancelable(false);
+        pd.show();
+        new Thread() {
+            public void run() {
+                int n = 0;
+                String err = null;
+                try {
+                    n = CurvedSave.save(series, vol, path, up, s, CPR_PAGES, slab, mode, wc, ww, desc, new CurvedSave.Progress() {
+                        public void update(final int d, final int t) { h.post(new Runnable() { public void run() { if (pd != null) pd.setMessage("Saving " + desc + ": " + d + " of " + t + " " + (d * 100 / t) + "%"); } }); }
+                    });
+                } catch (Throwable e) { err = Ui.friendly(e); }
+                final int fn = n;
+                final String fe = err;
+                Store.log(MprActivity.this, "file", "Saved " + desc, fe == null ? fn + " images added to the study" : "Failed: " + fe, fe == null);
+                h.post(new Runnable() {
+                    public void run() {
+                        if (pd != null) { pd.dismiss(); pd = null; }
+                        Ui.toast(MprActivity.this, fe != null ? "Couldn't save: " + fe : "Saved \u201c" + desc + "\u201d (" + fn + " images) to this study.");
+                    }
+                });
+            }
+        }.start();
     }
 
     void saveSeriesDialog() {

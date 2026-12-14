@@ -52,6 +52,50 @@ public final class Anonymizer {
         PHI.put(0x00204000, "");           // Image comments
     }
 
+    /**
+     * Why an image may carry patient details in its pixels, which anonymization can't remove, or null. Ultrasound, screen
+     * captures (including scanner dose screens), documents, and photographs usually have the name or ID drawn into the
+     * picture, whether or not the file says so.
+     */
+    public static String burnedInRisk(Library.ImageInfo i) {
+        if (i.burnedIn) return "marked as having burned-in text";
+        String mod = i.modality == null ? "" : i.modality.toUpperCase(java.util.Locale.ROOT);
+        String desc = (i.seriesDesc == null ? "" : i.seriesDesc).toLowerCase(java.util.Locale.ROOT);
+        String sop = i.sopClass == null ? "" : i.sopClass;
+        if (desc.contains("dose") || desc.contains("patient protocol") || desc.contains("exam summary")) return "dose report or protocol screen";
+        if (mod.equals("US") || mod.equals("IVUS")) return "ultrasound";
+        if (sop.startsWith("1.2.840.10008.5.1.4.1.1.104")) return "document (PDF)";
+        if (sop.startsWith("1.2.840.10008.5.1.4.1.1.7") || mod.equals("SC") || mod.equals("OT")) return "screen capture";
+        if (mod.equals("XC") || mod.equals("ES") || mod.equals("GM") || mod.equals("DOC")) return "photograph or document";
+        return null;
+    }
+
+    /** A short summary such as "12 ultrasound, 3 screen capture", or null when nothing is at risk. */
+    public static String burnedInSummary(List<Library.ImageInfo> l) {
+        java.util.LinkedHashMap<String, Integer> n = new java.util.LinkedHashMap<>();
+        for (Library.ImageInfo i : l) {
+            String r = burnedInRisk(i);
+            if (r == null) continue;
+            Integer c = n.get(r);
+            n.put(r, c == null ? 1 : c + 1);
+        }
+        if (n.isEmpty()) return null;
+        StringBuilder b = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> e : n.entrySet()) b.append(b.length() == 0 ? "" : ", ").append(e.getValue()).append(" ").append(e.getKey());
+        return b.toString();
+    }
+
+    public static List<Library.ImageInfo> withoutBurnedIn(List<Library.ImageInfo> l) {
+        List<Library.ImageInfo> out = new java.util.ArrayList<>();
+        for (Library.ImageInfo i : l) if (burnedInRisk(i) == null) out.add(i);
+        return out;
+    }
+
+    public static String burnedInQuestion(int risky, int total, String summary) {
+        return risky + " of " + total + " images may show patient details drawn into the picture (" + summary + "). "
+                + "Anonymization blanks the DICOM attributes but can't remove text from the pixels.";
+    }
+
     /** @return number of files written; warn[0] set true if any image declares burned-in annotation. */
     public static int writeZip(List<File> files, File out, boolean[] warn, Library.Progress p) throws Exception {
         ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out));

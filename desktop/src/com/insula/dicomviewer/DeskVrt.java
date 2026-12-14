@@ -10,6 +10,7 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.List;
@@ -209,6 +210,7 @@ final class DeskVrt extends JFrame {
 
     void afterFirstBuild() {
         betaNotice();
+        if (vol.spacingNote != null) DeskUi.toast(this, vol.spacingNote);
         List<VrtStore.Saved> saved = VrtStore.states(series);
         if (!saved.isEmpty()) {
             String[] items = new String[saved.size() + 1], icons = new String[saved.size() + 1];
@@ -694,8 +696,40 @@ final class DeskVrt extends JFrame {
             c.add(DeskUi.slider(names[a][0], 0, 95, Math.round(st.clipLo[a] * 100), "%", v -> { st.clipLo[ax] = Math.min(v / 100f, st.clipHi[ax] - 0.05f); redraw(true); stage.sharpLater.restart(); }));
             c.add(DeskUi.slider(names[a][1], 0, 95, Math.round((1 - st.clipHi[a]) * 100), "%", v -> { st.clipHi[ax] = Math.max(1 - v / 100f, st.clipLo[ax] + 0.05f); redraw(true); stage.sharpLater.restart(); }));
         }
-        c.add(action("reset", "Reset clipping", () -> { for (int a = 0; a < 3; a++) { st.clipLo[a] = 0; st.clipHi[a] = 1; } redraw(false); clipPanel(); }));
+        c.add(DeskUi.heading("Quick slab"));
+        note(c, "Keep only a slab across the volume: pick a direction, then move it and set its thickness.");
+        String[] slabNames = {"Sagittal slab", "Coronal slab", "Axial slab"};
+        JPanel sr = DeskUi.row(6);
+        for (int a = 0; a < 3; a++) { int ax = a; sr.add(DeskUi.btn(slabNames[a].replace(" slab", ""), null, e -> { slabAxis = ax; slab(0.5f, 0.2f); clipPanel(); })); }
+        c.add(sr);
+        if (slabAxis >= 0) {
+            float mid = (st.clipLo[slabAxis] + st.clipHi[slabAxis]) / 2, th = st.clipHi[slabAxis] - st.clipLo[slabAxis];
+            double mm = (slabAxis == 0 ? vol.nx * vol.sx : slabAxis == 1 ? vol.ny * vol.sy : vol.nz * vol.sz);
+            c.add(DeskUi.slider(slabNames[slabAxis] + ": position", 0, 100, Math.round(mid * 100), "%", v -> { float t = st.clipHi[slabAxis] - st.clipLo[slabAxis]; slab(v / 100f, t); redraw(true); stage.sharpLater.restart(); }));
+            c.add(DeskUi.slider("Thickness", 2, (int) Math.max(10, Math.round(mm)), (int) Math.round(th * mm), " mm", v -> { float m0 = (st.clipLo[slabAxis] + st.clipHi[slabAxis]) / 2; slab(m0, (float) (v / mm)); redraw(true); stage.sharpLater.restart(); }));
+        }
+        c.add(DeskUi.heading("Oblique cut"));
+        note(c, "Turn the volume to the angle you want, then set a plane facing you and move it to cut away what's in front. The cut stays fixed to the volume when you turn it again.");
+        JPanel pr = DeskUi.row(6);
+        pr.add(DeskUi.btn("Set plane facing me", "crop", e -> { st.plane[0] = (float) st.cam.R[6]; st.plane[1] = (float) st.cam.R[7]; st.plane[2] = (float) st.cam.R[8]; st.plane[3] = 1.8f; redraw(false); clipPanel(); }));
+        if (st.planeOn()) {
+            pr.add(DeskUi.btn("Flip", null, e -> { for (int i = 0; i < 4; i++) st.plane[i] = -st.plane[i]; redraw(false); }));
+            pr.add(DeskUi.btn("Remove", null, e -> { java.util.Arrays.fill(st.plane, 0); redraw(false); clipPanel(); }));
+        }
+        c.add(pr);
+        if (st.planeOn()) c.add(DeskUi.slider("Cut depth", 0, 100, Math.round((1.8f - st.plane[3]) / 3.6f * 100), "%", v -> { st.plane[3] = 1.8f - 3.6f * v / 100f; redraw(true); stage.sharpLater.restart(); }));
+        c.add(action("reset", "Reset clipping", () -> { for (int a = 0; a < 3; a++) { st.clipLo[a] = 0; st.clipHi[a] = 1; } java.util.Arrays.fill(st.plane, 0); slabAxis = -1; redraw(false); clipPanel(); }));
         done();
+    }
+
+    int slabAxis = -1;
+
+    /** Keeps a slab of the given centre and thickness (fractions of the volume) along slabAxis; other axes are reset. */
+    void slab(float centre, float thick) {
+        for (int a = 0; a < 3; a++) { st.clipLo[a] = 0; st.clipHi[a] = 1; }
+        float t = Math.max(0.01f, Math.min(1, thick)), c0 = Math.max(t / 2, Math.min(1 - t / 2, centre));
+        st.clipLo[slabAxis] = c0 - t / 2;
+        st.clipHi[slabAxis] = c0 + t / 2;
     }
 
     void displayPanel() {
@@ -777,7 +811,42 @@ final class DeskVrt extends JFrame {
         m.add(DeskLibrary.item("Copy image", "copy", e -> capture(1)));
         m.add(DeskLibrary.item("Add image to the study", "file", e -> capture(2)));
         m.add(DeskLibrary.item("Add a 36-view rotation series to the study", "orbit", e -> rotationSeries()));
+        m.addSeparator();
+        m.add(DeskLibrary.item("Export 3D model for printing (STL)…", "export", e -> exportStl()));
         m.show(anchor, anchor.getWidth() - m.getPreferredSize().width, anchor.getHeight());
+    }
+
+    /** The tissues shown (not the faint ones), minus cuts, clipping, and removed parts, as an STL surface in mm. */
+    void exportStl() {
+        boolean[] cls = Stl.defaultClasses(st);
+        StringBuilder names = new StringBuilder();
+        for (int i = 1; i < 8; i++) if (cls[i]) names.append(names.length() == 0 ? "" : ", ").append(VrtState.CLASS_NAMES[i]);
+        if (names.length() == 0) { DeskUi.info(this, "Export 3D model", "Show at least one tissue (Tissues panel) with an opacity of 20% or more."); return; }
+        int w = DeskUi.choose(this, "Export 3D model (STL)", "Includes: " + names + ". Cuts and clipping apply. Coordinates in mm.",
+                new String[]{"cube", "cube"}, new String[]{"Full detail (larger file)", "Half detail (about a quarter of the size)"});
+        if (w < 0) return;
+        File to = DeskActions.saveDialog(this, "Save 3D model", "insula_" + names.toString().toLowerCase(Locale.ROOT).replaceAll("[^a-z]+", "_") + ".stl");
+        if (to == null) return;
+        int step = w == 0 ? 1 : 2;
+        VrtState snap = snapshot();
+        Vol3D v = vol;
+        DeskUi.Busy pd = new DeskUi.Busy(this, "Building the 3D model…");
+        pd.setVisible(true);
+        worker.submit(() -> {
+            long n = 0;
+            String err = null;
+            try { n = Stl.export(v, snap, cls, step, to, pct -> pd.setMessage("Building the 3D model " + pct + "%")); }
+            catch (OutOfMemoryError oom) { err = "Not enough memory at full detail. Choose Half detail."; }
+            catch (Exception ex) { err = ex.getMessage(); }
+            long fn = n;
+            String fe = err;
+            Store.log(null, "share", "3D model (STL)", fe == null ? fn + " triangles, " + Library.fmtSize(to.length()) : "Failed: " + fe, fe == null);
+            DeskActions.ui(() -> {
+                pd.close();
+                if (fe != null) { to.delete(); DeskUi.info(this, "Couldn't export", fe); return; }
+                DeskUi.toast(this, "Saved " + to.getName() + " (" + fn + " triangles, " + Library.fmtSize(to.length()) + ").");
+            });
+        });
     }
 
     void capture(int kind) {

@@ -41,7 +41,7 @@ Measurement shortcuts (for example ADI, BDI, canal diameter, midline shift, and 
 |---|---|
 | Display | Phone, tablet, and ordinary computer screens are not calibrated to the DICOM Grayscale Standard Display Function. Brightness, ambient light, and screen size affect what is visible. |
 | Grayscale | Only linear window/level is applied. Modality LUT and VOI LUT sequences, and presentation states, are not applied. |
-| Compression | Lossy JPEG and JPEG 2000 images are shown as stored; lossy compression can hide or create detail. JPEG-LS, HTJ2K, and 12-bit JPEG are not supported. |
+| Compression | Lossy JPEG and JPEG 2000 images are shown as stored; lossy compression can hide or create detail. HTJ2K and MPEG/H.264 video are not supported. |
 | Measurements | Distances and areas use Pixel Spacing, or Imager Pixel Spacing for projection radiographs. Imager Pixel Spacing is measured at the detector, so objects appear magnified and measurements over-estimate their true size. Uncalibrated images are measured in pixels. |
 | Reconstructions | MPR, MIP, curved MPR, and 3D are interpolated from the acquired slices. Uneven slice spacing, large gaps, or motion reduce accuracy; the app warns about uneven spacing. Very large series are reduced in resolution to fit in memory, and the app says so. |
 | Overlays | DICOM overlay planes (60xx), segmentation objects, and structured-report rendering are not displayed. Reports can be read in the DICOM tag browser. |

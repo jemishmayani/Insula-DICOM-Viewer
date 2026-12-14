@@ -8,6 +8,7 @@ package com.insula.dicomviewer;
 
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
+import java.io.File;
 import java.io.InputStream;
 
 import javax.swing.*;
@@ -15,7 +16,7 @@ import javax.swing.border.EmptyBorder;
 
 /** About: version, updates (only when asked), links, licences, and how to contact the developer. */
 final class DeskAbout {
-    static final String DEVELOPER = "Jemish Mayani";
+    static final String DEVELOPER = "Dr. Jemish Mayani";
     static final String EMAIL = "jemishmayani1403@gmail.com";
     static final String DOCS = Updates.REPO_URL + "/blob/main/docs/";
     static final String ISSUES = Updates.REPO_URL + "/issues/new/choose";
@@ -140,7 +141,7 @@ final class DeskAbout {
             String raw = line.substring(2);
             int dot = raw.indexOf(". ", 60);
             if (dot > 0) raw = raw.substring(0, dot + 1);
-            String l = DeskUi.esc(raw).replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>");
+            String l = Md.inline(raw);
             h.append("• ").append(l).append("<br>");
         }
         return h.toString();
@@ -179,7 +180,7 @@ final class DeskAbout {
         DeskUi.dialog(parent, title, sp);
     }
 
-    /** Asks GitHub for the newest release. quiet=false shows "you're up to date". */
+    /** Asks GitHub for the newest release. tell=true also says "you're up to date". */
     static void checkUpdates(Component parent, boolean tell) {
         DeskActions.bg(() -> {
             Updates.Release r = null;
@@ -189,14 +190,108 @@ final class DeskAbout {
             String fe = err;
             DeskActions.ui(() -> {
                 if (fe != null) { if (tell) DeskUi.info(parent, "Check for updates", fe); return; }
-                if ("dev".equals(DeskMain.VERSION) || Updates.compare(fr.tag, DeskMain.VERSION) > 0) {
-                    String notes = fr.notes == null ? "" : fr.notes.length() > 1200 ? fr.notes.substring(0, 1200) + "…" : fr.notes;
-                    JTextArea t = DeskActions.textArea((fr.name == null ? fr.tag : fr.name) + " is available (you have " + DeskMain.VERSION + ").\n\n" + notes, false);
-                    JScrollPane sp = DeskUi.scroll(t);
-                    sp.setPreferredSize(new Dimension(520, 320));
-                    if (DeskUi.dialog(parent, "Update available", sp, "Open download page", "Later") == 0) DeskActions.browse(fr.pageUrl);
-                } else if (tell) DeskUi.info(parent, "Check for updates", "You have the latest version (" + DeskMain.VERSION + ").");
+                if ("dev".equals(DeskMain.VERSION) || Updates.compare(fr.tag, DeskMain.VERSION) > 0) showUpdate(parent, fr);
+                else if (tell) DeskUi.info(parent, "Check for updates", "You have the latest version (" + DeskMain.VERSION + ").");
             });
         });
+    }
+
+    /** How this copy was installed, which decides the file to download: msi, dmg, deb, appimage, tar, or jar. */
+    static String installKind() {
+        if (DeskPlatform.isWindows()) return "msi";
+        if (DeskPlatform.isMac()) return "dmg";
+        if (System.getenv("APPIMAGE") != null) return "appimage";
+        String app = System.getProperty("jpackage.app-path", "");
+        if (app.startsWith("/opt/")) return "deb";
+        if (!app.isEmpty()) return "tar";
+        return "jar";
+    }
+
+    static String arch() {
+        String a = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT);
+        return a.contains("aarch64") || a.contains("arm64") ? "arm64" : "x64";
+    }
+
+    static void showUpdate(Component parent, Updates.Release r) {
+        String kind = installKind();
+        Updates.Asset asset = Updates.pick(r, kind, arch());
+        if (asset == null && !kind.equals("jar")) asset = Updates.pick(r, "jar", arch());
+        JEditorPane notes = new JEditorPane("text/html", "");
+        notes.setEditable(false);
+        notes.setOpaque(true);
+        notes.setBackground(DeskUi.BAR);
+        notes.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+        notes.setFont(DeskUi.font(13.5f, Font.PLAIN));
+        notes.setForeground(DeskUi.TEXT);
+        String css = "<style>body{font-family:sans-serif;color:#F1F1F2;font-size:12pt}h2,h3,h4{margin:10px 0 4px 0}"
+                + "a{color:#42A5F5}blockquote{margin:6px 0;padding-left:8px;color:#B4B4B8}ul{margin-top:2px;margin-left:18px}li{margin-bottom:3px}</style>";
+        String head = "<p><b>" + Md.esc(r.name == null || r.name.isEmpty() ? r.tag : r.name) + "</b> is available. You have " + Md.esc(DeskMain.VERSION) + ".</p>";
+        notes.setText("<html><head>" + css + "</head><body>" + head + Md.toHtml(r.notes) + "</body></html>");
+        notes.addHyperlinkListener(e -> { if (e.getEventType() == javax.swing.event.HyperlinkEvent.EventType.ACTIVATED && e.getURL() != null) DeskActions.browse(e.getURL().toString()); });
+        notes.setCaretPosition(0);
+        JScrollPane sp = DeskUi.scroll(notes);
+        sp.setPreferredSize(new Dimension(620, 420));
+        if (asset == null) {
+            if (DeskUi.dialog(parent, "Update available", sp, "Open release page", "Later") == 0) DeskActions.browse(r.pageUrl);
+            return;
+        }
+        String size = asset.size > 0 ? " (" + Library.fmtSize(asset.size) + ")" : "";
+        int w = DeskUi.dialog(parent, "Update available", sp, "Download and install" + size, "Release page", "Later");
+        if (w == 1) DeskActions.browse(r.pageUrl);
+        if (w != 0) return;
+        Updates.Asset fa = asset;
+        File dir = new File(System.getProperty("user.home"), "Downloads");
+        if (!dir.isDirectory()) dir = new File(System.getProperty("user.home"));
+        File to = new File(dir, fa.name);
+        Updates.Cancel cancel = new Updates.Cancel();
+        DeskUi.Busy pd = new DeskUi.Busy(parent, "Downloading " + fa.name + "…").cancellable(() -> cancel.stop = true);
+        pd.setVisible(true);
+        DeskActions.bg(() -> {
+            String err = null;
+            try { Updates.download(r, fa, to, (d, t) -> pd.setMessage("Downloading " + r.tag + ": " + Library.fmtSize(d) + (t > 0 ? " of " + Library.fmtSize(t) + " " + (d * 100 / t) + "%" : "")), cancel); }
+            catch (Exception e) { err = e.getMessage(); }
+            String fe = err;
+            Store.log(null, "download", "Update " + r.tag, fe == null ? fa.name + ", " + Library.fmtSize(to.length()) + ", checksum verified" : "Failed: " + fe, fe == null);
+            DeskActions.ui(() -> {
+                pd.close();
+                if (fe != null) { if (!cancel.stop) DeskUi.info(parent, "Update not downloaded", fe); return; }
+                install(parent, to, r.tag);
+            });
+        });
+    }
+
+    /** Opens or applies the downloaded update, depending on how Insula was installed. */
+    static void install(Component parent, File f, String tag) {
+        String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+        try {
+            if (n.endsWith(".msi")) {
+                if (!DeskUi.confirm(parent, "Install " + tag + "?", "Insula closes and the installer opens. Your studies and settings are kept.", "Install now")) { DeskActions.reveal(f); return; }
+                new ProcessBuilder("msiexec", "/i", f.getAbsolutePath(), "/passive").start();   // progress only, no questions
+                System.exit(0);
+            } else if (n.endsWith(".dmg")) {
+                Desktop.getDesktop().open(f);
+                DeskUi.info(parent, "Install " + tag, "The disk image is open. Quit Insula, drag Insula to Applications, and choose Replace. Your studies and settings are kept.");
+            } else if (n.endsWith(".appimage")) {
+                File self = new File(System.getenv("APPIMAGE"));
+                File tmp = new File(self.getParentFile(), self.getName() + ".new");
+                java.nio.file.Files.copy(f.toPath(), tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                tmp.setExecutable(true, false);
+                java.nio.file.Files.move(tmp.toPath(), self.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                f.delete();
+                if (DeskUi.confirm(parent, "Updated to " + tag, "The AppImage was replaced. Restart Insula now?", "Restart")) { new ProcessBuilder(self.getAbsolutePath()).start(); System.exit(0); }
+            } else if (n.endsWith(".deb")) {
+                DeskUi.info(parent, "Install " + tag, "Saved to " + f.getParent() + ". Install it with your software installer, or in a terminal:\n\nsudo apt install ./" + f.getName() + "\n\nThen reopen Insula.");
+                try { Desktop.getDesktop().open(f); } catch (Exception ignored) { DeskActions.reveal(f); }
+            } else if (n.endsWith(".jar")) {
+                String java = new File(new File(System.getProperty("java.home"), "bin"), DeskPlatform.isWindows() ? "javaw.exe" : "java").getPath();
+                if (DeskUi.confirm(parent, "Downloaded " + tag, "Saved as " + f.getAbsolutePath() + ". Start the new version now?", "Restart")) { new ProcessBuilder(java, "-jar", f.getAbsolutePath()).start(); System.exit(0); }
+            } else {
+                DeskUi.info(parent, "Downloaded " + tag, "Saved to " + f.getAbsolutePath() + ". Unpack it over the old copy.");
+                DeskActions.reveal(f);
+            }
+        } catch (Exception e) {
+            DeskUi.info(parent, "Couldn't open the update", "It's saved at " + f.getAbsolutePath() + " (" + e.getMessage() + ").");
+            DeskActions.reveal(f);
+        }
     }
 }

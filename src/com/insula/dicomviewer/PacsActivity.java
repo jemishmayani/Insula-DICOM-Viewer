@@ -142,6 +142,16 @@ public class PacsActivity extends BaseActivity {
         setContentView(screen);
 
         updateProfileCard();
+        String rp = getIntent().getStringExtra("retry_profile");
+        if (rp != null && Store.profile(this, rp) != null) {
+            // Retry from the Transfers page: download the study again (images already in the library are kept).
+            Result r = new Result();
+            r.p = Store.profile(this, rp);
+            r.uid = getIntent().getStringExtra("retry_study");
+            r.name = getIntent().getStringExtra("retry_label");
+            download(r);
+            return;
+        }
         if (Store.profiles(this).isEmpty()) {
             status.setText("Add a PACS profile for each hospital or clinic you work with.");
             editProfile(null);
@@ -424,6 +434,7 @@ public class PacsActivity extends BaseActivity {
         pd.setMessage("Listing series…");
         pd.setCancelable(false);
         pd.setButton(DialogInterface.BUTTON_NEGATIVE, "Cancel", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { dl.cancel = true; } });
+        pd.addPause(new Ui.Busy.OnPause() { public void paused(boolean on) { dl.paused = on; } });
         pd.show();
         final long t0 = System.currentTimeMillis();
         new Thread() {
@@ -445,8 +456,10 @@ public class PacsActivity extends BaseActivity {
                 if (st[0] + st[2] > 0) Store.setSource(PacsActivity.this, r.uid, r.p.label());
                 final long secs = Math.max(1, (System.currentTimeMillis() - t0) / 1000);
                 final String speed = Library.fmtSize(dl.bytes.get()) + " in " + secs + " s";
-                Store.log(PacsActivity.this, "server", "Download from " + r.p.name,
-                        (err != null ? "Stopped: " + err + ". " : "") + st[0] + " images saved" + (st[2] > 0 ? ", " + st[2] + " already in library" : "") + ", " + speed, err == null);
+                String label = r.name == null || r.name.isEmpty() ? r.uid : r.name;
+                Store.log(PacsActivity.this, "server", "Download from " + r.p.name + ": " + label,
+                        (err != null ? "Stopped: " + err + ". " : dl.cancel ? "Cancelled. " : "") + st[0] + " images saved" + (st[2] > 0 ? ", " + st[2] + " already in library" : "") + ", " + speed,
+                        err == null && !dl.cancel, Store.retryDownload(r.p.id, r.uid, label));
                 h.post(new Runnable() {
                     public void run() {
                         if (pd != null) pd.dismiss();

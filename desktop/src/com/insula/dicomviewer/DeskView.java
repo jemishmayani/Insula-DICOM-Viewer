@@ -30,6 +30,8 @@ class DeskView extends JComponent {
             T_ARROW = Ann.T_ARROW, T_CROSS = Ann.T_CROSS, T_ERASE = Ann.T_ERASE, T_ORBIT = Ann.T_ORBIT, T_CURVE = Ann.T_CURVE,
             T_SELECT = Ann.T_SELECT, T_PTLINE = Ann.T_PTLINE, T_ABC = Ann.T_ABC, T_CIRCLE = Ann.T_CIRCLE, T_FREEHAND = Ann.T_FREEHAND,
             T_PATH = Ann.T_PATH, T_RATIO = Ann.T_RATIO, T_TEXT = Ann.T_TEXT, T_TRI = Ann.T_TRI, T_MAGNIFY = Ann.T_MAGNIFY;
+    /** Free rotation: drag round the centre of the viewport (Shift snaps to 15°). */
+    static final int T_ROTATE = 40;
 
     interface Listener {
         void onIndexChanged(DeskView v);
@@ -43,6 +45,8 @@ class DeskView extends JComponent {
         void onImageReady(DeskView v);
         void onContextMenu(DeskView v, MouseEvent e);
         void onInteractionEnd(DeskView v);
+        /** One of the A / C / S plane buttons on the viewport was clicked (PlaneProvider.AXIAL…SAGITTAL). */
+        default void onPlaneChip(DeskView v, int plane) { }
     }
 
     /** Raw pointer phases (0 down, 1 move, 2 up) for crosshair, orbit, and curve tools. */
@@ -66,7 +70,10 @@ class DeskView extends JComponent {
     double wc = 0, ww = 1;
     boolean wlSet;
     boolean invert, flipH, flipV, overlay = true, hidePhi, active, showBorder, exporting, cornerInfo = true;
-    int rot;
+    /** Rotation in degrees, any angle (the Rotate tool turns freely; menus turn by 90°). */
+    double rot, rotFree;
+    boolean chipPress;
+    boolean shiftDown;
     float zoom = 1, panX, panY;
     int tool = T_SCROLL;
     Listener listener;
@@ -90,6 +97,30 @@ class DeskView extends JComponent {
     float magnifyFactor = 2.5f;
     /** A 1 cm grid over calibrated images. */
     boolean grid;
+    /** A vertical scale bar at the right edge of calibrated images (part of the overlay). */
+    boolean scaleBar = true;
+    /** DICOM overlay planes (60xx) drawn over the image. */
+    boolean showOverlays = true;
+    /** Automatic vertebra and rib labels for this series (assistive), or null. */
+    Spine.Result spine;
+    /** Plane buttons (axial, coronal, sagittal) on stacks that can be reformatted; set by the viewer. */
+    boolean planeChips;
+    /** Current plane: the acquired plane for a series, the reformatted one for MPR; -1 when unknown. */
+    int planeNow = -1, planeAcquired = -1;
+    final java.awt.geom.Rectangle2D.Float[] chipRects = new java.awt.geom.Rectangle2D.Float[3];
+    BufferedImage ovImg;
+    RawImage ovFor;
+
+    BufferedImage overlayImage() {
+        if (ovFor != img) {
+            ovFor = img;
+            ovImg = new BufferedImage(img.w, img.h, BufferedImage.TYPE_INT_ARGB);
+            int[] px = new int[img.w * img.h];
+            for (int i = 0; i < px.length && i < img.overlay.length; i++) if (img.overlay[i] != 0) px[i] = 0xFFFFF59D;
+            ovImg.setRGB(0, 0, img.w, img.h, px, 0, img.w);
+        }
+        return ovImg;
+    }
     volatile int loadToken;
     boolean loading, interacting, dirty, touching;
     int scrollDir = 1;
@@ -119,12 +150,13 @@ class DeskView extends JComponent {
             public void mouseDragged(MouseEvent e) { drag(e); }
             public void mouseReleased(MouseEvent e) { release(e); }
             public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && tool == T_FREEHAND && pending != null && phase == 1) { finishPolygon(); return; }
                 if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e) && (tool <= T_ZOOM || tool == T_CROSS || tool == T_SELECT && selected == null)) resetView();
             }
             public void mouseWheelMoved(MouseWheelEvent e) { wheel(e); }
             public void mouseMoved(MouseEvent e) {
                 boolean in = inScrubZone(e.getX(), e.getY());
-                setCursor(in ? Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR) : shiftHook != null ? Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR) : cursorFor(tool));
+                setCursor(in ? DeskCursors.arrow() : shiftHook != null ? DeskCursors.hand() : cursorFor(tool));
             }
         };
         addMouseListener(ma);
@@ -133,11 +165,14 @@ class DeskView extends JComponent {
     }
 
     static Cursor cursorFor(int t) {
-        if (t == T_PAN) return Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR);
-        if (t == T_SCROLL) return Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR);
-        if (isDrawTool(t) || t == T_CROSS || t == T_ERASE || t == T_TRI || t == T_MAGNIFY) return Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR);
-        if (t == T_SELECT) return Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
-        return Cursor.getDefaultCursor();
+        if (t == T_PAN) return DeskCursors.hand();
+        if (t == T_WL) return DeskCursors.badge("brightness");
+        if (t == T_ZOOM) return DeskCursors.badge("search");
+        if (t == T_MAGNIFY) return DeskCursors.badge("magnify");
+        if (t == T_ROTATE) return DeskCursors.badge("rotate");
+        if (t == T_ERASE) return DeskCursors.badge("eraser");
+        if (isDrawTool(t) || t == T_CROSS || t == T_TRI) return DeskCursors.cross();
+        return DeskCursors.arrow();   // Stack, Select, and the rest: the plain arrow
     }
 
     // ---------- data ----------
@@ -330,7 +365,8 @@ class DeskView extends JComponent {
     float fitScale() {
         if (img == null || getWidth() == 0) return 1;
         float iw = img.w, ih = img.h, a = aspect();
-        float dw = (rot % 180 == 0) ? iw : ih * a, dh = (rot % 180 == 0) ? ih * a : iw;
+        double rr = Math.toRadians(rot), cs = Math.abs(Math.cos(rr)), sn = Math.abs(Math.sin(rr));
+        float dw = (float) (iw * cs + ih * a * sn), dh = (float) (iw * sn + ih * a * cs);
         return Math.min(getWidth() / dw, getHeight() / dh);
     }
 
@@ -445,7 +481,8 @@ class DeskView extends JComponent {
         m.setToIdentity();
         if (img == null || getWidth() == 0) { inv = new AffineTransform(); return; }
         float iw = img.w, ih = img.h, a = aspect();
-        float dw = (rot % 180 == 0) ? iw : ih * a, dh = (rot % 180 == 0) ? ih * a : iw;
+        double rr = Math.toRadians(rot), cs = Math.abs(Math.cos(rr)), sn = Math.abs(Math.sin(rr));
+        float dw = (float) (iw * cs + ih * a * sn), dh = (float) (iw * sn + ih * a * cs);
         float fit = Math.min(getWidth() / dw, getHeight() / dh);
         // Applied right-to-left: centre the image, flip and correct the aspect, rotate, scale to fit, then pan.
         m.translate(getWidth() / 2f + panX, getHeight() / 2f + panY);
@@ -462,7 +499,12 @@ class DeskView extends JComponent {
     // ---------- mouse ----------
     void press(MouseEvent e) {
         requestFocusInWindow();
+        int chip = SwingUtilities.isLeftMouseButton(e) ? chipAt(e.getX(), e.getY()) : -1;
+        if (chip >= 0) { if (listener != null) { listener.onActivated(this); listener.onPlaneChip(this, chip); } chipPress = true; return; }
+        chipPress = false;
         touching = true;
+        shiftDown = e.isShiftDown();
+        rotFree = rot;
         if (listener != null) listener.onActivated(this);
         // Right-drag adjusts the window, so the context menu opens on release without movement (see release).
         // A Ctrl-click on a one-button Mac mouse is still a menu request.
@@ -478,6 +520,8 @@ class DeskView extends JComponent {
     }
 
     void drag(MouseEvent e) {
+        if (chipPress) return;
+        shiftDown = e.isShiftDown();
         float x = e.getX(), y = e.getY(), dx = x - lastX, dy = y - lastY;
         if (scrubbing) { scrubTo(y); return; }
         if (dragMode == 1) { if (img != null) windowBy(dx, dy); }
@@ -487,6 +531,7 @@ class DeskView extends JComponent {
     }
 
     void release(MouseEvent e) {
+        if (chipPress) { chipPress = false; return; }
         touching = false;
         if (scrubbing) { scrubbing = false; endInteraction(); repaint(); return; }
         if (SwingUtilities.isRightMouseButton(e) && Math.hypot(e.getX() - pressX, e.getY() - pressY) < 3) {
@@ -603,6 +648,15 @@ class DeskView extends JComponent {
                 annotations().add(pending);
                 break;
             case T_FREEHAND: case T_PATH:
+                if (tool == T_FREEHAND && pending != null && pending.type == T_FREEHAND && phase == 1) {
+                    // Polygon: each click adds a corner; clicking the first corner (or double-clicking) closes it.
+                    float[] f0 = mapNaN(new float[]{pending.p[0], pending.p[1]});
+                    if (pending.p.length >= 6 && Math.hypot(f0[0] - x, f0[1] - y) < 10 * dp) { finishPolygon(); return; }
+                    float[] np = java.util.Arrays.copyOf(pending.p, pending.p.length + 2);
+                    np[np.length - 2] = p[0]; np[np.length - 1] = p[1];
+                    replacePending(new Ann(T_FREEHAND, np));
+                    break;
+                }
                 pending = new Ann(tool, new float[]{p[0], p[1]});
                 annotations().add(pending);
                 break;
@@ -645,6 +699,17 @@ class DeskView extends JComponent {
                 break;
             }
             case T_ZOOM: zoomAt(pressX, pressY, (float) Math.exp(-dy / 150.0)); return;
+            case T_ROTATE: {
+                double cx = getWidth() / 2.0 + panX, cy = getHeight() / 2.0 + panY;
+                double a0 = Math.atan2(y - dy - cy, x - dx - cx), a1 = Math.atan2(y - cy, x - cx);
+                double d = Math.toDegrees(a1 - a0);
+                if (d > 180) d -= 360; if (d < -180) d += 360;
+                rotFree += d;
+                rot = ((shiftDown ? Math.round(rotFree / 15) * 15 : rotFree) % 360 + 360) % 360;
+                if (Math.abs(rot - 360) < 1e-6) rot = 0;
+                repaint();
+                return;
+            }
             case T_LENGTH: case T_ELLIPSE: case T_RECT: case T_ARROW:
                 if (pending != null) { pending.p[2] = p[0]; pending.p[3] = p[1]; }
                 break;
@@ -738,9 +803,11 @@ class DeskView extends JComponent {
                 pending = null;
                 break;
             case T_FREEHAND: case T_PATH: {
+                if (tool == T_FREEHAND && phase == 1) return;   // polygon still open
                 float[] q = mapNaN(pending.p);
                 double len = 0;
                 for (int k = 0; k + 3 < q.length; k += 2) len += Math.hypot(q[k + 2] - q[k], q[k + 3] - q[k + 1]);
+                if (tool == T_FREEHAND && len < 4 * dp) { phase = 1; repaint(); return; }   // a click: start a polygon
                 boolean ok = pending.p.length >= (tool == T_FREEHAND ? 6 : 4) && len > 12 * dp;
                 if (!ok) { removeAnn(pending); pending = null; break; }
                 replacePending(new Ann(pending.type, thin(pending.p, 256)));
@@ -761,6 +828,19 @@ class DeskView extends JComponent {
         }
         if (made.done) { createUndo = false; selected = made; persist(); notifySel(); if (listener != null) listener.onMeasureDone(this, made); }
         else if (pending == null && createUndo) { if (!undo.isEmpty()) undo.pop(); createUndo = false; }
+        repaint();
+    }
+
+    /** Closes the polygon being clicked (freehand tool) and turns it into a finished ROI. */
+    void finishPolygon() {
+        if (pending == null || pending.type != T_FREEHAND) return;
+        if (pending.p.length < 6) { cancel(); return; }
+        pending.done = true;
+        Ann made = pending;
+        pending = null;
+        phase = 0;
+        createUndo = false; selected = made; persist(); notifySel();
+        if (listener != null) listener.onMeasureDone(this, made);
         repaint();
     }
 
@@ -803,6 +883,13 @@ class DeskView extends JComponent {
             gi.transform(t);
             gi.drawImage(shown, 0, 0, null);
             gi.dispose();
+            if (showOverlays && img.overlay != null) {
+                Graphics2D go = (Graphics2D) c.create();
+                go.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                go.transform(new AffineTransform(m));
+                go.drawImage(overlayImage(), 0, 0, null);
+                go.dispose();
+            }
         }
         Stroke thin = new BasicStroke(1f * dp);
         if (img != null && !Float.isNaN(crossX)) {
@@ -818,7 +905,7 @@ class DeskView extends JComponent {
             for (int i = 0; i + 3 < q.length; i += 2) line(c, q[i], q[i + 1], q[i + 2], q[i + 3]);
             for (int i = 0; i + 1 < q.length; i += 2) c.fill(new Ellipse2D.Float(q[i] - 4 * dp, q[i + 1] - 4 * dp, 8 * dp, 8 * dp));
         }
-        if (img != null && !refLines.isEmpty()) {
+        if (img != null && overlay && !refLines.isEmpty()) {
             c.setColor(REF_C);
             c.setStroke(new BasicStroke(1.3f * dp, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{8 * dp, 5 * dp}, 0));
             Stroke dashed = c.getStroke(), dotted = new BasicStroke(1f * dp, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{2 * dp, 4 * dp}, 0);
@@ -833,6 +920,7 @@ class DeskView extends JComponent {
         if (img != null && grid) drawGrid(c);
         if (img != null) for (Ann a : annotations()) { if (!visible(a)) continue; drawAnn(c, a); }
         if (img != null && triMark != null) drawTri(c);
+        if (img != null && spine != null && overlay) drawSpine(c);
         if (img != null && magnifyAt != null && shown != null) drawMagnifier(c, shown);
 
         c.setFont(text);
@@ -843,6 +931,8 @@ class DeskView extends JComponent {
         if (overlay && prov != null) {
             if (label != null) shadowText(c, label, pad, topInset + pad + fm.getAscent(), accent);
             if (cornerInfo) drawCorners(c, W, pad, lh);
+            if (planeChips && img != null) drawPlaneChips(c, pad, lh);
+            if (scaleBar && img != null && !exporting) drawScaleBar(c, W, H);
             float by = H - pad;
             if (img != null && !img.rgb) {
                 segs(c, pad, by, false, "WW: ", Measure.fmtVal(Math.round(ww)));
@@ -854,7 +944,7 @@ class DeskView extends JComponent {
             Color dim = new Color(242, 245, 247, 175);
             if (!si.isEmpty()) shadowText(c, si, pad, by - 2 * lh, dim);
             if (Math.abs(zoom - 1) > 0.01f || invert || rot != 0) {
-                String z = (Math.round(zoom * 100) + "%") + (invert ? "  Inv" : "") + (rot != 0 ? "  " + rot + "°" : "");
+                String z = (Math.round(zoom * 100) + "%") + (invert ? "  Inv" : "") + (rot != 0 ? "  " + Math.round(rot) + "°" : "");
                 shadowText(c, z, W - pad - fm.stringWidth(z), by - 2 * lh, dim);
             }
             if (img != null) drawOrientation(c, W, H, lh);
@@ -887,6 +977,36 @@ class DeskView extends JComponent {
     }
 
     /** Patient details at top left and study details at top right (hidden in teacher mode or on anonymous exports). */
+    /** A small row of plane buttons under the patient details: the lit one is shown; the acquired plane is marked. */
+    void drawPlaneChips(Graphics2D c, float pad, float lh) {
+        int n = 0;
+        if (cornerInfo && !hidePhi) for (String s : prov.patientLines()) if (s != null && !s.trim().isEmpty()) n++;
+        float y = topInset + pad + (n + (label != null ? 1 : 0)) * lh + 8 * dp, x = pad, w = 26 * dp, h = 22 * dp;
+        Font f0 = c.getFont();
+        c.setFont(DeskUi.font(11.5f * dp, Font.BOLD));
+        FontMetrics fm = c.getFontMetrics();
+        String[] tx = {"A", "C", "S"};
+        for (int i = 0; i < 3; i++) {
+            java.awt.geom.Rectangle2D.Float r = new java.awt.geom.Rectangle2D.Float(x + i * (w + 4 * dp), y, w, h);
+            chipRects[i] = r;
+            boolean on = i == planeNow;
+            c.setColor(on ? DeskUi.ACCENT : new Color(20, 20, 22, 190));
+            c.fill(new java.awt.geom.RoundRectangle2D.Float(r.x, r.y, r.width, r.height, 7 * dp, 7 * dp));
+            c.setColor(on ? DeskUi.ACCENT : new Color(255, 255, 255, 70));
+            c.draw(new java.awt.geom.RoundRectangle2D.Float(r.x, r.y, r.width, r.height, 7 * dp, 7 * dp));
+            c.setColor(Color.WHITE);
+            c.drawString(tx[i], r.x + (w - fm.stringWidth(tx[i])) / 2, r.y + (h + fm.getAscent() - fm.getDescent()) / 2);
+            if (i == planeAcquired) { c.setColor(new Color(0xFFD54F)); c.fill(new Ellipse2D.Float(r.x + w - 6 * dp, r.y + 2 * dp, 4 * dp, 4 * dp)); }
+        }
+        c.setFont(f0);
+    }
+
+    int chipAt(float x, float y) {
+        if (!planeChips || img == null) return -1;
+        for (int i = 0; i < 3; i++) if (chipRects[i] != null && chipRects[i].contains(x, y)) return i;
+        return -1;
+    }
+
     void drawCorners(Graphics2D c, int W, float pad, float lh) {
         Color dim = new Color(242, 245, 247, 200);
         float y = topInset + pad + c.getFontMetrics().getAscent() + (label != null ? lh : 0);
@@ -919,6 +1039,56 @@ class DeskView extends JComponent {
     }
 
     /** Lines every centimetre, over images with pixel spacing. */
+    /** Vertical bar with end ticks and its length (1 mm to 50 cm), at most a fifth of the viewport tall. */
+    void drawScaleBar(Graphics2D c, int W, int H) {
+        double sy = Measure.sy(img);
+        if (sy <= 0) return;
+        float[] q = map(new float[]{0, 0, 0, (float) (10 / sy)});
+        double pxPerMm = Math.hypot(q[2] - q[0], q[3] - q[1]) / 10;
+        double mm = Measure.scaleBarMm(pxPerMm, H * 0.2);
+        if (mm <= 0) return;
+        // Below the right-edge orientation letter and above the corner text.
+        float len = (float) (mm * pxPerMm), x = W - 14 * dp, y1 = H * 0.72f, y0 = y1 - len, t = 5 * dp;
+        for (int pass = 0; pass < 2; pass++) {
+            c.setColor(pass == 0 ? new Color(0, 0, 0, 150) : new Color(255, 255, 255, 220));
+            c.setStroke(new BasicStroke((pass == 0 ? 3.2f : 1.4f) * dp));
+            line(c, x, y0, x, y1); line(c, x - t, y0, x, y0); line(c, x - t, y1, x, y1);
+            for (int k = 1; k < 10 && mm >= 10; k++) { float yy = y0 + len * k / 10f; line(c, x - t * (k == 5 ? 0.8f : 0.45f), yy, x, yy); }
+        }
+        String s = Measure.scaleLabel(mm) + (img.calib == null ? "" : img.calib.startsWith("your") ? " · calibrated" : " · US region");
+        Font f = c.getFont();
+        c.setFont(f.deriveFont(f.getSize2D() * 0.85f));
+        FontMetrics fm = c.getFontMetrics();
+        shadowText(c, s, x - fm.stringWidth(s) + 2 * dp, y1 + fm.getAscent() + 3 * dp, new Color(255, 255, 255, 220));
+        c.setFont(f);
+    }
+
+    /** Vertebra names beside the bodies the image passes through, and rib names where ribs cross it. */
+    void drawSpine(Graphics2D c) {
+        double[] pos = prov.position(index), or = prov.orientation(index);
+        Library.SliceRef ref = prov.ref(index);
+        double thick = ref != null ? ref.geo().thick : 1;
+        java.util.List<Object[]> ls = Spine.labelsOn(spine, pos, or, img.rowSp, img.colSp, thick);
+        if (ls.isEmpty()) return;
+        Font f0 = c.getFont();
+        c.setFont(DeskUi.font(Math.max(11, 12.5f * dp), Font.BOLD));
+        FontMetrics fm = c.getFontMetrics();
+        for (Object[] l : ls) {
+            float[] q = map(new float[]{(Float) l[0], (Float) l[1]});
+            String t = (String) l[2];
+            boolean vert = (Boolean) l[3];
+            Color col = vert ? new Color(0xFFD54F) : t.startsWith("L") ? new Color(0x4DD0E1) : new Color(0xF48FB1);
+            float x = vert ? q[0] - fm.stringWidth(t) - 18 * dp : q[0] + 6 * dp, y = q[1] + fm.getAscent() / 3f;
+            c.setColor(new Color(0, 0, 0, 160));
+            c.fill(new java.awt.geom.RoundRectangle2D.Float(x - 4 * dp, y - fm.getAscent() - 1, fm.stringWidth(t) + 8 * dp, fm.getHeight() + 1, 6 * dp, 6 * dp));
+            c.setColor(col);
+            c.drawString(t, x, y);
+            c.fill(new Ellipse2D.Float(q[0] - 2.5f * dp, q[1] - 2.5f * dp, 5 * dp, 5 * dp));
+            if (vert) c.drawLine((int) (x + fm.stringWidth(t) + 4 * dp), (int) q[1], (int) q[0], (int) q[1]);
+        }
+        c.setFont(f0);
+    }
+
     void drawGrid(Graphics2D c) {
         double sx = Measure.sx(img), sy = Measure.sy(img);
         if (sx <= 0 || sy <= 0) return;

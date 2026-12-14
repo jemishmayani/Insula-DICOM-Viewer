@@ -169,7 +169,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         tc.add(DeskUi.label(series.label() + "   " + vol.nx + "×" + vol.ny + "×" + vol.nz, 12.5f, DeskUi.SUB));
         bar.add(tc, BorderLayout.WEST);
         JPanel q = DeskUi.row(2);
-        tool(q, DeskView.T_CROSS, "target", "Crosshair", "Crosshair: drag the centre to move, drag a line near its dot to tilt planes");
+        tool(q, DeskView.T_CROSS, "tri", "Tri", "Triangulation crosshair (T): click or drag to put the same point in every plane; drag a line near its dot to tilt planes");
         tool(q, DeskView.T_SCROLL, "layers", "Scroll", "Left button pages through a plane");
         tool(q, DeskView.T_WL, "brightness", "Window", "Left button sets brightness and contrast (the right button always does)");
         tool(q, DeskView.T_PAN, "hand", "Pan", "Left button moves the image (the middle button always does)");
@@ -765,6 +765,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         m.addSeparator();
         m.add(DeskLibrary.item("Curved MPR: draw a path", "curve", e -> selectTool(DeskView.T_CURVE)));
         m.add(DeskLibrary.item("Clear curve", "close", e -> clearCurve()));
+        m.add(DeskLibrary.item("Save curved MPR as a new series…", "save", e -> saveCurved()));
         m.add(DeskLibrary.item("Open in 3D VRT (Beta)", "orbit", e -> DeskVrt.open(this, series, null)));
         m.addSeparator();
         m.add(DeskLibrary.item("How MPR works here", "help", e -> help()));
@@ -783,6 +784,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
             } catch (Exception x) { DeskUi.info(this, "Couldn't save", DeskUi.friendly(x)); }
         }));
         m.add(DeskLibrary.item("Save planes as a new series…", "file", e -> saveSeriesDialog()));
+        m.add(DeskLibrary.item("Save curved MPR as a new series…", "curve", e -> saveCurved()));
         m.show(anchor, anchor.getWidth() - m.getPreferredSize().width, anchor.getHeight());
     }
 
@@ -887,6 +889,36 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
                 if (fe != null) { DeskUi.info(this, "Couldn't save", fe); return; }
                 DeskViewer.studyChanged(series.study);
                 DeskUi.toast(this, "Saved “" + desc + "” (" + fs + " images) to this study. It's in the viewer's series list.");
+            });
+        });
+    }
+
+    /** Saves the curved reformat (every sideways offset) as a series in this study. */
+    void saveCurved() {
+        if (curvePts.size() < 2) { DeskUi.toast(this, "Draw a curve first: choose Curve and click points along the structure."); selectTool(DeskView.T_CURVE); return; }
+        double s = Math.max(vol.minSp, 0.5);
+        String desc = "Curved MPR" + (slabMode == Volume.THIN ? "" : " " + MODES[slabMode] + " " + fmt(slabMm) + "mm");
+        double wc = views[0].wc, ww = views[0].ww;
+        List<double[]> path = new ArrayList<>(curvePts);
+        double[] up = cpr != null ? cpr.up.clone() : new double[]{0, 0, 1};
+        int mode = slabMode;
+        double slab = slabMm;
+        Volume vv = vol;
+        DeskUi.Busy pd = new DeskUi.Busy(this, "Saving " + desc + "…");
+        pd.setVisible(true);
+        DeskActions.bg(() -> {
+            int n = 0;
+            String err = null;
+            try { n = CurvedSave.save(series, vv, path, up, s, CPR_PAGES, slab, mode, wc, ww, desc, (d, t) -> pd.setMessage("Saving " + desc + ": " + d + " of " + t + " " + (d * 100 / t) + "%")); }
+            catch (Throwable e) { err = DeskUi.friendly(e); }
+            int fn = n;
+            String fe = err;
+            Store.log(null, "file", "Saved " + desc, fe == null ? fn + " images added to the study" : "Failed: " + fe, fe == null);
+            DeskActions.ui(() -> {
+                pd.close();
+                if (fe != null) { DeskUi.info(this, "Couldn't save", fe); return; }
+                DeskViewer.studyChanged(series.study);
+                DeskUi.toast(this, "Saved “" + desc + "” (" + fn + " images) to this study.");
             });
         });
     }

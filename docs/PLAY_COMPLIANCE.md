@@ -46,3 +46,7 @@ Every screen implements `handleBack()`, which closes panels, menus, and modes fi
 ## Google Play Console checklist
 
 See [RELEASING.md](RELEASING.md). In brief: build an App Bundle, enrol in Play App Signing, complete the health apps declaration (medical functionality, not a regulated medical device, in-app disclaimer present), complete the data safety form (no data collected or shared), and publish the privacy policy URL (`docs/PRIVACY.md` via GitHub Pages).
+
+## In-app updates (1.14.0)
+
+The GitHub build updates itself from About › Check for updates: it downloads the APK from the GitHub release and hands it to Android's package installer, which asks the user and checks that the update is signed with the same key. This needs `REQUEST_INSTALL_PACKAGES`. Google Play doesn't allow apps to update themselves outside Play, and restricts that permission, so **a Play build must remove the permission from `AndroidManifest.xml`** (the update dialog then only offers the release page; Play delivers updates).

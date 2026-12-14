@@ -29,7 +29,7 @@ import android.widget.TextView;
 import java.io.InputStream;
 
 public class AboutActivity extends BaseActivity {
-    static final String DEVELOPER = "Jemish Mayani";
+    static final String DEVELOPER = "Dr. Jemish Mayani";
     static final String EMAIL = "jemishmayani1403@gmail.com";
     static final String DOCS = Updates.REPO_URL + "/blob/main/docs/";
 
@@ -224,17 +224,88 @@ public class AboutActivity extends BaseActivity {
     }
 
     void showUpdate(final Updates.Release r) {
-        String notes = r.notes.length() > 1500 ? r.notes.substring(0, 1500) + "…" : r.notes;
-        new AlertDialog.Builder(this).setTitle(r.name.isEmpty() ? r.tag : r.name)
-                .setMessage("You have " + version + ".\n\n" + notes.replace("\r", "").trim()
-                        + "\n\nThe download opens in your browser. Install it over this version; your studies and settings are kept.")
-                .setPositiveButton(r.apkUrl != null ? "Download" + (r.apkSize > 0 ? " (" + Library.fmtSize(r.apkSize) + ")" : "") : "Open release page",
-                        new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int w) { open(r.apkUrl != null ? r.apkUrl : r.pageUrl); }
-                        })
-                .setNeutralButton("Release page", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { open(r.pageUrl); }
-                })
-                .setNegativeButton("Later", null).show();
+        ScrollView sv = new ScrollView(this);
+        TextView tv = Ui.text(this, "", 14.5f, Ui.TEXT);
+        String html = "<p>You have " + Md.esc(version) + ".</p>" + Md.toHtml(r.notes);
+        tv.setText(android.text.Html.fromHtml(html));
+        tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        tv.setLinkTextColor(Ui.VALUE);
+        int p = Ui.dp(this, 22);
+        tv.setPadding(p, Ui.dp(this, 8), p, Ui.dp(this, 8));
+        sv.addView(tv);
+        final Updates.Asset apk = Updates.pick(r, "apk", "");
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(r.name.isEmpty() ? r.tag : r.name).setView(sv)
+                .setNeutralButton("Release page", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { open(r.pageUrl); } })
+                .setNegativeButton("Later", null);
+        if (apk != null) b.setPositiveButton("Download and install" + (apk.size > 0 ? " (" + Library.fmtSize(apk.size) + ")" : ""), new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) { downloadUpdate(r, apk); }
+        });
+        b.show();
+    }
+
+    /** Downloads the APK inside the app, then hands it to Android's installer (studies and settings are kept). */
+    void downloadUpdate(final Updates.Release r, final Updates.Asset apk) {
+        final Updates.Cancel cancel = new Updates.Cancel();
+        final Ui.Busy pd = new Ui.Busy(this);
+        pd.setMessage("Downloading " + r.tag + "…");
+        pd.setCancelable(false);
+        pd.setButton(DialogInterface.BUTTON_NEGATIVE, "Cancel", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { cancel.stop = true; } });
+        pd.show();
+        final java.io.File dir = new java.io.File(getCacheDir(), "exports");
+        dir.mkdirs();
+        final java.io.File to = new java.io.File(dir, apk.name);
+        new Thread() {
+            public void run() {
+                String err = null;
+                try {
+                    Updates.download(r, apk, to, new Updates.Progress() {
+                        public void update(final long d, final long t) {
+                            h.post(new Runnable() { public void run() { pd.setMessage("Downloading " + r.tag + "\n" + Library.fmtSize(d) + (t > 0 ? " of " + Library.fmtSize(t) + " " + (d * 100 / t) + "%" : "")); } });
+                        }
+                    }, cancel);
+                } catch (Exception e) { err = e.getMessage(); }
+                final String fe = err;
+                Store.log(AboutActivity.this, "download", "Update " + r.tag, fe == null ? apk.name + ", " + Library.fmtSize(to.length()) : "Failed: " + fe, fe == null);
+                h.post(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        if (fe != null) { if (!cancel.stop) Ui.toast(AboutActivity.this, fe); return; }
+                        install(to);
+                    }
+                });
+            }
+        }.start();
+    }
+
+    java.io.File pendingApk;
+
+    /** Android 8+: whether the user has let Insula install updates (PackageManager.canRequestPackageInstalls). */
+    boolean canInstall() {
+        if (Build.VERSION.SDK_INT < 26) return true;
+        try { return (Boolean) getPackageManager().getClass().getMethod("canRequestPackageInstalls").invoke(getPackageManager()); }
+        catch (Exception e) { return true; }
+    }
+
+    void install(java.io.File apk) {
+        if (!canInstall()) {
+            // Android asks once whether Insula may install updates; come back here and the install continues.
+            pendingApk = apk;
+            Ui.toast(this, "Allow Insula to install updates, then go back.");
+            App.external = true;
+            try { startActivity(new Intent("android.settings.MANAGE_UNKNOWN_APP_SOURCES", Uri.parse("package:" + getPackageName()))); }
+            catch (Exception e) { Ui.toast(this, "Open Settings › Apps › Insula › Install unknown apps."); }
+            return;
+        }
+        pendingApk = null;
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(ShareProvider.uriFor(apk), "application/vnd.android.package-archive");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        App.external = true;
+        try { startActivity(i); } catch (Exception e) { Ui.toast(this, "Couldn't open the installer: " + e.getMessage()); }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (pendingApk != null && pendingApk.exists() && canInstall()) install(pendingApk);
     }
 }

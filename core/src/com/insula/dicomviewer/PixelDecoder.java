@@ -49,8 +49,20 @@ public final class PixelDecoder {
                 r.w = j.width; r.h = j.height; n = r.w * r.h;
                 spp = j.ncomp;
                 if (spp >= 3 && j.bits > 8) for (int[] cc : comps) for (int i = 0; i < cc.length; i++) cc[i] = clamp8(cc[i] >> (j.bits - 8));
-            } else if (ts.startsWith("1.2.840.10008.1.2.4.8") || ts.startsWith("1.2.840.10008.1.2.4.20")
-                    || ts.startsWith("1.2.840.10008.1.2.4.10")) {
+            } else if (ts.equals("1.2.840.10008.1.2.4.80") || ts.equals("1.2.840.10008.1.2.4.81")) {
+                JpegLs j = new JpegLs(comp);
+                try { comps = j.decode(); }
+                catch (Exception e) { throw e; }
+                catch (Throwable e) { throw new Exception("Couldn't decode this JPEG-LS image: " + e.getMessage()); }
+                r.w = j.width; r.h = j.height; n = r.w * r.h;
+                spp = j.ncomp;
+                if (spp >= 3 && j.bits > 8) for (int[] cc : comps) for (int i = 0; i < cc.length; i++) cc[i] = clamp8(cc[i] >> (j.bits - 8));
+            } else if (ts.startsWith("1.2.840.10008.1.2.4.20")) {
+                throw new Exception("HTJ2K (High-Throughput JPEG 2000) isn't supported yet. Ask the sender to export as JPEG 2000 or uncompressed, "
+                        + "or convert the files on a computer (for example: gdcmconv --raw in.dcm out.dcm) and import them again.");
+            } else if (ts.startsWith("1.2.840.10008.1.2.4.10")) {
+                throw new Exception("This is a video (" + Dicom.tsName(ts) + "). Insula can't play MPEG or H.264 DICOM video yet; export it from the sending system as images.");
+            } else if (ts.startsWith("1.2.840.10008.1.2.4.8")) {
                 throw new Exception("Compression not supported yet: " + Dicom.tsName(ts));
             } else if (JpegDct.precisionOf(comp) == 12 || ts.equals("1.2.840.10008.1.2.4.51")) {
                 // JPEG Extended (12-bit, common in angiography): the platforms' decoders only read 8-bit.

@@ -154,6 +154,54 @@ public class BaseActivity extends Activity {
                 }).show();
     }
 
+    // ---------------- reports and documents ----------------
+    /** Readable summaries of a study's reports, dose reports, documents, and presentation states. */
+    void showDocs(final List<Library.Series> series) {
+        if (series.isEmpty()) { Ui.toast(this, "This study has no reports or documents."); return; }
+        new Thread() {
+            public void run() {
+                final List<DocSummary.Doc> docs = DocSummary.read(series);
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing()) return;
+                        if (docs.size() == 1) { showDoc(docs.get(0)); return; }
+                        String[] t = new String[docs.size()];
+                        for (int i = 0; i < t.length; i++) t[i] = docs.get(i).title + "  ·  " + docs.get(i).kind;
+                        new AlertDialog.Builder(BaseActivity.this).setTitle("Reports and documents").setItems(t, new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface d, int w) { showDoc(docs.get(w)); }
+                        }).setNegativeButton("Close", null).show();
+                    }
+                });
+            }
+        }.start();
+    }
+
+    void showDoc(final DocSummary.Doc doc) {
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        android.widget.TextView tv = Ui.text(this, doc.kind + "\n\n" + doc.text, 14, Ui.TEXT);
+        tv.setTextIsSelectable(true);
+        int p = Ui.dp(this, 20);
+        tv.setPadding(p, p / 2, p, p / 2);
+        sv.addView(tv);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(doc.title).setView(sv).setNegativeButton("Close", null);
+        if (doc.document != null) b.setPositiveButton("Save document", new android.content.DialogInterface.OnClickListener() {
+            public void onClick(android.content.DialogInterface d, int w) {
+                try {
+                    boolean pdf = doc.mime != null && doc.mime.contains("pdf");
+                    String name = doc.title.replaceAll("[^A-Za-z0-9 _-]", "").trim().replace(' ', '_');
+                    File f = new File(Library.exportDir, (name.isEmpty() ? "document" : name) + (pdf ? ".pdf" : ".bin"));
+                    byte[] data = doc.document;
+                    int n = data.length;
+                    while (n > 0 && (data[n - 1] == 0 || data[n - 1] == ' ')) n--;
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+                    try { fo.write(data, 0, n); } finally { fo.close(); }
+                    saveOrShare(f.getName(), pdf ? "application/pdf" : "application/octet-stream", f);
+                } catch (Exception e) { Ui.toast(BaseActivity.this, "Couldn't save: " + Ui.friendly(e)); }
+            }
+        });
+        b.show();
+    }
+
     // ---------------- study sets ----------------
     final Handler ui = new Handler(Looper.getMainLooper());
 

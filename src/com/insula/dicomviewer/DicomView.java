@@ -77,6 +77,16 @@ public class DicomView extends View {
     public double wc = 0, ww = 1;
     boolean wlSet;
     public boolean invert, flipH, flipV, overlay = true, hidePhi, active, showBorder, exporting;
+    /** A vertical scale bar at the right edge of calibrated images (part of the overlay). */
+    public boolean scaleBar = true;
+    /** DICOM overlay planes (60xx) drawn over the image. */
+    public boolean showOverlays = true;
+    /** Automatic vertebra and rib labels for this series (assistive), or null. */
+    Spine.Result spine;
+    /** Triangulation target on this image (image pixels), or null. */
+    float[] triMark;
+    Bitmap ovBmp;
+    RawImage ovFor;
     public int rot;
     public float zoom = 1, panX, panY;
     public int tool = T_WL;
@@ -384,8 +394,8 @@ public class DicomView extends View {
     /** Clears in-memory annotations (reconstructed planes). Stored series annotations are untouched. */
     public void clearAnnotations() { anns.clear(); pending = null; undo.clear(); if (selected != null) { selected = null; notifySel(); } invalidate(); }
 
-    static boolean isAnnTool(int t) { return (t >= T_LENGTH && t <= T_ARROW) || t == T_SELECT || t == T_ERASE || t == T_PTLINE || t == T_ABC; }
-    static boolean isDrawTool(int t) { return (t >= T_LENGTH && t <= T_ARROW) || t == T_PTLINE || t == T_ABC; }
+    static boolean isAnnTool(int t) { return isDrawTool(t) || t == T_SELECT || t == T_ERASE; }
+    static boolean isDrawTool(int t) { return (t >= T_LENGTH && t <= T_ARROW) || t == T_PTLINE || t == T_ABC || t == Ann.T_CIRCLE || t == Ann.T_FREEHAND || t == Ann.T_PATH || t == Ann.T_RATIO; }
 
     void pushUndo() {
         Undo u = new Undo();
@@ -653,8 +663,20 @@ public class DicomView extends View {
                 pending = new Ann(T_PROBE, new float[]{p[0], p[1]});
                 annotations().add(pending);
                 break;
-            case T_CROSS:
+            case T_CROSS: case Ann.T_TRI:
                 if (listener != null) listener.onImageTap(this, p[0], p[1]);
+                break;
+            case Ann.T_CIRCLE:
+                pending = new Ann(Ann.T_CIRCLE, new float[]{p[0], p[1], p[0], p[1]});
+                annotations().add(pending);
+                break;
+            case Ann.T_FREEHAND: case Ann.T_PATH:
+                pending = new Ann(tool, new float[]{p[0], p[1]});
+                annotations().add(pending);
+                break;
+            case Ann.T_RATIO:
+                if (pending != null && pending.type == Ann.T_RATIO && phase == 1) { pending.p[4] = pending.p[6] = p[0]; pending.p[5] = pending.p[7] = p[1]; }
+                else { pending = new Ann(Ann.T_RATIO, new float[]{p[0], p[1], p[0], p[1], Float.NaN, Float.NaN, Float.NaN, Float.NaN}); phase = 0; annotations().add(pending); }
                 break;
         }
         if (pending != null && !midCreate && pending.text.isEmpty() && !nextText.isEmpty() && pending.type != T_ARROW && pending.type != T_ABC) pending.text = nextText;
@@ -710,9 +732,41 @@ public class DicomView extends View {
                 if (pending != null) { if (phase == 0) { pending.p[2] = p[0]; pending.p[3] = p[1]; } else { pending.p[4] = p[0]; pending.p[5] = p[1]; } }
                 break;
             case T_PROBE: if (pending != null) { pending.p[0] = p[0]; pending.p[1] = p[1]; } break;
-            case T_CROSS: if (listener != null) listener.onImageTap(this, p[0], p[1]); break;
+            case T_CROSS: case Ann.T_TRI: if (listener != null) listener.onImageTap(this, p[0], p[1]); break;
+            case Ann.T_CIRCLE: if (pending != null) { pending.p[2] = p[0]; pending.p[3] = p[1]; } break;
+            case Ann.T_RATIO:
+                if (pending != null) { if (phase == 0) { pending.p[2] = p[0]; pending.p[3] = p[1]; } else { pending.p[6] = p[0]; pending.p[7] = p[1]; } }
+                break;
+            case Ann.T_FREEHAND: case Ann.T_PATH:
+                if (pending != null) {
+                    float[] last = {pending.p[pending.p.length - 2], pending.p[pending.p.length - 1]};
+                    m.mapPoints(last);
+                    if (Math.hypot(last[0] - x, last[1] - y) >= 4 * dp) {
+                        float[] np = java.util.Arrays.copyOf(pending.p, pending.p.length + 2);
+                        np[np.length - 2] = p[0]; np[np.length - 1] = p[1];
+                        replacePending(new Ann(pending.type, np));
+                    }
+                }
+                break;
         }
         invalidate();
+    }
+
+    /** Swaps the annotation being drawn for a copy with more points (Ann.p has a fixed length). */
+    void replacePending(Ann n) {
+        n.text = pending.text;
+        List<Ann> l = annotations();
+        int i = l.indexOf(pending);
+        if (i >= 0) l.set(i, n); else l.add(n);
+        pending = n;
+    }
+
+    static float[] thin(float[] p, int max) {
+        int n = p.length / 2;
+        if (n <= max) return p;
+        float[] o = new float[max * 2];
+        for (int k = 0; k < max; k++) { int i = Math.round(k * (n - 1) / (float) (max - 1)); o[2 * k] = p[2 * i]; o[2 * k + 1] = p[2 * i + 1]; }
+        return o;
     }
 
     boolean tiny(float[] p, int a, int b) {
@@ -748,6 +802,27 @@ public class DicomView extends View {
                 else { pending.done = true; pending = null; phase = 0; }
                 break;
             case T_PROBE: pending.done = true; pending = null; break;
+            case Ann.T_CIRCLE:
+                if (tiny(pending.p, 0, 2)) removeAnn(pending); else pending.done = true;
+                pending = null;
+                break;
+            case Ann.T_FREEHAND: case Ann.T_PATH: {
+                float[] q = pending.p.clone();
+                m.mapPoints(q);
+                double len = 0;
+                for (int k = 0; k + 3 < q.length; k += 2) len += Math.hypot(q[k + 2] - q[k], q[k + 3] - q[k + 1]);
+                boolean ok = pending.p.length >= (tool == Ann.T_FREEHAND ? 6 : 4) && len > 16 * dp;
+                if (!ok) { removeAnn(pending); pending = null; break; }
+                replacePending(new Ann(pending.type, thin(pending.p, 256)));
+                made = pending;
+                pending.done = true;
+                pending = null;
+                break;
+            }
+            case Ann.T_RATIO:
+                if (phase == 0) { if (tiny(pending.p, 0, 2)) { removeAnn(pending); pending = null; } else phase = 1; }
+                else { if (tiny(pending.p, 4, 6)) { pending.p[4] = Float.NaN; return; } pending.done = true; pending = null; phase = 0; }
+                break;
         }
         if (made.done) { createUndo = false; selected = made; persist(); notifySel(); if (listener != null) listener.onMeasureDone(this, made); }
         else if (pending == null && createUndo) { if (!undo.isEmpty()) undo.pop(); createUndo = false; }
@@ -796,6 +871,18 @@ public class DicomView extends View {
             bmpPaint.setFilterBitmap(zoom < 3 || shown == preview);
             c.drawBitmap(shown, 0, 0, bmpPaint);
             c.restore();
+            if (showOverlays && img != null && img.overlay != null) {
+                if (ovFor != img) {
+                    ovFor = img;
+                    int[] px = new int[img.w * img.h];
+                    for (int i = 0; i < px.length && i < img.overlay.length; i++) if (img.overlay[i] != 0) px[i] = 0xFFFFF59D;
+                    ovBmp = Bitmap.createBitmap(px, img.w, img.h, Bitmap.Config.ARGB_8888);
+                }
+                c.save();
+                c.concat(m);
+                c.drawBitmap(ovBmp, 0, 0, null);
+                c.restore();
+            }
         }
         if (img != null && !Float.isNaN(crossX)) {
             float[] q = {crossX, 0, crossX, img.h, 0, crossY, img.w, crossY};
@@ -815,7 +902,7 @@ public class DicomView extends View {
             cp.setStyle(Paint.Style.FILL);
             for (int i = 0; i + 1 < q.length; i += 2) c.drawCircle(q[i], q[i + 1], 4 * dp, cp);
         }
-        if (img != null && !refLines.isEmpty()) {
+        if (img != null && overlay && !refLines.isEmpty()) {
             for (float[] l : refLines) {
                 float[] q = l.clone();
                 m.mapPoints(q);
@@ -826,6 +913,8 @@ public class DicomView extends View {
             if (a.type == T_ARROW ? !showAnnotations : !showMeasures) continue;
             drawAnn(c, a);
         }
+        if (img != null && spine != null && overlay) drawSpine(c);
+        if (img != null && triMark != null) drawTri(c);
 
         float pad = 14 * dp, lh = text.getTextSize() * 1.4f;
         if (prov == null || (img == null && error == null)) {
@@ -852,6 +941,7 @@ public class DicomView extends View {
             }
             text.setAlpha(255);
             if (img != null) drawOrientation(c);
+            if (scaleBar && img != null && !exporting) drawScaleBar(c, W, H);
             Set<Integer> keys = prov.keyImages();
             if (keys != null && keys.contains(index)) {
                 orientP.setTextAlign(Paint.Align.CENTER);
@@ -1096,6 +1186,74 @@ public class DicomView extends View {
                 c.drawCircle(q[k], q[k + 1], 7 * dp, selLine);
             }
         }
+    }
+
+    void drawTri(Canvas c) {
+        float[] q = triMark.clone();
+        m.mapPoints(q);
+        float r = 11 * dp, arm = 22 * dp;
+        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tp.setStyle(Paint.Style.STROKE);
+        for (int pass = 0; pass < 2; pass++) {
+            tp.setStrokeWidth((pass == 0 ? 3.2f : 1.6f) * dp);
+            tp.setColor(pass == 0 ? 0x96000000 : 0xFF00E5FF);
+            c.drawCircle(q[0], q[1], r, tp);
+            c.drawLine(q[0] - arm, q[1], q[0] - r + 3 * dp, q[1], tp); c.drawLine(q[0] + r - 3 * dp, q[1], q[0] + arm, q[1], tp);
+            c.drawLine(q[0], q[1] - arm, q[0], q[1] - r + 3 * dp, tp); c.drawLine(q[0], q[1] + r - 3 * dp, q[0], q[1] + arm, tp);
+        }
+    }
+
+    void drawSpine(Canvas c) {
+        double[] pos = prov.position(index), or = prov.orientation(index);
+        Library.SliceRef ref = prov.ref(index);
+        double thick = ref != null ? ref.geo().thick : 1;
+        List<Object[]> ls = Spine.labelsOn(spine, pos, or, img.rowSp, img.colSp, thick);
+        if (ls.isEmpty()) return;
+        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTextSize(12.5f * dp);
+        tp.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(0xA0000000);
+        for (Object[] l : ls) {
+            float[] q = {(Float) l[0], (Float) l[1]};
+            m.mapPoints(q);
+            String t = (String) l[2];
+            boolean vert = (Boolean) l[3];
+            int col = vert ? 0xFFFFD54F : t.startsWith("L") ? 0xFF4DD0E1 : 0xFFF48FB1;
+            float w = tp.measureText(t), x = vert ? q[0] - w - 18 * dp : q[0] + 6 * dp, y = q[1] + tp.getTextSize() / 3;
+            c.drawRoundRect(new RectF(x - 4 * dp, y - tp.getTextSize(), x + w + 4 * dp, y + 4 * dp), 6 * dp, 6 * dp, bg);
+            tp.setColor(col);
+            c.drawText(t, x, y, tp);
+            c.drawCircle(q[0], q[1], 2.5f * dp, tp);
+            if (vert) c.drawLine(x + w + 4 * dp, q[1], q[0], q[1], tp);
+        }
+    }
+
+    /** Vertical bar with end ticks and its length, at most a fifth of the view tall, below the right orientation letter. */
+    void drawScaleBar(Canvas c, int W, int H) {
+        double sy = Measure.sy(img);
+        if (sy <= 0) return;
+        float[] q = {0, 0, 0, (float) (10 / sy)};
+        m.mapPoints(q);
+        double pxPerMm = Math.hypot(q[2] - q[0], q[3] - q[1]) / 10;
+        double mm = Measure.scaleBarMm(pxPerMm, H * 0.2);
+        if (mm <= 0) return;
+        float len = (float) (mm * pxPerMm), x = W - 14 * dp, y1 = H * 0.72f, y0 = y1 - len, t = 5 * dp;
+        Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bp.setStyle(Paint.Style.STROKE);
+        bp.setStrokeCap(Paint.Cap.ROUND);
+        for (int pass = 0; pass < 2; pass++) {
+            bp.setColor(pass == 0 ? 0x96000000 : 0xDCFFFFFF);
+            bp.setStrokeWidth((pass == 0 ? 3.2f : 1.4f) * dp);
+            c.drawLine(x, y0, x, y1, bp); c.drawLine(x - t, y0, x, y0, bp); c.drawLine(x - t, y1, x, y1, bp);
+            for (int k = 1; k < 10 && mm >= 10; k++) { float yy = y0 + len * k / 10f; c.drawLine(x - t * (k == 5 ? 0.8f : 0.45f), yy, x, yy, bp); }
+        }
+        float ts = text.getTextSize();
+        text.setTextSize(ts * 0.85f);
+        text.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(Measure.scaleLabel(mm) + (img.calib == null ? "" : img.calib.startsWith("your") ? " · calibrated" : " · US region"), x + 2 * dp, y1 + text.getTextSize() + 3 * dp, text);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTextSize(ts);
     }
 
     void drawOrientation(Canvas c) {

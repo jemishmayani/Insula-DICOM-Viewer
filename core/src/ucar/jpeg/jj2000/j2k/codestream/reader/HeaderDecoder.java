@@ -526,10 +526,8 @@ public class HeaderDecoder implements ProgressionType, Markers,
 
 	// Read the capability of the codestream (Rsiz)
 	ms.rsiz = ehs.readUnsignedShort();
-	if (ms.rsiz > 2) {
-	    throw new Error("Codestream capabiities not JPEG 2000 - Part I"+
-			    " compliant");
-        }
+	// Part 1 profiles (0-2, cinema/broadcast/IMF) and HTJ2K (bit 14, Part 15) are decoded; Part 2
+	// extensions (bit 15) are tried anyway and fail later only if a feature is actually used.
 
 	// Read image size
 	ms.xsiz = ehs.readInt();
@@ -1257,7 +1255,7 @@ public class HeaderDecoder implements ProgressionType, Markers,
         int ecOptions = ms.spcod_cs = ehs.readUnsignedByte();
         if ((ecOptions &
              ~(OPT_BYPASS|OPT_RESET_MQ|OPT_TERM_PASS|
-	       OPT_VERT_STR_CAUSAL|OPT_PRED_TERM | OPT_SEG_SYMBOLS)) != 0){
+	       OPT_VERT_STR_CAUSAL|OPT_PRED_TERM | OPT_SEG_SYMBOLS | OPT_HT | OPT_HT_MIXED)) != 0){
             throw
                 new CorruptedCodestreamException("Unknown \"code-block "+
                                                 "style\" in SPcod field, "+
@@ -1420,7 +1418,7 @@ public class HeaderDecoder implements ProgressionType, Markers,
         ecOptions = ms.spcoc_cs = ehs.readUnsignedByte();
         if ((ecOptions &
              ~(OPT_BYPASS|OPT_RESET_MQ|OPT_TERM_PASS|
-	       OPT_VERT_STR_CAUSAL|OPT_PRED_TERM|OPT_SEG_SYMBOLS)) != 0){
+	       OPT_VERT_STR_CAUSAL|OPT_PRED_TERM|OPT_SEG_SYMBOLS|OPT_HT|OPT_HT_MIXED)) != 0){
             throw
                 new CorruptedCodestreamException("Unknown \"code-block "+
                                                  "context\" in SPcoc field, "+
@@ -1980,6 +1978,10 @@ public class HeaderDecoder implements ProgressionType, Markers,
             throw new CorruptedCodestreamException("PLT found in main header");
 	case PPT:
             throw new CorruptedCodestreamException("PPT found in main header");
+	case (short)0xff50: // CAP (HTJ2K capabilities)
+	case (short)0xff59: // CPF (corresponding profile)
+	    htKey = "CAP" + Integer.toHexString(marker & 0xffff);
+	    break;
 	default:
             htKey = "UNKNOWN";
             FacilityManager.getMsgLogger().

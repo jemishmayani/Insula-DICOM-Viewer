@@ -90,7 +90,7 @@ final class StudyQuality {
             }
             boolean lossy = "01".equals(ds.str(0x00282110).trim());
             String ts = ds.transferSyntax;
-            if (ts.equals("1.2.840.10008.1.2.4.50") || ts.equals("1.2.840.10008.1.2.4.51") || ts.equals("1.2.840.10008.1.2.4.91")) lossy = true;
+            if (ts.equals("1.2.840.10008.1.2.4.50") || ts.equals("1.2.840.10008.1.2.4.51") || ts.equals("1.2.840.10008.1.2.4.91") || ts.equals("1.2.840.10008.1.2.4.203")) lossy = true;
             r.add("Compression", lossy ? "Lossy" : "None or lossless", lossy ? FAIR : GOOD, lossy ? "Lossy compression can hide or create fine detail" : null);
             String kv = ds.str(0x00180060).trim(), ma = ds.str(0x00181151).trim(), mas = ds.str(0x00181152).trim(), ctdi = ds.str(0x00189345).trim(), kern = ds.str(0x00181210).trim();
             if (!kv.isEmpty()) r.add("Tube voltage", kv + " kV", INFO, null);

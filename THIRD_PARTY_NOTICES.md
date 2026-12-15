@@ -5,9 +5,16 @@ Insula's own code is licensed under the GNU GPL v3 or later (see [LICENSE](LICEN
 ## JJ2000 (JPEG 2000 decoder)
 
 - Source: https://github.com/Unidata/jj2000 (package `ucar.jpeg.jj2000`)
-- Included in `core/src/ucar/jpeg/` (used by both the Android and desktop apps). The display (`disp/`), command-line (`Decoder`, `CmdLnDecoder`, `SimpleAppletDecoder`), and `JJ2KDecoder`/`JJ2KEncoder` wrapper classes are omitted. Files were converted from ISO-8859-1 to UTF-8; code is otherwise unmodified.
+- Included in `core/src/ucar/jpeg/` (used by both the Android and desktop apps). The display (`disp/`), command-line (`Decoder`, `CmdLnDecoder`, `SimpleAppletDecoder`), and `JJ2KDecoder`/`JJ2KEncoder` wrapper classes are omitted. Files were converted from ISO-8859-1 to UTF-8. Changes for HTJ2K (since 1.19): the header decoder accepts the HTJ2K capabilities (Rsiz bit 14, CAP and CPF markers) and code-block styles; the packet decoder, bitstream reader and entropy decoder route HT code-blocks to `HtBlock` (below). Code is otherwise unmodified.
 - Used by `core/src/com/insula/dicomviewer/J2k.java` to decode JPEG 2000 frames in DICOM files.
 - License: the JJ2000 copyright notice, reproduced in full in [licenses/JJ2000-COPYRIGHT.txt](licenses/JJ2000-COPYRIGHT.txt). It must be included in all copies or derivative works. It grants rights for use in products claiming conformance to the JPEG 2000 standard, and it notes that use may be subject to third-party patents.
+
+## OpenJPH (HTJ2K block decoder)
+
+- Source: https://github.com/aous72/OpenJPH (`src/core/coding/ojph_block_decoder32.cpp`, `ojph_block_common.cpp` and the VLC tables `table0.h`/`table1.h`, which come from ITU-T T.814).
+- Ported to Java as `core/src/ucar/jpeg/jj2000/j2k/entropy/decoder/HtBlock.java`, which decodes HTJ2K (High-Throughput JPEG 2000) code-blocks for transfer syntaxes 1.2.840.10008.1.2.4.201/.202/.203.
+- License: BSD 2-Clause, © 2019 Aous Naman, Kakadu Software Pty Ltd and the University of New South Wales; reproduced in [licenses/OpenJPH-LICENSE.txt](licenses/OpenJPH-LICENSE.txt) and at the top of `HtBlock.java`. The BSD licence is compatible with the GPL.
+- The OpenJPH command-line encoder was also used, outside the app, to make the HTJ2K test files in `tests/data/htj2k/`.
 
 ## JSON-java (org.json), desktop app
 

@@ -129,6 +129,9 @@ public class AboutActivity extends BaseActivity {
         Ui.setting(this, g, "info", Ui.C_TEAL, "JJ2000 JPEG 2000 decoder", "Third-party component, own licence", null, new View.OnClickListener() {
             public void onClick(View v) { showText("JJ2000", R.raw.license_jj2000); }
         });
+        Ui.setting(this, g, "info", Ui.C_TEAL, "OpenJPH HTJ2K block decoder", "Ported to Java; BSD 2-Clause licence", null, new View.OnClickListener() {
+            public void onClick(View v) { showText("OpenJPH", R.raw.license_openjph); }
+        });
 
         g = Ui.group(this, c, "Developer");
         Ui.setting(this, g, "teacher", Ui.C_AMBER, DEVELOPER, "Developer and maintainer", null, null);

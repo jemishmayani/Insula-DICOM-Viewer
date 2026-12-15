@@ -33,6 +33,7 @@ step() { local name=$1; shift; echo; echo "=== $name ==="; if "$@"; then PASSED+
 
 decoders() {
   python3 $T/python/fetch_testdata.py > "$WORK/files.txt" || return 1
+  python3 $T/python/make_htj2k.py "$WORK/htj2k" >> "$WORK/files.txt" || return 1
   $JAVA -cp "$CP" -Dout="$WORK/pixels" DecodeDump $(cat "$WORK/files.txt") > "$WORK/decode.txt" 2>/dev/null
   grep -c '^OK' "$WORK/decode.txt" | xargs echo "decoded files:"
   python3 $T/python/compare_pixels.py "$WORK/decode.txt" "$WORK/pixels" || return 1

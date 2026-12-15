@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.18.1. Last updated 15 December 2026.*
+*Insula DICOM Viewer 1.19.0. Last updated 15 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -8,7 +8,7 @@ All results below come from `tests/run_tests.sh`, which runs the app's own class
 
 ## 1. Image decoding
 
-**Method.** Every pydicom test file, plus additional JPEG Lossless, RLE, and JPEG 2000 files from pydicom-data, is decoded by Insula and by pydicom, which uses pylibjpeg-libjpeg and pylibjpeg-openjpeg (OpenJPEG) for compressed data. Decoded pixel values are compared one by one.
+**Method.** Every pydicom test file, plus additional JPEG Lossless, RLE, JPEG 2000, and HTJ2K files from pydicom-data and five HTJ2K files made with OpenJPH (`tests/data/htj2k`), is decoded by Insula and by pydicom, which uses pylibjpeg-libjpeg and pylibjpeg-openjpeg (OpenJPEG) for compressed data. Decoded pixel values are compared one by one.
 
 **Acceptance.** Uncompressed and lossless data must match exactly. Lossy JPEG 2000 may differ by at most 2 levels, because conforming decoders round 9/7 wavelet results differently. Lossy JPEG may differ by at most 4 levels, because decoders compute the inverse DCT and colour conversion differently.
 
@@ -21,6 +21,8 @@ All results below come from `tests/run_tests.sh`, which runs the app's own class
 | JPEG Lossless (Process 14, SV1): 8- and 16-bit | 3 | Pixel-identical |
 | JPEG 2000 lossless: including tiled, 16-bit, signed, RCT color, and a JP2-wrapped codestream | 10 | Pixel-identical |
 | JPEG 2000 lossy (9/7) | 6 | Within 1–2 levels |
+| HTJ2K lossless (.201, .202): signed 16-bit CT, odd size with 32×32 blocks and precincts, 64×64 tiles with tile-parts (RPCL), 8-bit RGB with the colour transform, pydicom-data's 640×480 RGB | 5 | Pixel-identical |
+| HTJ2K lossy (.203): signed 16-bit CT, pydicom-data's RGB | 2 | Within 1–2 levels |
 | JPEG Baseline (Process 1), 8-bit grayscale and YBR color, through the desktop app's decoder (Java ImageIO) | 4 | Within 3 levels (normal rounding differences between JPEG decoders) |
 | JPEG Extended (Process 4), 12-bit grayscale, Insula's own decoder | 1 | Within 1 level |
 | **Total** | **56** | **56 pass** |
@@ -202,14 +204,15 @@ Reference-software versions are pinned in `tests/requirements.txt`.
 
 **Sending (STOW-RS) and PACS errors.** `PacsSendTest` against a mock server: 25 images in batches, 2 refused and reported; wrong password, server without STOW-RS, and a stopped send keep every file for Retry; 401, 403, 406, 500, and a silent server give the right messages.
 
-**Spine and rib labels (Beta).** Checked visually on two CTA scans (no ground-truth labels are available for them):
+**Spine and rib labels (Beta).** Checked visually on three CT scans (no ground-truth labels are available for them), at the app's working resolution (2.2–2.7 mm voxels):
 
-| Scan | Vertebrae | Ribs | Numbering |
+| Scan | Vertebrae | How levels were separated | Numbering |
 |---|---|---|---|
-| Abdominal aortic aneurysm CTA | 9 (T9–L5), heights 25–36 mm | 7 on T9–T12 | From the last rib-bearing vertebra (T12); lumbar heights 30–36 mm, plausible |
-| Cardiac CTA (chest) | 9 | on every level | Not anchored: every vertebra in the scan carries ribs, so the numbering is a guess and says so |
+| Non-contrast chest CT, 2.5 mm slices | 9 (T6–L2) | Rib necks and transverse processes (8 peaks) | Last rib-bearing vertebra (T12); the carina falls at the T5/T6 disc, which agrees |
+| Cardiac CTA (chest and upper abdomen) | 13 (C7–T12) | Rib necks and transverse processes (13 peaks) | First rib-bearing vertebra (T1); the carina falls at the T4/T5 disc, which agrees. Before 1.19 this scan was numbered two levels too low (T7 at the pulmonary artery) |
+| Abdominal aortic aneurysm CTA | 9 (T9–L5), heights 25–36 mm | Discs | Last rib-bearing vertebra (T12), unchanged from 1.18 |
 
-Limits: two scans is far too few to know the error rate; the numbering is wrong when ribs are missed or extra, or with transitional anatomy, and partial spines without ribs or a sacrum are not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
+Before 1.19, on the chest CT the upper thorax merged into one 160 mm "vertebra" (its thin discs blur away on 2.5 mm slices) and the cardiac CTA was found as C4–T1 only. Limits: three scans is far too few to know the error rate; the short 11th and 12th ribs are sometimes missed (the carina check catches a miscount of two or more levels, not one); transitional anatomy and extra or missing ribs shift the count; partial spines without ribs, sacrum, or carina are marked "?" or not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
 
 **MPR in the viewer.** Reformatted planes report patient positions, so reference lines, triangulation, and spine labels work across them (checked on the aneurysm CTA: axial, coronal, and sagittal reference lines meet at the same point).
 
@@ -245,7 +248,9 @@ Limits: two scans is far too few to know the error rate; the numbering is wrong 
 
 **DICOM video** (`VideoTest`, H.264 and MPEG-2 made with ffmpeg and wrapped as DICOM): frames 1, 8, and 16 decode with the moving square in the right place (error 0 of 255).
 
-Not yet validated: the Windows link registration and receiver firewall prompts, the Mac app's link handling, and video and HTJ2K on the phone (not supported there).
+**HTJ2K block decoder.** Besides whole images, every code-block of a signed 16-bit CT slice (58 blocks) was decoded by Insula and by OpenJPH's own C++ block decoder from the same bytes: all identical. Not covered: the optional SigProp and MagRef refinement passes, which OpenJPH's encoder doesn't write (the code is a line-by-line port of OpenJPH's).
+
+Not yet validated: the Windows link registration and receiver firewall prompts, the Mac app's link handling, and HTJ2K on the phone.
 
 
 ## 12. Added in 1.18.0

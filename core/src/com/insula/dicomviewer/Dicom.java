@@ -344,7 +344,9 @@ public final class Dicom {
             case "1.2.840.10008.1.2.4.81": return "JPEG-LS Near-lossless";
             case "1.2.840.10008.1.2.4.90": return "JPEG 2000 Lossless";
             case "1.2.840.10008.1.2.4.91": return "JPEG 2000";
-            case "1.2.840.10008.1.2.4.201": case "1.2.840.10008.1.2.4.202": case "1.2.840.10008.1.2.4.203": return "HTJ2K";
+            case "1.2.840.10008.1.2.4.201": return "HTJ2K Lossless";
+            case "1.2.840.10008.1.2.4.202": return "HTJ2K Lossless (RPCL)";
+            case "1.2.840.10008.1.2.4.203": return "HTJ2K";
             case "1.2.840.10008.1.2.4.100": case "1.2.840.10008.1.2.4.101": case "1.2.840.10008.1.2.4.102": case "1.2.840.10008.1.2.4.103": return "MPEG video";
             default: return ts;
         }

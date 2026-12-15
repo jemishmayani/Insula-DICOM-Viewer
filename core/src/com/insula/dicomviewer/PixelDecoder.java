@@ -43,10 +43,11 @@ public final class PixelDecoder {
                 comps = j.decode();
                 r.w = j.width; r.h = j.height; n = r.w * r.h;
                 if (j.ncomp != spp) spp = j.ncomp;
-            } else if (ts.startsWith("1.2.840.10008.1.2.4.9")) {
+            } else if (ts.startsWith("1.2.840.10008.1.2.4.9") || ts.startsWith("1.2.840.10008.1.2.4.20")) {
+                // JPEG 2000 and HTJ2K (High-Throughput JPEG 2000, 4.201/.202/.203) share the codestream decoder
                 J2k j = new J2k();
                 try { comps = j.decode(comp); }
-                catch (Throwable e) { throw new Exception("Couldn't decode this JPEG 2000 image: " + e.getMessage()); }
+                catch (Throwable e) { throw new Exception("Couldn't decode this " + (ts.startsWith("1.2.840.10008.1.2.4.20") ? "HTJ2K" : "JPEG 2000") + " image: " + e.getMessage()); }
                 r.w = j.width; r.h = j.height; n = r.w * r.h;
                 spp = j.ncomp;
                 if (spp >= 3 && j.bits > 8) for (int[] cc : comps) for (int i = 0; i < cc.length; i++) cc[i] = clamp8(cc[i] >> (j.bits - 8));
@@ -58,9 +59,6 @@ public final class PixelDecoder {
                 r.w = j.width; r.h = j.height; n = r.w * r.h;
                 spp = j.ncomp;
                 if (spp >= 3 && j.bits > 8) for (int[] cc : comps) for (int i = 0; i < cc.length; i++) cc[i] = clamp8(cc[i] >> (j.bits - 8));
-            } else if (ts.startsWith("1.2.840.10008.1.2.4.20")) {
-                throw new Exception("HTJ2K (High-Throughput JPEG 2000) isn't supported yet. Ask the sender to export as JPEG 2000 or uncompressed, "
-                        + "or convert the files on a computer (for example: gdcmconv --raw in.dcm out.dcm) and import them again.");
             } else if (video) {
                 int[] f = videoFrame(ds, pe, ts, cols, rows, frame, nFrames);
                 r.rgb = true; r.pix = f; r.w = cols; r.h = rows;

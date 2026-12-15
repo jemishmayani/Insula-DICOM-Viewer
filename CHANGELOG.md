@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.0
+- **Computer: the viewer toolbar no longer flickers** between labelled and icon-only buttons at some window widths (seen on Windows). It now settles on one or the other at every width
+- **HTJ2K (High-Throughput JPEG 2000)** images open on the computer and the phone: lossless, lossless RPCL, and lossy (transfer syntaxes .201, .202, .203), any bit depth, signed or unsigned, grey or colour. The PACS receiver and downloads accept HTJ2K too
+- **Spine labels in the chest are much more reliable.** Each vertebra is now found from the rib necks and transverse processes beside the spine (one pair per level), which are clear even on thick-slice chest CT where the thin discs blur away; the upper chest no longer merges into one tall "vertebra"
+- **Numbering checks itself against the carina**: the first rib (T1), the last rib (T12), and the tracheal bifurcation (usually the T4/T5 disc) are compared, and the count that agrees is used. A chest CT with ribs on every level is numbered from the carina, and when nothing anchors the count the labels say so with a "?". Fixes labels two levels too low on cardiac CTA and chest CT
+- Rib labels read "Rib 8R" and "Rib 8L", so a left rib is never mistaken for a lumbar vertebra, and appear only out along the rib (at least 4 cm from the midline), never on the lamina, transverse process or rib head
+
 ## 1.18.1
 - **Phone video:** tries the phone's software video decoder first (it accepts any picture size), then the hardware ones; the first try on Android 16 failed because the hardware decoder refused the setup. Messages now say which decoder failed and why
 

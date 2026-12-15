@@ -742,6 +742,18 @@ public class StdEntropyDecoder extends EntropyDecoder
             ArrayUtil.intArraySet(out_data,0);
         }
 
+        if ((options & (OPT_HT|OPT_HT_MIXED)) != 0 && srcblk.nl > 0 && srcblk.nTrunc > 0) {
+            // HTJ2K code-block: placeholder passes count as missing MSBs
+            int phld = (srcblk.nTrunc - 1) / 3;
+            int passes = srcblk.nTrunc - 3 * phld;
+            int len1 = (srcblk.tsLengths != null && passes > 1) ? srcblk.tsLengths[0] : srcblk.dl;
+            int len2 = srcblk.dl - len1;
+            if (!HtBlock.decode(srcblk.data, 0, out_data, 0, srcblk.w, srcblk.skipMSBP + phld, passes, len1, len2,
+                    srcblk.w, srcblk.h, (options & OPT_VERT_STR_CAUSAL) != 0)) {
+                ArrayUtil.intArraySet(out_data, 0);
+            }
+            return cblk;
+        }
         if (srcblk.nl<=0 || srcblk.nTrunc<=0) {
             // 0 layers => no data to decode => return all 0s
             return cblk;

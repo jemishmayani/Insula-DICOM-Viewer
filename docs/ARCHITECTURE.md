@@ -1,8 +1,8 @@
 # Architecture
 
-*Insula DICOM Viewer 1.18.1*
+*Insula DICOM Viewer 1.19.0*
 
-Insula is written in plain Java with no Gradle and no third-party UI libraries. Its only bundled dependency is the JJ2000 JPEG 2000 decoder (the desktop app adds JSON-java). All UI is built in code.
+Insula is written in plain Java with no Gradle and no third-party UI libraries. Its only bundled dependency is the JJ2000 JPEG 2000 decoder, extended with an HTJ2K block decoder ported from OpenJPH (the desktop app adds JSON-java). All UI is built in code.
 
 It has two apps on one core:
 
@@ -45,7 +45,7 @@ Desktop data lives in `%APPDATA%\Insula`, `~/Library/Application Support/Insula`
  Imaging ────────────────────────────────────────────────────────────────────
    Dicom               PS3.10 parser (VRs, sequences, fragments), dictionary
    PixelDecoder        uncompressed, RLE, JPEG Lossless, JPEG (Android), palette, YBR
-   J2k  →  ucar.jpeg.jj2000.*    JPEG 2000 frames
+   J2k  →  ucar.jpeg.jj2000.*    JPEG 2000 and HTJ2K frames (HT code-blocks: entropy.decoder.HtBlock, ported from OpenJPH)
    RawImage            decoded frame + calibration; windowing to ARGB
    Volume              patient-space volume: resampling, slabs, curved, ray casting
    Seg                 3D tissue separation, table removal, heart isolation, manual edits

@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.18.1*
+*Insula DICOM Viewer 1.19.0*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -157,7 +157,7 @@ Measurements and key images on stored series are **saved automatically** and inc
 
 ### Spine and rib labels (Beta)
 
-On CT, **More › Spine and rib labels › Label vertebrae and ribs** finds the spinal canal, the vertebral bodies and discs, and the ribs, and numbers them: vertebrae with ribs are thoracic, counted from the last rib-bearing one (T12) or the first (T1); without ribs, from the sacrum (L5). Labels appear beside the vertebral bodies and where ribs cross the image, on axial, coronal, sagittal, and MPR images. Extra or missing ribs, transitional vertebrae, or a missed rib shift the count: **Move every label up / down one level** corrects it, and **How the numbering was made** says which anchor was used. These labels are assistive and not validated; count the levels yourself before reporting one.
+On CT, **More › Spine and rib labels › Label vertebrae and ribs** finds the spinal canal, the vertebral bodies and discs, and the ribs, and numbers them. In the chest, each vertebra is found from the rib necks and transverse processes beside it, which stay clear on thick slices. Vertebrae with ribs are thoracic, counted from the last rib-bearing one (T12) or the first (T1), and the count is checked against the tracheal carina (usually level with the T4/T5 disc); a chest scan with ribs on every level is numbered from the carina. Without ribs, the count starts from the sacrum (L5). When nothing anchors the count, the labels carry a "?". Labels appear beside the vertebral bodies and where ribs cross the image at least 4 cm from the midline ("Rib 8R", "Rib 8L"), on axial, coronal, sagittal, and MPR images. Extra or missing ribs, transitional vertebrae, or a missed rib shift the count: **Move every label up / down one level** corrects it, and **How the numbering was made** says which anchor was used. These labels are assistive and not validated; count the levels yourself before reporting one.
 
 ## 5. MPR and 3D
 
@@ -321,7 +321,6 @@ Insula isn't updated automatically. In **About Insula**, tap **Check for updates
 
 | Message or problem | What to do |
 |---|---|
-| "HTJ2K … isn't supported yet" | Ask the sender to export as JPEG 2000 or uncompressed, or convert on a computer (for example `gdcmconv --raw in.dcm out.dcm`, or dcmtk's `dcmdjpls`/`dcmconv`) and import again. JPEG-LS opens since 1.14 |
 | "This object has no image" | It's a report or other non-image object. Open DICOM tags to read it |
 | PACS: HTTP 406 or "returned a web page" | The address is probably the PACS website. Use Test connection, or ask IT for the DICOMweb URL |
 | PACS: HTTP 401 or 403 | Check the username and password or token |

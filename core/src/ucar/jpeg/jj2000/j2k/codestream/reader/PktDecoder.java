@@ -985,6 +985,19 @@ public class PktDecoder implements StdEntropyCoderOptions {
                             ((Integer)decSpec.ecopts.getTileCompVal(tIdx,c)).
                             intValue();
 		    
+                        boolean ht = (options & (OPT_HT|OPT_HT_MIXED)) != 0;
+                        int htFirst = 0;
+                        if (ht) {
+                            // HTJ2K: the cleanup pass (after any placeholder passes) is one segment, the
+                            // SigProp and MagRef passes that follow it are a second one.
+                            int before = ccb.ctp - totnewtp;
+                            if (before == 0) {
+                                htFirst = 3 * ((totnewtp - 1) / 3) + 1;
+                                nSeg = totnewtp > htFirst ? 2 : 1;
+                            } else {
+                                nSeg = 1;
+                            }
+                        } else
                         if( (options&OPT_TERM_PASS) != 0) {
                             // Regular termination in use, one segment per new
                             // pass (i.e. truncation point)
@@ -1027,6 +1040,13 @@ public class PktDecoder implements StdEntropyCoderOptions {
                             lblock[c][r][s][cbc.y][cbc.x]++;
                         }
 
+                        if (ht && nSeg == 2) {
+                            ccb.segLen[l] = new int[2];
+                            int lb = lblock[c][r][s][cbc.y][cbc.x];
+                            ccb.segLen[l][0] = bin.readBits(lb + MathUtil.log2(htFirst));
+                            ccb.segLen[l][1] = bin.readBits(lb + MathUtil.log2(totnewtp - htFirst));
+                            cbLen = ccb.segLen[l][0] + ccb.segLen[l][1];
+                        } else
                         if(nSeg==1) { // Only one segment in packet
                             cbLen = bin.readBits(lblock[c][r][s][cbc.y][cbc.x]+
                                                  MathUtil.log2(totnewtp));

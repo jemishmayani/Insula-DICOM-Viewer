@@ -2245,6 +2245,12 @@ public class FileBitstreamReaderAgent extends BitstreamReaderAgent
 
         // Calculate number of terminated segments
         int nts;
+        boolean ht = (options & (OPT_HT|OPT_HT_MIXED)) != 0;
+        if (ht) {
+            // HTJ2K: cleanup segment, then (if present) the SigProp/MagRef segment
+            int first = 3 * ((ccb.nTrunc - 1) / 3) + 1;
+            nts = ccb.nTrunc > first ? 2 : 1;
+        } else
         if((options & OPT_TERM_PASS) != 0) {
             // Regular termination in use One segment per pass
             // (i.e. truncation point)
@@ -2286,8 +2292,8 @@ public class FileBitstreamReaderAgent extends BitstreamReaderAgent
         // ccb.tsLengths creation
         if (nts>1 && (ccb.tsLengths==null || ccb.tsLengths.length<nts)) {
             ccb.tsLengths = new int[nts];
-        } else if (nts>1 &&
-                   (options & (OPT_BYPASS|OPT_TERM_PASS)) == OPT_BYPASS) {
+        } else if (nts>1 && (ht ||
+                   (options & (OPT_BYPASS|OPT_TERM_PASS)) == OPT_BYPASS)) {
             ArrayUtil.intArraySet(ccb.tsLengths,0);
         }
         
@@ -2317,6 +2323,15 @@ public class FileBitstreamReaderAgent extends BitstreamReaderAgent
             
             // Get the terminated segment lengths, if any
             if(nts==1) continue;
+            if (ht) {
+                if (rcb.segLen[l] != null && rcb.segLen[l].length == 2) {
+                    ccb.tsLengths[0] += rcb.segLen[l][0];
+                    ccb.tsLengths[1] += rcb.segLen[l][1];
+                } else {
+                    ccb.tsLengths[l == fl - 1 ? 0 : 1] += rcb.len[l];
+                }
+                continue;
+            }
             if((options & OPT_TERM_PASS) != 0) {
                 // Regular termination => each pass is terminated
                 for(j=0; tpidx<ctp; j++,tpidx++) {

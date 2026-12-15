@@ -114,7 +114,8 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 | JPEG Lossless (process 14, SV1) | ✅ |
 | JPEG 2000 lossless and lossy | ✅ via JJ2000 |
 | JPEG-LS lossless and near-lossless | ✅ Insula's own decoder |
-| HTJ2K, MPEG video | ❌ not yet (the error message explains how to convert) |
+| HTJ2K (High-Throughput JPEG 2000) lossless and lossy | ✅ JJ2000 with a block decoder ported from OpenJPH |
+| MPEG-2, H.264, HEVC video | ✅ phone: built-in decoder; computer: with ffmpeg installed |
 
 Grayscale (8–32 bit, signed and unsigned), RGB, YBR (full, 4:2:2, ICT, RCT), palette color, multi-frame, and enhanced multi-frame CT/MR are supported.
 

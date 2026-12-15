@@ -43,7 +43,7 @@ Insula reads files with or without a PS3.10 preamble and File Meta Information. 
 | JPEG 2000 Image Compression (Lossless Only) | 1.2.840.10008.1.2.4.90 | Yes (JJ2000) |
 | JPEG 2000 Image Compression | 1.2.840.10008.1.2.4.91 | Yes (JJ2000) |
 | JPEG 2000 Part 2 Multi-component | 1.2.840.10008.1.2.4.92 / .93 | Not supported (Part 1 codestreams may decode) |
-| High-Throughput JPEG 2000 | 1.2.840.10008.1.2.4.201–.203 | No |
+| High-Throughput JPEG 2000 (Lossless, Lossless RPCL, lossy) | 1.2.840.10008.1.2.4.201 / .202 / .203 | Yes (JJ2000 with an HT block decoder ported from OpenJPH) |
 | MPEG-2, MPEG-4, HEVC video | 1.2.840.10008.1.2.4.100–.108 | No |
 
 ### 2.2 Image pixel module support

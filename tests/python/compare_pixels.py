@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compares the app's decoded pixels (from DecodeDump) with pydicom's reference decoders.
 
-Lossless and uncompressed data must match exactly; lossy JPEG 2000 may differ by 2 levels and lossy (baseline)
+Lossless and uncompressed data must match exactly; lossy JPEG 2000 and HTJ2K may differ by 2 levels and lossy (baseline)
 JPEG by 4, because conforming decoders round the inverse DCT and colour upsampling differently.
 JPEG baseline goes through Java ImageIO here (as in the desktop app), or Insula's own decoder when run with
 -Dinsula.test.noPlatformJpeg=true; 12-bit JPEG Extended always uses Insula's own decoder.
@@ -19,7 +19,8 @@ from pydicom.pixels import apply_color_lut
 warnings.filterwarnings("ignore")
 results, pix_dir = sys.argv[1], sys.argv[2]
 LOSSLESS = {"1.2.840.10008.1.2", "1.2.840.10008.1.2.1", "1.2.840.10008.1.2.2", "1.2.840.10008.1.2.1.99",
-            "1.2.840.10008.1.2.5", "1.2.840.10008.1.2.4.57", "1.2.840.10008.1.2.4.70", "1.2.840.10008.1.2.4.90"}
+            "1.2.840.10008.1.2.5", "1.2.840.10008.1.2.4.57", "1.2.840.10008.1.2.4.70", "1.2.840.10008.1.2.4.90",
+            "1.2.840.10008.1.2.4.201", "1.2.840.10008.1.2.4.202"}
 tested = failed = 0
 for line in open(results):
     parts = line.rstrip("\n").split("|")

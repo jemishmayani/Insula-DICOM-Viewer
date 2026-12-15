@@ -11,7 +11,7 @@ The first run downloads pydicom's test data and the org.json sources, so it need
 
 | Suite | What it checks |
 |---|---|
-| Decoders vs pydicom/OpenJPEG | Every decodable pydicom test file, pixel for pixel. Lossless must match exactly; lossy JPEG 2000 may differ by 2 levels. JPEG baseline goes through Java ImageIO (as in the desktop app) and may differ by 4 levels; on phones Android's BitmapFactory decodes it. |
+| Decoders vs pydicom/OpenJPEG | Every decodable pydicom test file, pixel for pixel, plus HTJ2K files made with OpenJPH (`tests/data/htj2k`: signed 16-bit CT lossless, odd size with 32×32 blocks, tiles with RPCL, lossy, RGB). Lossless must match exactly; lossy JPEG 2000 and HTJ2K may differ by 2 levels. JPEG baseline goes through Java ImageIO (as in the desktop app) and may differ by 4 levels; on phones Android's BitmapFactory decodes it. |
 | MPR geometry | Phantoms with known sizes: true planes from axial, sagittal, and gantry-tilted acquisitions; oblique planes; MIP/MinIP/average slabs; curved MPR; 3D MIP and volume rendering. PNG renders are written to `tests/.work/`. |
 | DICOM writer | A saved oblique MIP reformat is re-read by the app and by pydicom, and its geometry tags locate the phantom correctly. |
 | Backup | Passphrase encryption (a wrong passphrase is rejected); annotation store export, merge, dedupe, and delete; study-set ZIP import; anonymized copies keep their measurements. |

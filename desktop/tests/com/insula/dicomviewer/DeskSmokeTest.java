@@ -108,6 +108,28 @@ public final class DeskSmokeTest {
         idle(1500);
         closeDialogs();
         check(DeskLibrary.instance.studyModel.size() == 2, "demo adds a prior and a current study");
+        // The toolbar switches to icons only when its labels don't fit; at no window width may it keep flipping
+        // between the two (it did on a Windows screen in 1.19.0 builds).
+        java.util.List<DeskUi.Btn> tools = new java.util.ArrayList<>();
+        on(() -> DeskUi.collectTools(v.getContentPane(), tools));
+        int flipping = -1;
+        boolean sawCompact = false, sawFull = false;
+        for (int width = 700; width <= 1600 && flipping < 0; width += 15) {
+            final int ww = width;
+            on(() -> { v.setExtendedState(JFrame.NORMAL); v.setBounds(0, 0, ww, 900); });
+            idle(150);
+            boolean[] first = new boolean[1];
+            on(() -> first[0] = tools.get(0).compact);
+            for (int i = 0; i < 12; i++) {
+                Thread.sleep(25);
+                boolean[] now = new boolean[1];
+                on(() -> now[0] = tools.get(0).compact);
+                if (now[0] != first[0]) { flipping = width; break; }
+            }
+            if (first[0]) sawCompact = true; else sawFull = true;
+        }
+        check(!tools.isEmpty() && flipping < 0 && sawCompact && sawFull, "toolbar settles at every window width (icons only when narrow, labels when wide)"
+                + (flipping >= 0 ? ": flips at " + flipping + " px" : ""));
         on(() -> { v.setExtendedState(JFrame.NORMAL); v.setBounds(0, 0, 1500, 950); });
         idle(800);
         DeskView d = v.av();

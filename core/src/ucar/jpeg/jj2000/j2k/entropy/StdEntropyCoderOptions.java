@@ -85,6 +85,12 @@ public interface StdEntropyCoderOptions{
      * D.5 of FDIS). */
     public final static int OPT_SEG_SYMBOLS = 1<<5;
 
+    /** HTJ2K (ITU-T T.814): the code-blocks use the high-throughput block coder (bit 6 of the code-block style). */
+    public final static int OPT_HT = 1<<6;
+
+    /** HTJ2K mixed mode (bit 7): code-blocks may be HT or Part 1; treated as HT here. */
+    public final static int OPT_HT_MIXED = 1<<7;
+
     /** The minimum code-block dimension. The nominal width or height of a
      * code-block must never be less than this. It is 4. */
     public static final int MIN_CB_DIM = 4;

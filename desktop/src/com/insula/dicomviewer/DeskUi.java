@@ -468,18 +468,19 @@ final class DeskUi {
         qs.getHorizontalScrollBar().setOpaque(false);
         qs.setMinimumSize(new Dimension(100, row.getPreferredSize().height));
         // When the labels don't fit, show icons only (names stay in the tooltips) before scrolling sideways.
-        final int[] lastW = {-1, -1};
+        // The full (labelled) width is measured with every tool invalidated: Swing caches a container's preferred
+        // size, and reading the cached compact width as the labelled one made the bar flip between the two
+        // forever at some window widths.
+        final boolean[] state = {false};
         Runnable fit = () -> {
             java.util.List<Btn> tools = new java.util.ArrayList<>();
             collectTools(row, tools);
-            for (Btn b : tools) b.compact = false;
+            for (Btn b : tools) { b.compact = false; b.invalidate(); }
             int full = row.getPreferredSize().width;
-            if (full == lastW[0] && qs.getWidth() == lastW[1]) { boolean c = full > qs.getWidth(); for (Btn b : tools) b.compact = c; return; }
-            lastW[0] = full; lastW[1] = qs.getWidth();
             boolean compact = full > qs.getWidth();
-            for (Btn b : tools) b.compact = compact;
-            row.revalidate();
-            row.repaint();
+            for (Btn b : tools) { b.compact = compact; b.invalidate(); }
+            if (compact != state[0]) { state[0] = compact; row.revalidate(); row.repaint(); }
+            else row.validate();
         };
         qs.addComponentListener(new ComponentAdapter() { public void componentResized(ComponentEvent e) { fit.run(); } });
         // Labels can change (for example the loop speed), so check again when the row itself changes size.

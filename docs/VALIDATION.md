@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.16.0. Last updated 15 December 2026.*
+*Insula DICOM Viewer 1.17.0. Last updated 15 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -229,3 +229,20 @@ Limits: two scans is far too few to know the error rate; the numbering is wrong 
 **Desktop at 2× scaling**: the smoke test passes with the interface scaled 2× (`INSULA_SMOKE_SCALE=2`); the toolbar switches to icons when labels don't fit.
 
 **Second launch hand-off**: with Insula open, `Insula --study …` returns in about 0.1 s and the open window acts on it.
+
+
+## 11. Added in 1.17.0
+
+**Classic DICOM networking** (`DimseTest` against a pynetdicom 3.0 PACS, `mock_dimse.py`): C-ECHO; a wrong called AE title and a closed port give clear messages; C-FIND by patient ID and by name returns the study with its name, UID, and 155 images, and an empty result without error; C-GET receives all 155 images as valid Part 10 files whose pixels decode; this app's receiver gets all 155 by C-MOVE and answers C-ECHO; an unknown move destination is explained; C-STORE sends all 155 and the PACS holds 155; explicit-to-implicit VR re-encoding keeps the values. Through a `dicom://` profile: connection test, search, download by C-GET (155 into the library) and by C-MOVE.
+
+**CD/USB file-set**: the DICOMDIR is opened by pydicom's FileSet: every record points to an existing file with the same SOP Instance UID, all 155 source files appear exactly once, and names follow ISO 9660 (upper case, at most 8 characters).
+
+**PET/CT fusion** (`FusionTest`, synthetic CT and PET with a 12 mm hot sphere): SUV factor and default window SUV 0–5; the sphere is coloured (hot iron), background uptake (SUV 0.38) stays transparent, the coloured area matches the sphere's cross-section (145 pixels against 113 for the true circle, from the PET's 2 mm pixels), the probe reads SUV 7.57 (expected 7.57), and the overlay follows a coronal MPR plane.
+
+**DSA magic mask** (`DsaTest`, synthetic run with contrast from frame 7 and movement from frame 15): picks frame 1 (before the contrast) and the 2.5 / −1.5 pixel shift for a moved frame, leaving a clean background; no shift for an unmoved frame.
+
+**3D video** (`MovieTest`): the camera path starts and ends exactly on the keyframes, moves smoothly, and is a proper rotation at every frame; one keyframe makes a full turn; ffprobe decodes all 30 frames of the AVI.
+
+**DICOM video** (`VideoTest`, H.264 and MPEG-2 made with ffmpeg and wrapped as DICOM): frames 1, 8, and 16 decode with the moving square in the right place (error 0 of 255).
+
+Not yet validated: the Windows link registration and receiver firewall prompts, the Mac app's link handling, and video and HTJ2K on the phone (not supported there).

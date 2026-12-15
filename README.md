@@ -46,7 +46,8 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 - Import DICOM files, ZIP archives, whole folders (patient CDs, USB drives), direct download links, and studies from PACS
 - Study cards with patient, age/sex, description, source institution, date, size, and modality
 - Search (every word must match), date and modality filters, sort, albums (teaching files, follow-ups), and a transfer log with sizes, speeds, errors, filters, and Retry
-- Send studies and series to a PACS (DICOMweb STOW-RS); readable structured reports, dose reports, and PDFs from patient CDs
+- Classic PACS (C-FIND, C-GET, C-MOVE, C-STORE, and a receiver) as well as DICOMweb; export to CD or USB with a DICOMDIR
+- Send studies and series to a PACS (DICOMweb STOW-RS or C-STORE); readable structured reports, dose reports, and PDFs from patient CDs
 - On a computer: fast imports (several files at a time, copied without loading them into memory); progress windows can be minimised, and the Transfers page lists what's running with Show and Cancel
 
 **3D VRT**
@@ -57,6 +58,7 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 **Viewer**
 - MPR in the viewer (the original beside its other two planes, A/C/S plane buttons per viewport) and Advanced MPR (oblique, slabs, curved)
 - Layout panel with image tiles, viewport grids, study grids, presets, and saved default layouts per study type; automatic prior comparison
+- PET/CT fusion, DSA magic mask and side-by-side, DICOM video (computers with ffmpeg), 3D keyframe videos
 - Mixed series split into stacks (localizers, orientations, echoes, b-values); PET SUV; time–intensity curves; display filters
 - Spine and rib labels (Beta, CT), triangulation, free rotation, scale bar, clean view, DICOM overlays, manual and ultrasound calibration, your own window presets
 - Smart tools by study type: recognizes spine, CVJ, brain, cardiac CTA, CTA, CTPA, trauma, neck, chest, and abdomen studies and offers suited window presets, MPR planes, MIP/MinIP slabs, 3D, and measurement shortcuts (ADI, BDI, Chamberlain, McGregor, canal diameter, Cobb, midline shift, hematoma ABC/2) with reference values for guidance

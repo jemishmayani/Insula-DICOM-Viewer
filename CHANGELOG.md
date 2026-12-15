@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.17.0
+**Classic PACS (DIMSE)**
+- PACS profiles can now use classic DICOM networking as well as DICOMweb: write the address as dicom://PACS_AE@host:port. Search (C-FIND), download (C-GET, or C-MOVE to this computer), send (C-STORE), and the connection test (C-ECHO) use the same screens as before
+- **Receive images** on the computer (Settings › PACS): a DICOM receiver with your AE title and port, so a PACS (C-MOVE) or a modality can send studies straight into the library
+- Clear messages for the usual problems: wrong AE title, PACS that doesn't know this computer, closed port, firewall
+
+**Sharing**
+- **Export to CD or USB**: a standard DICOM file-set (DICOMDIR and the images) that other viewers and PACS read directly; on Windows it includes a copy of Insula with START.BAT and autorun.inf. On the phone, the same file-set as a ZIP. Opening a DICOMDIR opens its whole disc
+
+**Viewer**
+- **PET/CT fusion** (More › Fusion): PET or SPECT in colour over CT or MR on any plane, MPR included, with opacity, colours (hot iron, rainbow, grey), an SUV window, and the probe showing SUV under the cursor. Low uptake stays transparent
+- **DSA magic mask**: picks the mask frame automatically (before the contrast arrives, with the least movement) and lines it up. **Side by side**: native and subtracted runs next to each other, scrolling together
+- **DICOM video** (H.264, MPEG-2, HEVC) plays on computers that have ffmpeg installed; Insula says how to install it otherwise
+
+**3D**
+- **3D videos**: add keyframes (Capture › Video), and Insula moves smoothly between them, or makes a full turn from one view; saved as an AVI that plays in Windows, VLC, and PowerPoint
+
+**Look and feel**
+- Phone menus (display filter, fusion, spine labels, presets, series…) open as sheets from the bottom of the screen
+- **What's new** appears once after each update, on the computer and the phone
+- Computer settings pages are grouped on cards
+
 ## 1.16.0
 **Phone**
 - **Layout** opens as a panel from the bottom of the screen, with even tiles whose icons and labels are centred: Series (6 grids with names), Images, Studies, MPR (3 planes, the other 2 planes, Advanced), and Save as default / Apply default

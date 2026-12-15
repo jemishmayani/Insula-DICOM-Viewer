@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.16.0*
+*Insula DICOM Viewer 1.17.0*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -223,6 +223,16 @@ If the GPU runs out of memory, Insula drops a level automatically. You can choos
 
 **No contrast:** on CT without contrast, vessels have the same density as muscle, so they can't be separated; Insula leaves the vessel class empty and dense tissue is shown as bone.
 
+### Fusion, DSA, video (1.17)
+
+**PET/CT fusion.** More › Fusion (phone: More › Image › Fusion) lists the PET, SPECT, or other series of the study. The chosen series is drawn in colour over the viewport, on any plane, including MPR. Set the opacity, colours, and window (SUV 0–5 by default); the probe shows the SUV under the cursor. The two series must share a frame of reference (taken on the same scanner session); Insula doesn't register them.
+
+**DSA.** **Magic mask** picks the mask frame for you: a frame before the contrast arrives, the one with the least movement, lined up with the frame shown. **Side by side** shows the native and subtracted runs next to each other, scrolling and playing together.
+
+**DICOM video.** MPEG-2, H.264, and HEVC videos play on a computer with ffmpeg installed (Windows: winget install ffmpeg; Mac: brew install ffmpeg; Linux: the package manager). The phone can't play them yet.
+
+**3D videos.** In 3D, Capture › Video: add this view as a keyframe, turn or zoom, add more, then Save video. With one keyframe, the video turns once around the patient.
+
 ### PET, curves, and filters (1.15)
 
 **SUV.** On PET images with the patient's weight and the injected dose, the pixel probe shows SUV (body weight) and regions show SUVmax and SUVmean. Check the weight and dose in the DICOM tags if a value looks wrong.
@@ -251,6 +261,17 @@ Tap the profile card to switch servers or choose **All profiles** to search ever
 ### Searching and downloading
 
 Search by patient name (a trailing `*` is added automatically), patient ID, date or date range (shortcuts: Today, Yesterday, Last 7 days, Last 30 days), and modality. Tap a result to download it. Whole series are fetched in single requests, several at once, and the progress shows images, size, and speed.
+
+
+### Classic PACS (DIMSE) (1.17)
+
+Many hospital PACS speak classic DICOM rather than DICOMweb. Add a PACS server with the address **dicom://PACS_AE@host:port**, for example dicom://PACS@10.1.2.3:104 (ask your PACS administrator for the AE title and port). Insula's AE title is INSULA; change it with ?calling=MYAE. The administrator must usually add Insula's AE title on the PACS.
+
+Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwise add **&retrieve=move&rxport=11112** and register this computer on the PACS (its AE title, address, and that port). On the computer, **Settings › PACS › Receive images** keeps a receiver running, so the PACS or a modality can also send studies to Insula at any time. Classic DICOM isn't encrypted: use it only on the hospital network.
+
+### CD and USB
+
+**Export to CD or USB** (study menu in the library) writes a standard DICOM file-set: a DICOMDIR and the images in a DICOM folder, which other viewers and PACS read directly. On Windows it also copies Insula (VIEWER folder, START.BAT, autorun.inf). Burn the folder's contents to the top level of a disc, or copy them to a USB stick. Images are not anonymized. On the phone, the same file-set comes as a ZIP to unzip onto the stick.
 
 ## 7. Sharing and privacy
 

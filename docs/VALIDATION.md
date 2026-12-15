@@ -252,4 +252,4 @@ Not yet validated: the Windows link registration and receiver firewall prompts, 
 
 **Start-up index** (`IndexTest`): on 196 images (pydicom's test files plus synthetic mixed series, including enhanced multi-frame, JPEG, JPEG 2000, RLE, deflated, and big-endian files), every field of every image read from the index equals reading the file itself; the second start reads no files; a changed file is read again alone; a damaged index is ignored and rebuilt. Loading took 38 ms from files and 9 ms from the index (215 CT images: 58 ms and 8 ms, warm disk cache).
 
-**Phone video input** (`VideoUnitsTest`): H.264, HEVC, and MPEG-2 streams (24 frames, made with ffmpeg) are cut into parameter sets and exactly 24 pictures, losing no bytes. The decoding itself uses the phone's MediaCodec and isn't tested here (no device).
+**Phone video input** (`VideoUnitsTest`): H.264, HEVC, and MPEG-2 streams (24 frames, made with ffmpeg) are cut into parameter sets and exactly 24 pictures, losing no bytes. The decoding uses the phone's MediaCodec: confirmed on a OnePlus CPH2661 (Android 16) with the H.264 test video in 1.18.1, after 1.18.0's first attempt failed there.

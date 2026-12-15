@@ -2287,6 +2287,50 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         quick.get("dsa").setOn(DeskDsa.on(a));
     }
 
+    /** Fusion: a PET, SPECT, or other series of the study in colour over the active viewport. */
+    JMenu fusionMenu() {
+        DeskView v = av();
+        JMenu fm = DeskLibrary.menu(v.fusion == null ? "Fusion (PET/CT)" : "Fusion: " + v.fusion.name);
+        Library.Series base = v.prov == null ? null : seriesOf(v);
+        List<Library.Series> cands = study == null ? new ArrayList<>() : Fusion.candidates(study, base);
+        if (cands.isEmpty()) { JMenuItem none = new JMenuItem("No PET, SPECT, or other series to fuse in this study"); none.setEnabled(false); fm.add(none); }
+        for (Library.Series c : cands) {
+            fm.add(DeskLibrary.item((v.fusion != null && v.fusion.name.equals(c.desc) ? "✓ " : "") + c.modality + " · " + (c.desc.isEmpty() ? "Series " + c.number : c.desc) + " (" + c.slices().size() + ")", (KeyStroke) null, e -> startFusion(v, c)));
+        }
+        if (v.fusion != null) {
+            fm.addSeparator();
+            Fusion f = v.fusion;
+            JMenu op = DeskLibrary.menu("Opacity: " + Math.round(f.opacity * 100) + "%");
+            for (int k : new int[]{30, 45, 60, 75, 90}) op.add(check(k + "%", Math.round(f.opacity * 100) == k, b -> { f.opacity = k / 100.0; refuse(); }));
+            fm.add(op);
+            JMenu lu = DeskLibrary.menu("Colours: " + Fusion.LUTS[f.lut]);
+            for (int k = 0; k < Fusion.LUTS.length; k++) { int kk = k; lu.add(check(Fusion.LUTS[k], f.lut == k, b -> { f.lut = kk; refuse(); })); }
+            fm.add(lu);
+            JMenu wn = DeskLibrary.menu("Window: " + f.windowLabel());
+            double[][] ws = f.suv > 0 ? new double[][]{{0, 3}, {0, 5}, {0, 8}, {0, 12}, {2.5, 10}} : new double[][]{};
+            for (double[] w : ws) wn.add(DeskLibrary.item(String.format(Locale.ROOT, "SUV %.1f–%.0f", w[0], w[1]), (KeyStroke) null, e -> { f.setWindow(w[0], w[1]); refuse(); }));
+            wn.add(DeskLibrary.item("Custom…", (KeyStroke) null, e -> {
+                String in = JOptionPane.showInputDialog(this, f.suv > 0 ? "SUV range, low and high (for example 0 6):" : "Value range, low and high:", "Fusion window", JOptionPane.PLAIN_MESSAGE);
+                if (in == null) return;
+                String[] pp = in.trim().split("[\\s,–-]+");
+                try { f.setWindow(Double.parseDouble(pp[0]), Double.parseDouble(pp[1])); refuse(); } catch (Exception x) { DeskUi.toast(this, "Type two numbers, for example 0 6."); }
+            }));
+            fm.add(wn);
+            fm.add(DeskLibrary.item("Stop fusion", "close", e -> { v.fusion = null; refuse(); }));
+        }
+        return fm;
+    }
+
+    void startFusion(DeskView v, Library.Series c) {
+        try {
+            v.fusion = new Fusion(new SliceProvider.SeriesProvider(c));
+            refuse();
+            DeskUi.toast(this, "Fused " + c.modality + " " + v.fusion.windowLabel() + ". More › Fusion: opacity, colours, window. The probe shows the overlay's value.");
+        } catch (Exception e) { DeskUi.info(this, "Can't fuse", e.getMessage()); }
+    }
+
+    void refuse() { DeskView v = av(); v.render(); }
+
     JPopupMenu moreMenu(Component anchor) {
         JPopupMenu m = new JPopupMenu();
         m.add(DeskLibrary.item("Quick tools for this study", "smart", e -> showSmart()));
@@ -2296,6 +2340,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         m.add(spineMenu());
         List<Library.Series> docs = DocSummary.nonImage(study);
         if (!docs.isEmpty()) m.add(DeskLibrary.item("Reports and documents (" + docs.size() + ")", "report", e -> DeskActions.showDocs(this, DocSummary.nonImage(study))));
+        m.add(fusionMenu());
         m.addSeparator();
         m.add(check("Series panel", panelShown, b -> setPanel(b)));
         JMenu size = DeskLibrary.menu("Series cards");

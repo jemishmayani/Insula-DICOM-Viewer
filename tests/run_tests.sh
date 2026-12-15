@@ -143,6 +143,12 @@ dicomdir() {
   $JAVA -cp "$CP" com.insula.dicomviewer.DicomDirTest "$WORK/discsrc" "$WORK/disc" && python3 $T/python/check_dicomdir.py "$WORK/disc" "$WORK/discsrc"
 }
 step "CD/USB file-set (DICOMDIR) read back by pydicom" dicomdir
+fusion() {
+  rm -rf "$WORK/fusion" "$WORK"/fus-*
+  python3 $T/python/make_fusion.py "$WORK/fusion" > /dev/null || return 1
+  $JAVA -Dwork="$WORK" -Dsamples="$WORK/fusion" -cp "$CP" com.insula.dicomviewer.FusionTest
+}
+step "PET/CT fusion: colour, transparency, SUV probe, MPR planes" fusion
 step "PACS: sending (STOW-RS) and error messages" with_server $T/python/mock_stow.py com.insula.dicomviewer.PacsSendTest
 
 echo; echo "=== Summary ==="

@@ -372,6 +372,7 @@ public class DicomView extends View {
             if (pbuf == null || pbuf.length != pw * ph) pbuf = new int[pw * ph];
             if (preview == null || preview.getWidth() != pw || preview.getHeight() != ph) preview = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
             img.render(pbuf, wc, ww, invert, step);
+            fuse(pbuf, step);
             preview.setPixels(pbuf, 0, pw, 0, 0, pw, ph);
             return;
         }
@@ -379,10 +380,19 @@ public class DicomView extends View {
         if (buf == null || buf.length != nn) buf = new int[nn];
         if (bmp == null || bmp.getWidth() != img.w || bmp.getHeight() != img.h) bmp = Bitmap.createBitmap(img.w, img.h, Bitmap.Config.ARGB_8888);
         img.render(buf, wc, ww, invert);
+        fuse(buf, 1);
         bmp.setPixels(buf, 0, img.w, 0, 0, img.w, img.h);
     }
 
     /** Annotations on the current image: stored per SOP instance for real series, in memory for reconstructions. */
+    /** A second series (PET, SPECT…) drawn in colour over this one, or null. */
+    public Fusion fusion;
+
+    void fuse(int[] px, int step) {
+        if (fusion == null || prov == null || img == null || img.rgb) return;
+        try { fusion.blend(px, img.w, img.h, step, prov.position(index), prov.orientation(index), img.rowSp, img.colSp); } catch (Exception ignored) { }
+    }
+
     /** Display filter (Filters.SMOOTH, SHARPEN, EDGE); measurements always use the original pixels. */
     public int filter;
     RawImage filtSrc, filtOut;
@@ -885,7 +895,16 @@ public class DicomView extends View {
     String fmtLen(float x1, float y1, float x2, float y2) { return Measure.fmtLen(img, x1, y1, x2, y2); }
     double angleAt(float ax, float ay, float vx, float vy, float bx, float by) { return Measure.angleAt(img, ax, ay, vx, vy, bx, by); }
     double cobb(float[] p) { return Measure.cobb(img, p); }
-    String valueAt(float fx, float fy) { return Measure.valueAt(img, fx, fy); }
+    String valueAt(float fx, float fy) { return Measure.valueAt(img, fx, fy) + fusedValue(fx, fy); }
+
+    String fusedValue(float x, float y) {
+        if (fusion == null || prov == null) return "";
+        double[] p = prov.position(index), o = prov.orientation(index);
+        if (p == null || o == null) return "";
+        double rx = x * img.colSp, ry = y * img.rowSp;
+        try { String v = fusion.valueAt(p[0] + o[0] * rx + o[3] * ry, p[1] + o[1] * rx + o[4] * ry, p[2] + o[2] * rx + o[5] * ry); return v == null ? "" : "  ·  " + v; }
+        catch (Exception e) { return ""; }
+    }
     static String fmtVal(double v) { return Measure.fmtVal(v); }
     List<String> roiStats(Ann a) { return Measure.roiStats(img, a); }
 

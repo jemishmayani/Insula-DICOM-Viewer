@@ -286,10 +286,30 @@ class DeskView extends JComponent {
             int pw = Math.max(1, img.w / step), ph = Math.max(1, img.h / step);
             preview = ensure(preview, pw, ph);
             img.render(((DataBufferInt) preview.getRaster().getDataBuffer()).getData(), wc, ww, invert, step);
+            fuse(((DataBufferInt) preview.getRaster().getDataBuffer()).getData(), step);
             return;
         }
         bmp = ensure(bmp, img.w, img.h);
         img.render(((DataBufferInt) bmp.getRaster().getDataBuffer()).getData(), wc, ww, invert);
+        fuse(((DataBufferInt) bmp.getRaster().getDataBuffer()).getData(), 1);
+    }
+
+    /** A second series (PET, SPECT…) drawn in colour over this one, or null. */
+    Fusion fusion;
+
+    /** "  ·  SUV 4.2" for the fused series at image point (x, y), or "". */
+    String fusedValue(float x, float y) {
+        if (fusion == null || prov == null) return "";
+        double[] p = prov.position(index), o = prov.orientation(index);
+        if (p == null || o == null) return "";
+        double rx = x * img.colSp, ry = y * img.rowSp;
+        try { String v = fusion.valueAt(p[0] + o[0] * rx + o[3] * ry, p[1] + o[1] * rx + o[4] * ry, p[2] + o[2] * rx + o[5] * ry); return v == null ? "" : "  ·  " + v; }
+        catch (Exception e) { return ""; }
+    }
+
+    void fuse(int[] px, int step) {
+        if (fusion == null || prov == null || img == null || img.rgb) return;
+        try { fusion.blend(px, img.w, img.h, step, prov.position(index), prov.orientation(index), img.rowSp, img.colSp); } catch (Exception ignored) { }
     }
 
     /** Display filter (Filters.SMOOTH, SHARPEN, EDGE); measurements always use the original pixels. */
@@ -1347,7 +1367,7 @@ class DeskView extends JComponent {
             case T_PROBE:
                 line(c, q[0] - 6 * dp, q[1], q[0] + 6 * dp, q[1]);
                 line(c, q[0], q[1] - 6 * dp, q[0], q[1] + 6 * dp);
-                label(c, Measure.valueAt(img, a.p[0], a.p[1]), q[0] + o, q[1] - o);
+                label(c, Measure.valueAt(img, a.p[0], a.p[1]) + fusedValue(a.p[0], a.p[1]), q[0] + o, q[1] - o);
                 break;
         }
         if (sel && a.type != T_FREEHAND && a.type != T_PATH) {

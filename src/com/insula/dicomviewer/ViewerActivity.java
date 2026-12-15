@@ -355,6 +355,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         img.addView(chips);
         Ui.menuAction(this, img, "sliders", "Window presets", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); presets(); } });
         Ui.menuAction(this, img, "contrast", "Display filter", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); filterMenu(); } });
+        Ui.menuAction(this, img, "layers", "Fusion (PET/CT)", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); fusionMenu(); } });
 
         // Show on images
         LinearLayout show = Ui.menuGroup(this, c, "Show on images", "show", true);
@@ -2077,6 +2078,38 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 });
             }
         }.start();
+    }
+
+    /** Fusion: a PET, SPECT, or other series of the study in colour over the active viewport. */
+    void fusionMenu() {
+        final DicomView v = views[active];
+        final List<Library.Series> cands = study == null ? new ArrayList<Library.Series>() : Fusion.candidates(study, seriesOf(v));
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> acts = new ArrayList<>();
+        for (final Library.Series c : cands) {
+            labels.add(c.modality + " · " + (c.desc.isEmpty() ? "Series " + c.number : c.desc) + " (" + c.slices().size() + ")");
+            acts.add(new Runnable() { public void run() {
+                try { v.fusion = new Fusion(new SliceProvider.SeriesProvider(c)); v.render(); v.invalidate(); Ui.toast(ViewerActivity.this, "Fused " + c.modality + " " + v.fusion.windowLabel() + ". More › Fusion again for opacity, colours, and window."); }
+                catch (Exception e) { Ui.toast(ViewerActivity.this, e.getMessage()); }
+            } });
+        }
+        if (v.fusion != null) {
+            final Fusion f = v.fusion;
+            labels.add("Opacity: " + Math.round(f.opacity * 100) + "% (tap to change)");
+            acts.add(new Runnable() { public void run() { f.opacity = f.opacity >= 0.85 ? 0.3 : f.opacity + 0.15; v.render(); v.invalidate(); } });
+            labels.add("Colours: " + Fusion.LUTS[f.lut] + " (tap to change)");
+            acts.add(new Runnable() { public void run() { f.lut = (f.lut + 1) % Fusion.LUTS.length; v.render(); v.invalidate(); } });
+            if (f.suv > 0) for (final double[] w : new double[][]{{0, 3}, {0, 5}, {0, 8}, {0, 12}}) {
+                labels.add(String.format(Locale.ROOT, "Window SUV %.0f–%.0f", w[0], w[1]));
+                acts.add(new Runnable() { public void run() { f.setWindow(w[0], w[1]); v.render(); v.invalidate(); } });
+            }
+            labels.add("Stop fusion");
+            acts.add(new Runnable() { public void run() { v.fusion = null; v.render(); v.invalidate(); } });
+        }
+        if (labels.isEmpty()) { Ui.toast(this, "This study has no PET, SPECT, or other series to fuse."); return; }
+        new AlertDialog.Builder(this).setTitle(v.fusion == null ? "Fuse with" : "Fusion: " + v.fusion.name).setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) { acts.get(w).run(); }
+        }).show();
     }
 
     void filterMenu() {

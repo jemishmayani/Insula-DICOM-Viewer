@@ -246,7 +246,7 @@ public class PacsActivity extends BaseActivity {
         l.addView(label("Name")); l.addView(nm);
         l.addView(label("Institution")); l.addView(inst);
         l.addView(label("DICOMweb address")); l.addView(url);
-        l.addView(Ui.text(this, "The DICOMweb root, e.g. https://host/dicom-web. For Orthanc: http://host:8042/dicom-web", 12, Ui.SUB));
+        l.addView(Ui.text(this, "DICOMweb root, e.g. https://host/dicom-web (Orthanc: http://host:8042/dicom-web). Classic DICOM: dicom://PACS_AE@host:port, e.g. dicom://ORTHANC@192.168.1.10:4242 (our AE title is INSULA; change it with ?calling=MYAE). Images are retrieved with C-GET.", 12, Ui.SUB));
         l.addView(label("Sign-in"));
         final int[] auth = {Math.max(0, java.util.Arrays.asList(AUTH).indexOf(p.auth))};
         final Button authBtn = Ui.btn(this, AUTH_LABELS[auth[0]], null);
@@ -319,7 +319,7 @@ public class PacsActivity extends BaseActivity {
             public void onClick(View v) {
                 String u = url.getText().toString().trim();
                 if (nm.getText().toString().trim().isEmpty()) { nm.setError("Give this profile a name"); return; }
-                if (!u.startsWith("http://") && !u.startsWith("https://")) { url.setError("Start with https:// (or http:// on a local network)"); return; }
+                if (!u.startsWith("http://") && !u.startsWith("https://") && !u.toLowerCase(Locale.ROOT).startsWith("dicom://")) { url.setError("Start with https:// (or http:// on a local network), or dicom://AE@host:port"); return; }
                 p.name = nm.getText().toString().trim();
                 p.institution = inst.getText().toString().trim();
                 p.url = u;
@@ -383,6 +383,7 @@ public class PacsActivity extends BaseActivity {
         String mo = modality.getText().toString().trim().toUpperCase(Locale.ROOT);
         if (!mo.isEmpty()) q.append("&ModalitiesInStudy=").append(enc(mo));
         final String filters = q.toString();
+        final String fnm = nm, fid = id, fdt = dt, fmo = mo;
         final String query = "/studies?limit=100&includefield=00081030&includefield=00080061&includefield=00201206&includefield=00201208" + filters + (nm.isEmpty() ? "" : "&fuzzymatching=true");
         final String plain = "/studies?limit=100" + filters;
         status.setText(ts.size() == 1 ? "Searching " + ts.get(0).name + "…" : "Searching " + ts.size() + " servers…");
@@ -392,6 +393,14 @@ public class PacsActivity extends BaseActivity {
                 final StringBuilder errs = new StringBuilder();
                 for (Store.Profile p : ts) {
                     try {
+                        if (DimseLink.is(p)) {
+                            for (DimseLink.Hit hh : DimseLink.search(p, fnm, fid, fdt, fmo, 100)) {
+                                Result r = new Result();
+                                r.p = p; r.uid = hh.uid; r.name = hh.name; r.id = hh.id; r.date = hh.date; r.mods = hh.mods; r.desc = hh.desc; r.count = hh.count;
+                                res.add(r);
+                            }
+                            continue;
+                        }
                         byte[] d;
                         try { d = json(p, p.base() + query); }
                         catch (DicomWeb.HttpErr e) { if (e.code == 400) d = json(p, p.base() + plain); else throw e; }

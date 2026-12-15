@@ -181,7 +181,7 @@ final class DeskPacs extends JFrame {
         l.add(lab("Name")); l.add(nm);
         l.add(lab("Institution")); l.add(inst);
         l.add(lab("DICOMweb address")); l.add(url);
-        l.add(DeskUi.label("The DICOMweb root, e.g. https://host/dicom-web. For Orthanc: http://host:8042/dicom-web", 12, DeskUi.SUB));
+        l.add(DeskUi.label("<html>DICOMweb root, e.g. https://host/dicom-web (Orthanc: http://host:8042/dicom-web).<br>Classic DICOM: dicom://PACS_AE@host:port, e.g. dicom://ORTHANC@192.168.1.10:4242. Our AE title is INSULA (change: ?calling=MYAE). If the PACS lacks C-GET, add &amp;retrieve=move&amp;rxport=11112 and register this computer on the PACS.</html>", 12, DeskUi.SUB));
         l.add(lab("Sign-in")); l.add(auth);
         l.add(userL); l.add(user);
         l.add(secretL); l.add(secret);
@@ -225,7 +225,7 @@ final class DeskPacs extends JFrame {
             if (w != 0) return;
             String u = url.getText().trim();
             if (nm.getText().trim().isEmpty()) { DeskUi.info(this, "Name needed", "Give this profile a name."); continue; }
-            if (!u.startsWith("http://") && !u.startsWith("https://")) { DeskUi.info(this, "Address", "Start the address with https:// (or http:// on a local network)."); continue; }
+            if (!u.startsWith("http://") && !u.startsWith("https://") && !u.toLowerCase(Locale.ROOT).startsWith("dicom://")) { DeskUi.info(this, "Address", "Start the address with https:// (or http:// on a local network), or dicom://AE@host:port for classic DICOM."); continue; }
             p.name = nm.getText().trim();
             p.institution = inst.getText().trim();
             p.url = u;
@@ -286,6 +286,14 @@ final class DeskPacs extends JFrame {
             StringBuilder errs = new StringBuilder();
             for (Store.Profile p : ts) {
                 try {
+                    if (DimseLink.is(p)) {
+                        for (DimseLink.Hit h : DimseLink.search(p, nm, id, dt, mo, 100)) {
+                            Result r = new Result();
+                            r.p = p; r.uid = h.uid; r.name = h.name; r.id = h.id; r.date = h.date; r.mods = h.mods; r.desc = h.desc; r.count = h.count;
+                            res.add(r);
+                        }
+                        continue;
+                    }
                     byte[] d;
                     try { d = DicomWeb.json(p, p.base() + query); }
                     catch (DicomWeb.HttpErr e) { if (e.code == 400) d = DicomWeb.json(p, p.base() + plain); else throw e; }

@@ -124,6 +124,19 @@ aes_zip() {
   $JAVA -cp "$CP" com.insula.dicomviewer.AesZipTest "$WORK/aes" && python3 $T/python/check_aes_zip.py "$WORK/aes"
 }
 step "Password-protected ZIP (AES-256) opens in another program" aes_zip
+dimse() {
+  python3 -c "import pynetdicom" 2>/dev/null || pip install --quiet pynetdicom 2>/dev/null || pip install --quiet --break-system-packages pynetdicom || return 1
+  rm -rf "$WORK/dimse"; mkdir -p "$WORK/dimse"
+  python3 $T/python/make_mixed_series.py "$WORK/dimse/src" > /dev/null || return 1
+  python3 $T/python/mock_dimse.py 8811 MOCKPACS "$WORK/dimse/src" "$WORK/dimse/stored" 8812 > "$WORK/dimse/pacs.log" 2>&1 &
+  local pid=$!
+  for i in $(seq 1 30); do grep -q ready "$WORK/dimse/pacs.log" 2>/dev/null && break; sleep 0.5; done
+  $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.DimseTest 8811 8812 "$WORK/dimse/src" "$WORK/dimse/stored" "$WORK/dimse/work"
+  local rc=$?
+  kill $pid 2>/dev/null
+  return $rc
+}
+step "Classic DICOM networking (C-ECHO, C-FIND, C-GET, C-MOVE, C-STORE) against pynetdicom" dimse
 step "PACS: sending (STOW-RS) and error messages" with_server $T/python/mock_stow.py com.insula.dicomviewer.PacsSendTest
 
 echo; echo "=== Summary ==="

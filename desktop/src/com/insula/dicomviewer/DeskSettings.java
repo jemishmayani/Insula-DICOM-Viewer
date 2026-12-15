@@ -182,6 +182,27 @@ final class DeskSettings {
                 int np = Store.profiles(null).size();
                 c.add(row("server", "PACS servers", np == 0 ? "No servers yet. Add one for each institution." : np + " server" + (np == 1 ? "" : "s") + " configured", () -> { d.dispose(); DeskPacs.open(parent); }));
                 c.add(note(Notices.HTTP.brief + " Passwords and tokens are stored encrypted on this computer."));
+                c.add(DeskUi.heading("Receive images (classic DICOM)"));
+                c.add(note("Lets a PACS (C-MOVE) or a modality send images straight into the library. Register this computer on the PACS with the AE title, its address, and the port below. Plain DICOM is unencrypted: use it only on the hospital network."));
+                JTextField ae = DeskUi.field("INSULA");
+                ae.setText(p().getString("scp_ae", "INSULA"));
+                ae.setColumns(12);
+                JTextField port = DeskUi.field("11112");
+                port.setText(String.valueOf(p().getInt("scp_port", 11112)));
+                port.setColumns(6);
+                JLabel state = DeskUi.label(DeskScp.status(), 12.5f, DeskUi.SUB);
+                c.add(DeskUi.settingRow("AE title of this computer", "At most 16 characters, usually capitals.", ae));
+                c.add(DeskUi.settingRow("Port", "11112 is the usual choice; below 1024 needs administrator rights on Mac and Linux.", port));
+                c.add(DeskUi.settingRow("Receive images", null, new DeskUi.Toggle(p().getBoolean("scp_on", false), on -> {
+                    String a2 = ae.getText().trim().toUpperCase(Locale.ROOT);
+                    int pt;
+                    try { pt = Integer.parseInt(port.getText().trim()); } catch (NumberFormatException e) { pt = 11112; }
+                    if (a2.isEmpty() || a2.length() > 16) a2 = "INSULA";
+                    p().edit().putString("scp_ae", a2).putInt("scp_port", pt).putBoolean("scp_on", on).apply();
+                    String err = DeskScp.apply();
+                    state.setText(err != null ? err : DeskScp.status());
+                })));
+                c.add(state);
                 break;
             }
             case "Backup and transfer": {

@@ -41,6 +41,7 @@ final class Stow {
     private Stow() { }
 
     static Result send(Store.Profile p, List<File> files, Control ctl, Library.Progress prog) {
+        if (DimseLink.is(p)) return DimseLink.send(p, files, ctl, prog);
         Result r = new Result();
         List<File> batch = new ArrayList<>();
         long size = 0;

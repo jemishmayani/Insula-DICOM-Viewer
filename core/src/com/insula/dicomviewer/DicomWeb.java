@@ -101,6 +101,7 @@ public final class DicomWeb {
 
     /** Tries the address, then common DICOMweb paths. Returns {workingBase or null, message}. */
     static String[] probe(Store.Profile t) {
+        if (DimseLink.is(t)) return DimseLink.probe(t);
         String base = t.base();
         String first;
         try {

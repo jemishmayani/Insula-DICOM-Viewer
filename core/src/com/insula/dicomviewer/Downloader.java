@@ -218,6 +218,7 @@ final class Downloader {
 
     /** Runs the whole download. Returns null on success or an error message. */
     String run(final Listener l) {
+        if (DimseLink.is(p)) return DimseLink.download(p, studyUid, stats, this, l);
         final Thread ticker = new Thread("insula-dl-progress") {
             public void run() {
                 while (!isInterrupted()) {

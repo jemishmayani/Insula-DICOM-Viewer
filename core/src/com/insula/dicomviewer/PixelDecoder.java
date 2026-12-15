@@ -33,8 +33,9 @@ public final class PixelDecoder {
         boolean fromJpegRgb = false;
 
         if (pe.fragments != null) {
-            byte[] comp = frameBytes(ds, pe, frame, nFrames);
             String ts = ds.transferSyntax;
+            boolean video = ts.startsWith("1.2.840.10008.1.2.4.10");   // one stream for all frames
+            byte[] comp = video ? null : frameBytes(ds, pe, frame, nFrames);
             if (ts.equals(Dicom.TS_RLE)) {
                 comps = Rle.decode(comp, n, spp, ba);
             } else if (ts.equals("1.2.840.10008.1.2.4.57") || ts.equals("1.2.840.10008.1.2.4.70")) {
@@ -60,8 +61,11 @@ public final class PixelDecoder {
             } else if (ts.startsWith("1.2.840.10008.1.2.4.20")) {
                 throw new Exception("HTJ2K (High-Throughput JPEG 2000) isn't supported yet. Ask the sender to export as JPEG 2000 or uncompressed, "
                         + "or convert the files on a computer (for example: gdcmconv --raw in.dcm out.dcm) and import them again.");
-            } else if (ts.startsWith("1.2.840.10008.1.2.4.10")) {
-                throw new Exception("This is a video (" + Dicom.tsName(ts) + "). Insula can't play MPEG or H.264 DICOM video yet; export it from the sending system as images.");
+            } else if (video) {
+                int[] f = videoFrame(ds, pe, ts, cols, rows, frame, nFrames);
+                r.rgb = true; r.pix = f; r.w = cols; r.h = rows;
+                r.computeRange();
+                return r;
             } else if (ts.startsWith("1.2.840.10008.1.2.4.8")) {
                 throw new Exception("Compression not supported yet: " + Dicom.tsName(ts));
             } else if (JpegDct.precisionOf(comp) == 12 || ts.equals("1.2.840.10008.1.2.4.51")) {
@@ -234,6 +238,31 @@ public final class PixelDecoder {
             lut[i] = v;
         }
         return lut;
+    }
+
+    /** Decoded videos, by SOP Instance UID (the last two), so each frame doesn't decode the whole video again. */
+    static final java.util.LinkedHashMap<String, int[][]> VIDEOS = new java.util.LinkedHashMap<String, int[][]>(4, 0.75f, true) {
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, int[][]> e) { return size() > 2; }
+    };
+
+    static int[] videoFrame(Dicom.DataSet ds, Dicom.Element pe, String ts, int w, int h, int frame, int nFrames) throws Exception {
+        String key = ds.str(0x00080018) + "|" + ds.buf.length;
+        int[][] frames;
+        synchronized (VIDEOS) { frames = VIDEOS.get(key); }
+        if (frames == null) {
+            String fmt = ts.equals("1.2.840.10008.1.2.4.100") || ts.equals("1.2.840.10008.1.2.4.101") ? "mpeg2video"
+                    : ts.equals("1.2.840.10008.1.2.4.107") || ts.equals("1.2.840.10008.1.2.4.108") ? "hevc" : "h264";
+            if (fmt.equals("mpeg2video")) fmt = "mpegvideo";   // the demuxer's name
+            byte[] stream = concat(ds.buf, pe.fragments.subList(1, pe.fragments.size()));
+            frames = Platform.get().decodeVideo(stream, fmt, w, h, Math.max(1, nFrames));
+            if (frames == null) {
+                String help = Platform.get().videoHelp();
+                throw new Exception("This is a video (" + Dicom.tsName(ts) + "). " + (help != null ? help : "Insula on a phone can't play MPEG or H.264 DICOM video yet; open it on a computer, or export it from the sending system as images."));
+            }
+            if (frames.length == 0) throw new Exception("The video couldn't be decoded (no frames).");
+            synchronized (VIDEOS) { VIDEOS.put(key, frames); }
+        }
+        return frames[Math.min(frames.length - 1, Math.max(0, frame))].clone();
     }
 
     static byte[] frameBytes(Dicom.DataSet ds, Dicom.Element pe, int frame, int nFrames) throws Exception {

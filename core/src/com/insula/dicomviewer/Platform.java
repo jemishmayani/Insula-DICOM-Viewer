@@ -45,4 +45,13 @@ public abstract class Platform {
 
     /** Wraps ARGB pixels in the platform's image type (Android Bitmap, desktop BufferedImage). */
     public abstract Object makeImage(int[] argb, int w, int h);
+
+    /**
+     * Decodes a compressed video stream (MPEG-2, H.264, HEVC) into RGB frames (0xRRGGBB per pixel, w × h each), using
+     * a decoder the platform has. Default: none (null). The computer uses ffmpeg when it's installed.
+     */
+    public int[][] decodeVideo(byte[] stream, String format, int w, int h, int maxFrames) throws Exception { return null; }
+
+    /** A short note on how to enable video decoding on this platform, or null. */
+    public String videoHelp() { return null; }
 }

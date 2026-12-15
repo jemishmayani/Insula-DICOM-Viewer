@@ -12,7 +12,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import javax.crypto.Cipher;
@@ -124,6 +126,39 @@ final class DeskPlatform extends Platform {
             c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, all, 0, 12));
             return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
         } catch (Exception e) { return ""; }
+    }
+
+    // ---------------- video (ffmpeg) ----------------
+    static volatile String ffmpeg;
+    static volatile boolean ffmpegLooked;
+
+    /** ffmpeg on the PATH or in the usual places (Homebrew, C:\\ffmpeg), or null. */
+    static String ffmpeg() {
+        if (ffmpegLooked) return ffmpeg;
+        String exe = isWindows() ? "ffmpeg.exe" : "ffmpeg";
+        List<String> dirs = new ArrayList<>();
+        String path = System.getenv("PATH");
+        if (path != null) for (String d : path.split(File.pathSeparator)) dirs.add(d);
+        dirs.add("/opt/homebrew/bin"); dirs.add("/usr/local/bin"); dirs.add("/usr/bin");
+        dirs.add("C:\\ffmpeg\\bin"); dirs.add(System.getenv("ProgramFiles") + "\\ffmpeg\\bin");
+        String local = System.getenv("LOCALAPPDATA");
+        if (local != null) dirs.add(local + "\\Microsoft\\WinGet\\Links");
+        for (String d : dirs) {
+            if (d == null) continue;
+            File f = new File(d, exe);
+            if (f.isFile() && f.canExecute()) { ffmpeg = f.getAbsolutePath(); break; }
+        }
+        ffmpegLooked = true;
+        return ffmpeg;
+    }
+
+    @Override public String videoHelp() {
+        return "Insula plays DICOM video with ffmpeg, which isn't installed on this computer. Install it (Windows: winget install ffmpeg; Mac: brew install ffmpeg; Linux: your package manager), then open the video again.";
+    }
+
+    @Override public int[][] decodeVideo(byte[] stream, String format, int w, int h, int maxFrames) throws Exception {
+        String ff = ffmpeg();
+        return ff == null ? null : Ffmpeg.decode(ff, stream, format, w, h, maxFrames);
     }
 
     public Object makeImage(int[] argb, int w, int h) {

@@ -37,4 +37,10 @@ public class TestPlatform extends Platform {
     public String decrypt(String s) { return s == null || !s.startsWith("t:") ? "" : new String(B64.decode(s.substring(2)), java.nio.charset.StandardCharsets.UTF_8); }
 
     public Object makeImage(int[] argb, int w, int h) { return argb; }
+
+    /** Video through the system's ffmpeg when -Dffmpeg=path is given (VideoTest). */
+    @Override public int[][] decodeVideo(byte[] stream, String format, int w, int h, int maxFrames) throws Exception {
+        String ff = System.getProperty("ffmpeg");
+        return ff == null ? null : Ffmpeg.decode(ff, stream, format, w, h, maxFrames);
+    }
 }

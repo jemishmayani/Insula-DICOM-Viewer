@@ -924,14 +924,62 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
 
     void captureMenu() {
         if (vol == null) return;
-        String[] items = {"Save image to this phone", "Share image", "Add image to the study", "Add a 36-view rotation series to the study", "Export 3D model for printing (STL)"};
+        String[] items = {"Save image to this phone", "Share image", "Add image to the study", "Add a 36-view rotation series to the study", "Export 3D model for printing (STL)",
+                "Video: add this view as a keyframe" + (keys.isEmpty() ? "" : " (" + keys.size() + " so far)"), keys.isEmpty() ? "Video: a full turn (AVI)" : "Video from the keyframes (AVI)", "Video: clear keyframes"};
+        if (keys.isEmpty()) items = java.util.Arrays.copyOf(items, 7);
         new AlertDialog.Builder(this).setTitle("Capture").setItems(items, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 if (w == 3) { rotationSeries(); return; }
                 if (w == 4) { exportStl(); return; }
+                if (w == 5) { keys.add(Movie.key(st.cam)); Ui.toast(VrtActivity.this, keys.size() == 1 ? "Keyframe 1. Turn or zoom and add more; the video moves smoothly between them." : "Keyframe " + keys.size() + "."); return; }
+                if (w == 6) { saveVideo(); return; }
+                if (w == 7) { keys.clear(); Ui.toast(VrtActivity.this, "Keyframes cleared."); return; }
                 capture(w == 0 ? TAG_SAVE : w == 1 ? TAG_SHARE : TAG_STUDY);
             }
         }).show();
+    }
+
+    final java.util.List<Movie.Key> keys = new java.util.ArrayList<>();
+
+    /** Renders the keyframe animation (or a full turn) on the processor and shares it as an MJPEG AVI. */
+    void saveVideo() {
+        final java.util.List<Movie.Key> ks = new java.util.ArrayList<>(keys);
+        if (ks.isEmpty()) ks.add(Movie.key(st.cam));
+        final int fps = 20;
+        final int n = Movie.frames(ks.size(), ks.size() == 1 ? 6 : 3, fps);
+        int w0 = Math.min(512, Math.max(256, viewW())) & ~1;
+        final int w = w0, hh = Math.round(w0 * viewH() / (float) Math.max(1, viewW())) & ~1;
+        final VrtState snap = VrtState.fromJson(safeJson(st));
+        final File out = new File(Library.exportDir, "Insula 3D video.avi");
+        showBusy("Rendering the video…");
+        worker.submit(new Runnable() {
+            public void run() {
+                String err = null;
+                try {
+                    Movie.Avi avi = new Movie.Avi(out, w, hh, fps);
+                    android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(w, hh, android.graphics.Bitmap.Config.ARGB_8888);
+                    for (int i = 0; i < n; i++) {
+                        final int fi = i;
+                        if (i % 5 == 0) h.post(new Runnable() { public void run() { showBusy("Rendering frame " + (fi + 1) + " of " + n + "…"); } });
+                        Movie.at(ks, i, n, snap.cam);
+                        int[] px = new CpuVrt(vol, snap).render(w, hh, 1.0);
+                        bm.setPixels(px, 0, w, 0, 0, w, hh);
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, bo);
+                        avi.add(bo.toByteArray());
+                    }
+                    avi.close();
+                } catch (Exception e) { err = Ui.friendly(e); }
+                final String fe = err;
+                h.post(new Runnable() {
+                    public void run() {
+                        showBusy(null);
+                        if (fe != null) { Ui.toast(VrtActivity.this, fe); return; }
+                        share(out, "video/x-msvideo");
+                    }
+                });
+            }
+        });
     }
 
     /** The tissues shown (not faint ones), minus cuts and clipping, as an STL surface in mm, at half detail on a phone. */

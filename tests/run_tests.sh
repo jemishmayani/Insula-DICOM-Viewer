@@ -149,6 +149,16 @@ fusion() {
   $JAVA -Dwork="$WORK" -Dsamples="$WORK/fusion" -cp "$CP" com.insula.dicomviewer.FusionTest
 }
 step "PET/CT fusion: colour, transparency, SUV probe, MPR planes" fusion
+movie() {
+  $JAVA -Djava.awt.headless=true -cp "$CP" com.insula.dicomviewer.MovieTest "$WORK/test.avi" || return 1
+  if command -v ffprobe > /dev/null; then
+    local r=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,nb_read_frames -of csv=p=0 "$WORK/test.avi")
+    echo "   ffprobe: $r"
+    [ "$r" = "mjpeg,30" ] || return 1
+    echo "   PASS ffprobe decodes all 30 frames of the AVI"
+  fi
+}
+step "3D video: keyframe paths and AVI (checked with ffprobe)" movie
 step "PACS: sending (STOW-RS) and error messages" with_server $T/python/mock_stow.py com.insula.dicomviewer.PacsSendTest
 
 echo; echo "=== Summary ==="

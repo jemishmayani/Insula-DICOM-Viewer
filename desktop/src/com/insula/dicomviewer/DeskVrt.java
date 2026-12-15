@@ -812,6 +812,13 @@ final class DeskVrt extends JFrame {
         m.add(DeskLibrary.item("Add image to the study", "file", e -> capture(2)));
         m.add(DeskLibrary.item("Add a 36-view rotation series to the study", "orbit", e -> rotationSeries()));
         m.addSeparator();
+        m.add(DeskLibrary.item("Video: add this view as a keyframe" + (keys.isEmpty() ? "" : " (" + keys.size() + " so far)"), "plus", e -> {
+            keys.add(Movie.key(st.cam));
+            DeskUi.toast(this, keys.size() == 1 ? "Keyframe 1. Turn, zoom, or move the view and add more; the video moves smoothly between them. One keyframe makes a full turn." : "Keyframe " + keys.size() + ".");
+        }));
+        if (!keys.isEmpty()) m.add(DeskLibrary.item("Video: clear keyframes", "close", e -> { keys.clear(); DeskUi.toast(this, "Keyframes cleared."); }));
+        m.add(DeskLibrary.item("Save video (AVI)…", "movie", e -> saveVideo()));
+        m.addSeparator();
         m.add(DeskLibrary.item("Export 3D model for printing (STL)…", "export", e -> exportStl()));
         m.show(anchor, anchor.getWidth() - m.getPreferredSize().width, anchor.getHeight());
     }
@@ -888,6 +895,57 @@ final class DeskVrt extends JFrame {
                     ImageIO.write(b, "png", bo);
                     DeskActions.saveBytes(this, bo.toByteArray(), "insula_3d_" + DeskActions.stamp() + ".png");
                 } catch (Exception e) { DeskUi.info(this, "Couldn't save", DeskUi.friendly(e)); }
+            });
+        });
+    }
+
+    final java.util.List<Movie.Key> keys = new java.util.ArrayList<>();
+
+    /** Renders the keyframe animation (or a full turn) and saves it as an MJPEG AVI. */
+    void saveVideo() {
+        stopSpin();
+        java.util.List<Movie.Key> ks = new java.util.ArrayList<>(keys);
+        if (ks.isEmpty()) ks.add(Movie.key(st.cam));
+        int w0 = DeskUi.choose(this, "Video", ks.size() == 1 ? "A full turn around the patient from this view." : ks.size() + " keyframes, moving smoothly from one to the next.",
+                new String[]{"movie", "movie", "movie"}, ks.size() == 1 ? new String[]{"Quick turn (4 s)", "Smooth turn (8 s)", "Slow turn (12 s)"} : new String[]{"2 s per move", "4 s per move", "6 s per move"});
+        if (w0 < 0) return;
+        double secs = ks.size() == 1 ? new double[]{4, 8, 12}[w0] : new double[]{2, 4, 6}[w0];
+        int fps = 25;
+        int n = Movie.frames(ks.size(), secs, fps);
+        int[] s = captureSize();
+        int vw = s[0] & ~1, vh = s[1] & ~1;
+        busyNow = true;
+        VrtState base = snapshot();
+        File out = new File(Library.exportDir, "Insula 3D video.avi");
+        worker.submit(() -> {
+            String err = null;
+            try (Movie.Avi avi = new Movie.Avi(out, vw, vh, fps)) {
+                java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(vw, vh, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                javax.imageio.ImageWriter jw = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next();
+                javax.imageio.ImageWriteParam pr = jw.getDefaultWriteParam();
+                pr.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+                pr.setCompressionQuality(0.9f);
+                for (int i = 0; i < n; i++) {
+                    if (i % 5 == 0) stage.busy("Rendering frame " + (i + 1) + " of " + n + "…");
+                    Movie.at(ks, i, n, base.cam);
+                    int[] px = new CpuVrt(vol, base).render(vw, vh, 1.0);
+                    bi.setRGB(0, 0, vw, vh, px, 0, vw);
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    try (javax.imageio.stream.ImageOutputStream ios = javax.imageio.ImageIO.createImageOutputStream(bo)) {
+                        jw.setOutput(ios);
+                        jw.write(null, new javax.imageio.IIOImage(bi, null, null), pr);
+                    }
+                    avi.add(bo.toByteArray());
+                }
+                jw.dispose();
+            } catch (Exception e) { err = DeskUi.friendly(e); }
+            String fe = err;
+            DeskActions.ui(() -> {
+                busyNow = false;
+                stage.busy(null);
+                redraw(false);
+                if (fe != null) { DeskUi.info(this, "Couldn't make the video", fe); return; }
+                DeskActions.saveExport(this, out, "Insula 3D video.avi");
             });
         });
     }

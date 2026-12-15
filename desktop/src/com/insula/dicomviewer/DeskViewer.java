@@ -123,14 +123,29 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     static void open(Library.Study s, String seriesUid) {
         DeskViewer v = OPEN.get(s.uid);
         if (v != null && v.isDisplayable()) {
-            v.toFront();
-            v.requestFocus();
+            if (v.getExtendedState() == ICONIFIED) v.setExtendedState(NORMAL);
+            raise(v);
             if (seriesUid != null) { Library.Series se = Library.series(seriesUid); if (se != null && se.parts().size() > 1) se = se.parts().get(0); if (se != null) v.load(v.active, se); }
             return;
         }
         v = new DeskViewer(s, seriesUid);
         OPEN.put(s.uid, v);
         v.setVisible(true);
+        raise(v);
+    }
+
+    /**
+     * Keeps a newly opened viewer in front. The double-click that opened it ends in the library window (the mouse
+     * release and the list taking focus), and on Windows that brought the library back over the new viewer.
+     */
+    static void raise(DeskViewer v) {
+        SwingUtilities.invokeLater(() -> { v.toFront(); v.requestFocus(); });
+        javax.swing.Timer t = new javax.swing.Timer(350, e -> {
+            Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+            if (v.isDisplayable() && (active == null || active == DeskLibrary.instance)) { v.toFront(); v.requestFocus(); }
+        });
+        t.setRepeats(false);
+        t.start();
     }
 
     static void closeFor(Library.Study s) { DeskViewer v = OPEN.remove(s.uid); if (v != null) v.dispose(); }

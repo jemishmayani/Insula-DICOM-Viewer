@@ -684,22 +684,25 @@ final class DeskLibrary extends JFrame {
     }
 
     /** File › Export study set: the selection, an album, or everything. */
-    void exportChosen() {
+    void exportChosen() { exportChosen(this); }
+
+    /** Export a study set; owner: the window the questions appear over (the library, or settings). */
+    void exportChosen(Component owner) {
         List<Library.Study> sel = page == 0 ? studyList.getSelectedValuesList() : Collections.emptyList();
         List<Library.Study> all;
         synchronized (Library.class) { all = new ArrayList<>(Library.studies); }
-        if (all.isEmpty()) { DeskUi.toast(this, "There are no studies to export yet."); return; }
+        if (all.isEmpty()) { DeskUi.toast(owner, "There are no studies to export yet."); return; }
         Map<String, List<String>> albums = Store.albums(null);
         List<String> opts = new ArrayList<>(), icons = new ArrayList<>();
         if (!sel.isEmpty()) { opts.add("The selected " + (sel.size() == 1 ? "study" : sel.size() + " studies")); icons.add("check"); }
         opts.add("All studies (" + all.size() + ")"); icons.add("layers");
         for (String a : albums.keySet()) { opts.add("Album: " + a); icons.add("album"); }
-        int w = DeskUi.choose(this, "Export which studies?", "A study set keeps measurements, key images, and albums.", icons.toArray(new String[0]), opts.toArray(new String[0]));
+        int w = DeskUi.choose(owner, "Export which studies?", "A study set keeps measurements, key images, and albums.", icons.toArray(new String[0]), opts.toArray(new String[0]));
         if (w < 0) return;
         String o = opts.get(w);
-        if (o.startsWith("The selected")) DeskActions.exportStudySet(this, sel, sel.size() == 1 ? (sel.get(0).desc.isEmpty() ? "Study" : sel.get(0).desc) : "Study set");
-        else if (o.startsWith("All")) DeskActions.exportStudySet(this, all, "Insula library");
-        else { String a = o.substring("Album: ".length()); DeskActions.exportStudySet(this, albumStudies(a), a); }
+        if (o.startsWith("The selected")) DeskActions.exportStudySet(owner, sel, sel.size() == 1 ? (sel.get(0).desc.isEmpty() ? "Study" : sel.get(0).desc) : "Study set");
+        else if (o.startsWith("All")) DeskActions.exportStudySet(owner, all, "Insula library");
+        else { String a = o.substring("Album: ".length()); DeskActions.exportStudySet(owner, albumStudies(a), a); }
     }
 
     // ---------------- cells ----------------

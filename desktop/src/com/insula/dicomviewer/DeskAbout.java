@@ -91,9 +91,10 @@ final class DeskAbout {
         c.add(grid);
         c.add(row("copy", "Copy these details", "For bug reports (no patient data)", () -> copy(parent, "App info", appInfo())));
 
-        c.add(DeskUi.heading("Important"));
-        c.add(row("shield", Notices.MEDICAL.title, Notices.MEDICAL.brief, () -> DeskUi.fullNotice(parent, Notices.MEDICAL)));
-        c.add(row("lock", Notices.STORAGE.title, Notices.STORAGE.brief, () -> DeskUi.fullNotice(parent, Notices.STORAGE)));
+        c.add(DeskUi.heading("Policies and notices"));
+        c.add(row("eye", "Privacy policy", "The app collects no data (opens the full policy online)", () -> DeskActions.browse(DOCS + "PRIVACY.md")));
+        c.add(row("file", "Intended use and limitations", "Not a medical device (opens the full document online)", () -> DeskActions.browse(DOCS + "INTENDED_USE.md")));
+        for (Notices.Notice n : Notices.ALL) c.add(row(n == Notices.STORAGE ? "lock" : "shield", n.title, n.brief, () -> DeskUi.fullNotice(parent, n)));
         c.add(DeskUi.heading("Project"));
         c.add(row("export", "Source code", "github.com/" + Updates.REPO, () -> DeskActions.browse(Updates.REPO_URL)));
         c.add(row("download", "All releases", "Every version, for computers and Android", () -> DeskActions.browse(Updates.RELEASES_URL)));

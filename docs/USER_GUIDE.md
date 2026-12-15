@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.19.0*
+*Insula DICOM Viewer 1.20.0*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -271,7 +271,7 @@ Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwis
 
 ### CD and USB
 
-**Export to CD or USB** (study menu in the library) writes a standard DICOM file-set: a DICOMDIR and the images in a DICOM folder, which other viewers and PACS read directly. On Windows it also copies Insula (VIEWER folder, START.BAT, autorun.inf). Burn the folder's contents to the top level of a disc, or copy them to a USB stick. Images are not anonymized. On the phone, the same file-set comes as a ZIP to unzip onto the stick.
+**Export to CD or USB** (study menu in the library) writes a standard DICOM file-set: a DICOMDIR and the images in a DICOM folder, which other viewers and PACS read directly. Its window lists the USB sticks and disc drives that are plugged in (or choose any folder), and lets you pick **Images only** or **Images with Insula viewer** (Windows app: adds a copy of Insula with START.BAT and autorun.inf, so the disc opens on a Windows PC without installing anything). Options: **Remove patient names and IDs** (anonymizes every image; text burned into the pixels stays), the disc name, a README, and opening the folder when done. A bar shows the size against a CD, a DVD, and the free space. Burn the folder's contents to the top level of a disc, or copy them to a USB stick. On the phone, the same file-set comes as a ZIP to unzip onto the stick.
 
 ## 7. Sharing and privacy
 
@@ -357,7 +357,7 @@ The computer app has the same tools as the phone app, arranged for a mouse and k
 
 Useful keys: Up and Down for images, Left and Right for series, Space to play, 1 to 9 for presets (0 for the file's window), T triangulation, L length, A angle, E ellipse, O circle, H freehand, U curve length, G magnifier, K key image, Ctrl+1 to 9 to select a viewport, Ctrl+Z undo, Delete to remove the selected measurement, Ctrl+C to copy the image, Esc to cancel.
 
-**Settings** (the gear in the library, or File › Settings) has sections on the left: Viewer, MPR and 3D, Privacy and safety (Teacher mode, hiding patient details in exports, and the full text of every safety and privacy notice), PACS, Backup and transfer, Storage, Help, and About (what's new, details of this copy, licences).
+**Settings** (the gear in the library, or File › Settings) has sections on the left: Viewer, MPR and 3D, Privacy (Teacher mode, which applies at once, and hiding patient details in exports), PACS, Backup and transfer, Storage, Help, and About (what's new, details of this copy, the privacy policy, intended use, every safety notice, and licences). Settings stay open while you use the windows opened from them (PACS servers, the guide, study sets, transfers), and the library and viewers stay usable meanwhile.
 
 **Exporting.** Export in the toolbar copies the image to paste into a document or message, saves it as PNG or JPEG, makes a PDF of key images, or exports anonymized series and study sets. Study sets and settings files are the same as on the phone, so you can move studies with their measurements between phone and computer.
 

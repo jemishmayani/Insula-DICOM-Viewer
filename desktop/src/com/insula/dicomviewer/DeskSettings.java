@@ -24,14 +24,26 @@ final class DeskSettings {
 
     static KV p() { return DeskActions.prefs(); }
 
-    static final String[] SECTIONS = {"Viewer", "MPR and 3D", "Privacy and safety", "PACS", "Backup and transfer", "Storage", "Help", "About"};
+    static final String[] SECTIONS = {"Viewer", "MPR and 3D", "Privacy", "PACS", "Backup and transfer", "Storage", "Help", "About"};
     static final String[] SECTION_ICONS = {"layers", "cube", "shield", "server", "export", "folder", "book", "info"};
 
     static void open(Component parent) { open(parent, null); }
 
     /** Settings in one window: sections on the left, their settings on the right. section: a name from SECTIONS, or null. */
+    /** The open settings window, if any: opening settings again brings it forward on the asked section. */
+    static JDialog instance;
+    static java.util.function.Consumer<String> show;
+
     static void open(Component parent, String section) {
-        final JDialog d = new JDialog(DeskUi.owner(parent), "Insula settings", Dialog.ModalityType.APPLICATION_MODAL);
+        if (instance != null && instance.isDisplayable()) {
+            if (section != null && show != null) show.accept(section);
+            instance.toFront();
+            return;
+        }
+        // Not modal: guides, the PACS window, notices, and the library stay usable while settings are open, and
+        // nothing opened from here closes it.
+        final JDialog d = new JDialog(DeskUi.owner(parent), "Insula settings", Dialog.ModalityType.MODELESS);
+        instance = d;
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(DeskUi.BAR);
         CardLayout cards = new CardLayout();
@@ -59,7 +71,7 @@ final class DeskSettings {
             items[i] = new SecItem(SECTION_ICONS[i], SECTIONS[i], () -> { for (SecItem x : items) x.setOn(x == items[k]); cards.show(host, SECTIONS[k]); });
             items[i].setAlignmentX(0);
             nav.add(items[i]);
-            JComponent page = page(parent, d, SECTIONS[i], storage);
+            JComponent page = page(d, d, SECTIONS[i], storage);
             JScrollPane sp = DeskUi.scroll(page);
             sp.getViewport().setBackground(DeskUi.BAR);
             sp.setBorder(new EmptyBorder(0, 0, 0, 0));
@@ -74,15 +86,22 @@ final class DeskSettings {
         foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, DeskUi.LINE));
         foot.add(DeskUi.primary("Done", null, e -> d.dispose()));
         root.add(foot, BorderLayout.SOUTH);
-        int start = 0;
-        for (int i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].equalsIgnoreCase(section == null ? "" : section)) start = i;
-        items[start].click.run();
+        show = sec -> { for (int i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].equalsIgnoreCase(sec)) items[i].click.run(); };
+        items[0].click.run();
+        if (section != null) show.accept(section);
         d.setContentPane(root);
         d.getRootPane().registerKeyboardAction(e -> d.dispose(), KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         Rectangle b = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         d.setSize(Math.min(940, b.width - 40), Math.min(700, b.height - 40));
         d.setLocationRelativeTo(DeskUi.owner(parent));
+        d.addWindowListener(new java.awt.event.WindowAdapter() {
+            public void windowClosed(java.awt.event.WindowEvent e) { if (instance == d) { instance = null; show = null; } applyChanges(); }
+        });
         d.setVisible(true);
+    }
+
+    /** Settings that change what other windows show (teacher mode, series panel…) take effect at once. */
+    static void applyChanges() {
         if (DeskLibrary.instance != null) DeskLibrary.instance.refresh();
         for (DeskViewer v : DeskViewer.OPEN.values()) { v.teacher = p().getBoolean("teacher", false); v.updateTitle(); }
     }
@@ -163,24 +182,18 @@ final class DeskSettings {
                 c.add(DeskUi.settingRow("3D view style", "Shown in the four-view layout.", r3));
                 c.add(toggle(DeskGpu.PREF, true, "Use the graphics card (GPU) for 3D VRT", "Tested once in a separate process before use, so a faulty driver can't crash Insula. " + DeskGpu.status()));
                 c.add(toggle("mpr_link_planes", true, "Link plane rotation", "Tilting one crosshair line turns both other planes together. Off: only the plane you drag turns."));
-                c.add(DeskUi.heading("3D VRT"));
-                c.add(noticeRow(parent, Notices.VRT));
                 break;
             }
-            case "Privacy and safety": {
-                c.add(toggle("teacher", false, "Teacher mode", "Hide patient name and IDs on screen, in the library, and in exports, for teaching or presenting."));
+            case "Privacy": {
+                c.add(DeskUi.settingRow("Teacher mode", "Hide patient name and IDs on screen, in the library, and in exports, for teaching or presenting.",
+                        new DeskUi.Toggle(p().getBoolean("teacher", false), on -> { p().edit().putBoolean("teacher", on).apply(); applyChanges(); })));
                 c.add(toggle("hidephi", false, "Hide patient details in exports", "Images and PDFs you save, copy, or share leave out names and IDs."));
-                c.add(DeskUi.heading("Notices"));
-                c.add(note("Short versions of these appear when they matter. Here are the full texts."));
-                for (Notices.Notice n : Notices.ALL) c.add(noticeRow(parent, n));
-                c.add(DeskUi.heading("Online"));
-                c.add(row("eye", "Privacy policy", "The app collects no data", () -> DeskActions.browse(DeskAbout.DOCS + "PRIVACY.md")));
-                c.add(row("file", "Intended use and limitations", "The full document", () -> DeskActions.browse(DeskAbout.DOCS + "INTENDED_USE.md")));
+                c.add(note("The privacy policy, intended use, and the full safety notices are under About."));
                 break;
             }
             case "PACS": {
                 int np = Store.profiles(null).size();
-                c.add(row("server", "PACS servers", np == 0 ? "No servers yet. Add one for each institution." : np + " server" + (np == 1 ? "" : "s") + " configured", () -> { d.dispose(); DeskPacs.open(parent); }));
+                c.add(row("server", "PACS servers", np == 0 ? "No servers yet. Add one for each institution." : np + " server" + (np == 1 ? "" : "s") + " configured", () -> DeskPacs.open(parent)));
                 c.add(note(Notices.HTTP.brief + " Passwords and tokens are stored encrypted on this computer."));
                 c.add(DeskUi.heading("Receive images (classic DICOM)"));
                 c.add(note("Lets a PACS (C-MOVE) or a modality send images straight into the library. Register this computer on the PACS with the AE title, its address, and the port below. Plain DICOM is unencrypted: use it only on the hospital network."));
@@ -208,12 +221,12 @@ final class DeskSettings {
             case "Backup and transfer": {
                 c.add(row("export", "Export settings", "Preferences, albums, PACS servers", () -> exportSettings(parent)));
                 c.add(row("import", "Import settings", "Restore on this computer from a settings file (also from the phone app)", () -> importSettings(parent)));
-                c.add(row("export", "Export study set", "Studies with measurements, key images, albums", () -> { d.dispose(); if (DeskLibrary.instance != null) DeskLibrary.instance.exportChosen(); }));
+                c.add(row("export", "Export study set", "Studies with measurements, key images, albums", () -> { if (DeskLibrary.instance != null) DeskLibrary.instance.exportChosen(parent); }));
                 c.add(row("import", "Import study set", "Add a shared set or restore a backup", () -> {
                     File[] f = DeskActions.openFiles(parent, "Import a study set", false);
-                    if (f.length > 0) { d.dispose(); DeskActions.importFiles(parent, java.util.Arrays.asList(f), () -> { if (DeskLibrary.instance != null) DeskLibrary.instance.refresh(); }); }
+                    if (f.length > 0) { DeskActions.importFiles(parent, java.util.Arrays.asList(f), () -> { if (DeskLibrary.instance != null) DeskLibrary.instance.refresh(); }); }
                 }));
-                c.add(row("download", "Transfers", "What's running now, and the log", () -> { d.dispose(); if (DeskLibrary.instance != null) DeskLibrary.instance.showTransfers(); }));
+                c.add(row("download", "Transfers", "What's running now, and the log", () -> { if (DeskLibrary.instance != null) DeskLibrary.instance.showTransfers(); }));
                 break;
             }
             case "Storage": {
@@ -228,7 +241,6 @@ final class DeskSettings {
                 c.add(head);
                 c.add(DeskUi.heading("Data folder"));
                 c.add(row("folder", "Show the data folder", Library.dir.getAbsolutePath(), () -> DeskActions.reveal(Library.dir)));
-                c.add(noticeRow(parent, Notices.STORAGE));
                 c.add(DeskUi.heading("Remove"));
                 c.add(row("trash", "Delete all studies", "Removes every study and its measurements from this computer", () -> {
                     if (DeskUi.confirm(parent, "Delete all studies", "Delete every study stored in Insula? Measurements on them are removed too. This can't be undone.", "Delete all")) {

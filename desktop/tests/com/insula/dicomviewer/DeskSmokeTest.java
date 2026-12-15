@@ -309,6 +309,23 @@ public final class DeskSmokeTest {
         SwingUtilities.invokeLater(() -> DeskSettings.open(DeskLibrary.instance));
         idle(1200);
         shot("settings");
+        // settings stay open while other windows are used from them
+        SwingUtilities.invokeLater(() -> DeskSettings.open(DeskLibrary.instance, "Help"));
+        idle(500);
+        SwingUtilities.invokeLater(() -> DeskGuide.open(DeskSettings.instance));
+        idle(1000);
+        check(DeskSettings.instance != null && DeskSettings.instance.isShowing(), "settings stay open when the guide opens from them");
+        shot("settings_guide");
+        closeDialogs();
+        idle(300);
+        SwingUtilities.invokeLater(() -> DeskSettings.open(DeskLibrary.instance, "About"));
+        idle(1000);
+        shot("settings_about");
+        closeDialogs();
+        idle(300);
+        SwingUtilities.invokeLater(() -> DeskDisc.open(DeskLibrary.instance, new java.util.ArrayList<>(Library.studies)));
+        idle(1500);
+        shot("export_disc");
         closeDialogs();
         SwingUtilities.invokeLater(() -> DeskGuide.open(DeskLibrary.instance));
         idle(1200);

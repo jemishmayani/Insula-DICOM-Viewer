@@ -270,13 +270,22 @@ final class Spine {
         r.dbgCx = cx; r.dbgCy = cy; r.dbgBy = by; r.dbgProf = sm; r.dbgDiscs = discs;
         List<int[]> segs = new ArrayList<>();
         if (lat.size() >= Math.max(4, discs.size())) {
-            // a vertebra around each peak; boundaries half-way between peaks
-            for (int i = lat.size() - 1; i >= 0; i--) {
-                int c = lat.get(i);
-                int lo = i > 0 ? (lat.get(i - 1) + c) / 2 : Math.max(k0, c - (lat.size() > 1 ? (lat.get(1) - lat.get(0)) / 2 : 5));
-                int hi = i + 1 < lat.size() ? (c + lat.get(i + 1)) / 2 : Math.min(k1, c + (lat.size() > 1 ? (lat.get(i) - lat.get(i - 1)) / 2 : 5));
-                segs.add(new int[]{lo, hi});
+            // A peak (transverse processes, rib necks) lies in the upper part of its vertebra, just below the disc
+            // above it. The disc between two peaks is where the body's bone profile dips, looked for in the lower
+            // two thirds of the gap; without a clear dip it is taken a third of the way up.
+            int nl = lat.size();
+            int[] disc = new int[nl + 1];   // disc[i]: lower boundary of the level at peak i; disc[nl]: top
+            for (int i = 1; i < nl; i++) {
+                int a = lat.get(i - 1), b = lat.get(i), gap = b - a;
+                int lo = a + (int) Math.round(0.15 * gap), hi = a + (int) Math.round(0.65 * gap), bk = a + (int) Math.round(0.35 * gap);
+                double mn = 1e9, edge = Math.min(sm[a], sm[b]);
+                for (int k = lo; k <= hi; k++) if (sm[k] < mn) { mn = sm[k]; bk = k; }
+                disc[i] = mn < edge - 0.03 ? bk : a + (int) Math.round(0.35 * gap);
             }
+            int g0 = nl > 1 ? lat.get(1) - lat.get(0) : (int) Math.round(25 / s), gN = nl > 1 ? lat.get(nl - 1) - lat.get(nl - 2) : g0;
+            disc[0] = Math.max(k0, lat.get(0) - (int) Math.round(0.65 * g0));
+            disc[nl] = Math.min(k1, lat.get(nl - 1) + (int) Math.round(0.35 * gN));
+            for (int i = nl - 1; i >= 0; i--) segs.add(new int[]{disc[i], Math.max(disc[i] + 1, disc[i + 1])});
             r.method = "side";
         } else {
             if (discs.size() < 2) throw new Exception("Too few discs were found to separate the vertebrae.");
@@ -291,7 +300,8 @@ final class Spine {
         for (int[] g : segs) {
             int kc = (g[0] + g[1]) / 2;
             Level lv = new Level();
-            lv.c = new double[]{v.origin[0] + cx[kc] * s, v.origin[1] + by[kc] * s, v.origin[2] + kc * s};
+            double bodyY = bodyCentre(v, g, cx, cy);
+            lv.c = new double[]{v.origin[0] + cx[kc] * s, v.origin[1] + (Double.isNaN(bodyY) ? by[kc] : bodyY) * s, v.origin[2] + kc * s};
             lv.halfH = (g[1] - g[0]) * s / 2;
             r.levels.add(lv);
         }
@@ -310,10 +320,162 @@ final class Spine {
      * end before that; the pelvis and scapula are much bulkier.
      */
     static void findRibs(Vol3D v, Result r, double[] cx, double[] cy, double[] by, int k0, int k1, List<int[]> segs) {
+        ribsByTracking(v, r, cx, cy, by, k0, k1, segs);
         ribsByComponent(v, r, cx, cy, by, k0, k1, segs);
         ribsNearSpine(v, r, cx, cy, by, k0, k1, segs);
         for (Rib b : r.ribs) r.levels.get(b.level).ribs = true;
     }
+
+    /**
+     * Whole ribs, followed one by one: beside each vertebra (30–55 mm to the side, at the rib necks) the tracker
+     * steps 4 mm at a time along the rib, re-centring on the rib's bone in a small disc across its course, out round
+     * the chest wall to the costal cartilage. It is then followed back towards the spine, and the vertebra beside its
+     * inner end is the one it belongs to (a lower rib passing a lumbar transverse process is not taken for its rib).
+     */
+    static void ribsByTracking(Vol3D v, Result r, double[] cx, double[] cy, double[] by, int k0, int k1, List<int[]> segs) {
+        double s = v.sx;
+        for (int li = 0; li < segs.size(); li++) {
+            int[] g = segs.get(li);
+            for (int side = -1; side <= 1; side += 2) {
+                double[] seed = ribSeed(v, cx, cy, g, side, k0, k1);
+                if (seed == null) continue;
+                List<double[]> out = trackRib(v, seed, new double[]{side, 0.35, -0.15}, cx, cy, by, k0, k1, 380);
+                List<double[]> back = trackRib(v, seed, new double[]{-side, -0.2, 0.1}, cx, cy, by, k0, k1, 45);
+                List<double[]> pts = new ArrayList<>();
+                for (int i = back.size() - 1; i >= 1; i--) pts.add(back.get(i));
+                pts.addAll(out);
+                if (pts.size() < 3) continue;
+                double len = 0, maxLat = 0;
+                for (int i = 1; i < pts.size(); i++) len += dist(pts.get(i), pts.get(i - 1)) * s;
+                double[] in = pts.get(0);
+                int kin = Math.max(k0, Math.min(k1, (int) Math.round(in[2])));
+                for (double[] q : pts) maxLat = Math.max(maxLat, Math.abs(q[0] - cx[kin]) * s);
+                if (len < 70 || maxLat < 60) continue;
+                if (Math.abs(in[0] - cx[kin]) * s > 45) continue;          // inner end must be beside the spine
+                double highZ = -1e9;
+                for (double[] q : pts) highZ = Math.max(highZ, q[2]);
+                if ((highZ - in[2]) * s > 12) continue;                      // ribs run down from the spine (an iliac crest runs up)
+                double[] end = pts.get(pts.size() - 1);
+                int kend = Math.max(k0, Math.min(k1, (int) Math.round(end[2])));
+                if ((end[1] - by[kend]) * s > 50) continue;                // and round to the side or front, not back (the pelvis)
+                int level = -1; double bestD = 1e9;
+                for (int i = 0; i < segs.size(); i++) {
+                    int[] h = segs.get(i);
+                    double dz = in[2] < h[0] ? h[0] - in[2] : in[2] > h[1] ? in[2] - h[1] : 0;
+                    if (dz < bestD) { bestD = dz; level = i; }
+                }
+                if (level < 0 || bestD * s > 10) continue;
+                boolean left = side > 0;
+                if (hasRib(r, level, left) || sameAsTraced(r, pts, v)) continue;
+                Rib b = new Rib();
+                b.left = left; b.level = level;
+                b.pts = new float[pts.size() * 3];
+                for (int i = 0; i < pts.size(); i++) {
+                    double[] q = pts.get(i);
+                    b.pts[3 * i] = (float) (v.origin[0] + q[0] * s); b.pts[3 * i + 1] = (float) (v.origin[1] + q[1] * s); b.pts[3 * i + 2] = (float) (v.origin[2] + q[2] * s);
+                }
+                r.ribs.add(b);
+            }
+        }
+    }
+
+    static double dist(double[] a, double[] b) { return Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
+
+    /** True when most of the path runs along a rib already traced (two seeds that found the same rib). */
+    static boolean sameAsTraced(Result r, List<double[]> pts, Vol3D v) {
+        double s = v.sx;
+        for (Rib b : r.ribs) {
+            int near = 0;
+            for (double[] q : pts) {
+                double px = v.origin[0] + q[0] * s, py = v.origin[1] + q[1] * s, pz = v.origin[2] + q[2] * s, best = 1e9;
+                for (int i = 0; i + 2 < b.pts.length; i += 3) {
+                    double d = (b.pts[i] - px) * (b.pts[i] - px) + (b.pts[i + 1] - py) * (b.pts[i + 1] - py) + (b.pts[i + 2] - pz) * (b.pts[i + 2] - pz);
+                    if (d < best) best = d;
+                }
+                if (best < 36) near++;
+            }
+            if (near * 2 > pts.size()) return true;
+        }
+        return false;
+    }
+
+    /** Rib bone beside a level: the bone-richest slice in a box 30–55 mm to one side, from 10 mm in front of the canal to 25 mm behind it. */
+    static double[] ribSeed(Vol3D v, double[] cx, double[] cy, int[] g, int side, int k0, int k1) {
+        double s = v.sx;
+        int nx = v.nx, ny = v.ny, sxy = nx * ny;
+        int bestK = -1, bestN = 0;
+        double[] acc = null;
+        for (int k = Math.max(0, g[0]); k <= Math.min(v.nz - 1, g[1]); k++) {
+            int kc = Math.max(k0, Math.min(k1, k));
+            if (Double.isNaN(cx[kc])) continue;
+            int n = 0; double sx = 0, sy = 0;
+            for (int dx = (int) (30 / s); dx <= (int) (55 / s); dx++) for (int dj = (int) (-10 / s); dj <= (int) (25 / s); dj++) {
+                int i = (int) Math.round(cx[kc]) + side * dx, j = (int) Math.round(cy[kc]) + dj;
+                if (i < 0 || j < 0 || i >= nx || j >= ny) continue;
+                int x = k * sxy + j * nx + i;
+                if (ribBone(v.labels[x], v.hu[x])) { n++; sx += i; sy += j; }
+            }
+            if (n > bestN) { bestN = n; bestK = k; acc = new double[]{sx / n, sy / n, k}; }
+        }
+        return bestN * s * s >= 20 ? acc : null;
+    }
+
+    /**
+     * Follows rib bone from p (voxel coordinates) in direction d0 for at most maxMm: 4 mm steps, each re-centred
+     * (twice) on the rib bone within 6 mm across the course and 2.5 mm along it; up to two steps without bone are
+     * bridged. Stops inside the spine, at the edge of the volume, or when the rib turns back towards the midline in
+     * front (the cartilage).
+     */
+    static List<double[]> trackRib(Vol3D v, double[] p0, double[] d0, double[] cx, double[] cy, double[] by, int k0, int k1, double maxMm) {
+        double s = v.sx, step = 4 / s, rad = 6 / s, half = 2.5 / s;
+        int nx = v.nx, ny = v.ny, nz = v.nz, sxy = nx * ny;
+        List<double[]> out = new ArrayList<>();
+        double[] p = p0.clone(), d = norm(d0.clone());
+        out.add(p.clone());
+        int miss = 0;
+        double len = 0, side = Math.signum(d0[0]);
+        while (len < maxMm) {
+            double[] q = {p[0] + d[0] * step, p[1] + d[1] * step, p[2] + d[2] * step};
+            double[] c = null;
+            for (int it = 0; it < 2; it++) {
+                int n = 0; double ax = 0, ay = 0, az = 0;
+                int r0 = (int) Math.ceil(rad);
+                for (int k = (int) q[2] - r0; k <= (int) q[2] + r0 + 1; k++) for (int j = (int) q[1] - r0; j <= (int) q[1] + r0 + 1; j++) for (int i = (int) q[0] - r0; i <= (int) q[0] + r0 + 1; i++) {
+                    if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue;
+                    double ex = i - q[0], ey = j - q[1], ez = k - q[2], along = ex * d[0] + ey * d[1] + ez * d[2];
+                    if (Math.abs(along) > half) continue;
+                    double px = ex - along * d[0], py = ey - along * d[1], pz = ez - along * d[2];
+                    if (px * px + py * py + pz * pz > rad * rad) continue;
+                    int x = k * sxy + j * nx + i;
+                    if (!ribBone(v.labels[x], v.hu[x])) continue;
+                    if (inSpine(i, j, k, cx, cy, by, k0, k1, 18 / s)) continue;
+                    n++; ax += i; ay += j; az += k;
+                }
+                if (n * s * s * s < 12) { c = null; break; }
+                c = new double[]{ax / n, ay / n, az / n};
+                q = c;
+            }
+            if (q[0] < 1 || q[1] < 1 || q[2] < 1 || q[0] >= nx - 2 || q[1] >= ny - 2 || q[2] >= nz - 2) break;
+            if (c == null) {
+                if (++miss > 2) break;
+                p = q; len += 4;
+                continue;
+            }
+            miss = 0;
+            double[] nd = norm(new double[]{c[0] - p[0], c[1] - p[1], c[2] - p[2]});
+            // the rib bends smoothly; a sudden turn means it jumped to other bone
+            if (nd[0] * d[0] + nd[1] * d[1] + nd[2] * d[2] < 0.5) break;
+            d = norm(new double[]{0.5 * d[0] + 0.5 * nd[0], 0.5 * d[1] + 0.5 * nd[1], 0.5 * d[2] + 0.5 * nd[2]});
+            len += dist(c, p) * s;
+            p = c;
+            out.add(p.clone());
+            int kc = Math.max(k0, Math.min(k1, (int) Math.round(p[2])));
+            if (!Double.isNaN(cx[kc]) && maxMm > 100 && (p[0] - cx[kc]) * side * s < 25 && (p[1] - by[kc]) * s < -40) break;   // reached the front
+        }
+        return out;
+    }
+
+    static double[] norm(double[] a) { double l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); if (l > 0) { a[0] /= l; a[1] /= l; a[2] /= l; } return a; }
 
     static boolean hasRib(Result r, int level, boolean left) { for (Rib b : r.ribs) if (b.level == level && b.left == left) return true; return false; }
 
@@ -655,6 +817,10 @@ final class Spine {
             int lo = segs.get(i)[0], hi = segs.get(i)[1];
             if (k >= lo && k <= hi) return i - 0.5 + (hi - k) / (double) Math.max(1, hi - lo);
         }
+        // just above the top level or below the bottom one: carry the level height on
+        int[] top = segs.get(0), bot = segs.get(segs.size() - 1);
+        if (k > top[1]) return -0.5 - (k - top[1]) / (double) Math.max(1, top[1] - top[0]);
+        if (k < bot[0]) return segs.size() - 0.5 + (bot[0] - k) / (double) Math.max(1, bot[1] - bot[0]);
         return Double.NaN;
     }
 
@@ -666,12 +832,8 @@ final class Spine {
     static int carina(Vol3D v, Result r, double[] cx, double[] by, List<int[]> segs) {
         double s = v.sx;
         int nx = v.nx, ny = v.ny, sxy = nx * ny;
-        int xr = (int) Math.round(30 / s), yA = (int) Math.round(90 / s), yB = (int) Math.round(15 / s);
-        int minArea = Math.max(2, (int) Math.round(20 / (s * s)));
-        int[] comps = new int[v.nz];
-        java.util.Arrays.fill(comps, -1);
-        byte[] mark = new byte[sxy];
-        int[] stack = new int[sxy];
+        int xr = (int) Math.round(35 / s), yA = (int) Math.round(90 / s), yB = (int) Math.round(10 / s), grow = Math.max(1, (int) Math.round(3 / s));
+        double px2 = s * s;
         // the trachea runs above the top of the canal track (often just past it): carry the last position on
         cx = cx.clone(); by = by.clone();
         int first = -1, last = -1;
@@ -679,38 +841,120 @@ final class Spine {
         if (first < 0) return -1;
         for (int k = last + 1; k < v.nz; k++) { cx[k] = cx[last]; by[k] = by[last]; }
         for (int k = 0; k < first; k++) { cx[k] = cx[first]; by[k] = by[first]; }
-        for (int k = 0; k < v.nz; k++) {
-            if (Double.isNaN(cx[k]) || Double.isNaN(by[k])) continue;
+        // Follow the trachea down from the top: a round air tube in front of the spine. Each slice keeps the air
+        // pieces that overlap it (slightly widened); where two pieces of bronchus size overlap it for 4 mm, that is
+        // the carina. Lung apices and the oesophagus lie beside it and never overlap it, so they don't count.
+        int[] lab = new int[sxy], stack = new int[sxy];
+        boolean[] tr = null;
+        int splitRun = 0, splitTop = -1, singles = 0, tcx = 0, tcy = 0;
+        int need = Math.max(2, (int) Math.round(4 / s));
+        for (int k = v.nz - 1; k >= 0; k--) {
             int ic = (int) Math.round(cx[k]), jb = (int) Math.round(by[k]);
-            java.util.Arrays.fill(mark, (byte) 0);
-            for (int j = Math.max(0, jb - yA); j <= Math.min(ny - 1, jb - yB); j++)
-                for (int i = Math.max(0, ic - xr); i <= Math.min(nx - 1, ic + xr); i++) if (v.hu[k * sxy + j * nx + i] < -850) mark[j * nx + i] = 1;
-            int n = 0;
+            java.util.Arrays.fill(lab, 0);
+            int j0 = Math.max(0, jb - yA), j1 = Math.min(ny - 1, jb - yB), i0 = Math.max(0, ic - xr), i1 = Math.min(nx - 1, ic + xr);
+            for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) if (v.hu[k * sxy + j * nx + i] < -850) lab[j * nx + i] = -1;
+            List<int[]> comps = new ArrayList<>();   // {label, area px, overlaps trachea, w, h}
+            int id = 0;
             for (int y0 = 0; y0 < sxy; y0++) {
-                if (mark[y0] != 1) continue;
-                int cnt = 0, sp = 1;
-                stack[0] = y0; mark[y0] = 2;
+                if (lab[y0] != -1) continue;
+                id++;
+                int cnt = 0, sp = 1, ov = 0, mnI = nx, mxI = 0, mnJ = ny, mxJ = 0;
+                long sI = 0, sJ = 0;
+                stack[0] = y0; lab[y0] = id;
                 while (sp > 0) {
-                    int yy = stack[--sp], yi = yy % nx;
-                    cnt++;
+                    int yy = stack[--sp], yi = yy % nx, yj = yy / nx;
+                    cnt++; sI += yi; sJ += yj;
+                    if (tr != null && tr[yy]) ov++;
+                    mnI = Math.min(mnI, yi); mxI = Math.max(mxI, yi); mnJ = Math.min(mnJ, yj); mxJ = Math.max(mxJ, yj);
                     int[] nb = {yy - 1, yy + 1, yy - nx, yy + nx};
-                    for (int z : nb) if (z >= 0 && z < sxy && mark[z] == 1 && Math.abs(z % nx - yi) <= 1) { mark[z] = 2; stack[sp++] = z; }
+                    for (int z : nb) if (z >= 0 && z < sxy && lab[z] == -1 && Math.abs(z % nx - yi) <= 1) { lab[z] = id; stack[sp++] = z; }
                 }
-                if (cnt >= minArea) n++;
+                comps.add(new int[]{id, cnt, ov, mxI - mnI + 1, mxJ - mnJ + 1, (int) (sI / cnt), (int) (sJ / cnt)});
             }
-            comps[k] = n;
-        }
-        int need = Math.max(2, (int) Math.round(4 / s)), above = Math.max(2, (int) Math.round(10 / s));
-        for (int k = v.nz - 1 - above; k >= need; k--) {
-            boolean split = true, single = true;
-            for (int t = 0; t < need; t++) if (comps[k - t] != 2) split = false;
-            for (int t = 1; t <= above; t++) if (comps[k + t] != 1) single = false;
-            if (split && single) {
-                if (DEBUG) System.out.println("carina at z=" + Math.round(v.origin[2] + k * s));
-                return k;
+            if (tr == null) {
+                // a trachea to start from: one round tube of 80-600 mm2
+                int[] t = null;
+                for (int[] c : comps) {
+                    double area = c[1] * px2, asp = Math.max(c[3], c[4]) / (double) Math.min(c[3], c[4]);
+                    if (area >= 80 && area <= 600 && asp < 2.2) { if (t != null) { t = null; break; } t = c; }
+                }
+                if (t != null) { tr = mask(lab, t[0], grow, nx, ny); singles = 1; tcx = t[5]; tcy = t[6]; }
+                continue;
+            }
+            // pieces over the trachea: bronchus-sized and close to its centre (a lung apex touching it is neither)
+            List<int[]> on = new ArrayList<>();
+            int[] main = null;
+            for (int[] c : comps) {
+                if (c[2] == 0 || c[1] * px2 < 12) continue;
+                if (main == null || c[2] > main[2]) main = c;
+                if (c[1] * px2 <= 450 && Math.hypot(c[5] - tcx, c[6] - tcy) * s <= 22) on.add(c);
+            }
+            if (main == null) { tr = null; splitRun = 0; continue; }       // lost it: look for it again
+            boolean split = false;
+            if (on.size() >= 2 && singles * s >= 10) {
+                // two of them on either side of the trachea's centre line
+                int[] a1 = on.get(0), a2 = on.get(1);
+                split = (a1[5] - tcx) * (a2[5] - tcx) < 0 || Math.abs(a1[5] - a2[5]) * s >= 8;
+            }
+            if (split) {
+                if (splitRun++ == 0) splitTop = k;
+                if (splitRun >= need) {
+                    if (DEBUG) System.out.println("carina at z=" + Math.round(v.origin[2] + splitTop * s));
+                    return splitTop;
+                }
+                boolean[] nt = new boolean[sxy];
+                for (int[] c : on) { boolean[] m = mask(lab, c[0], grow, nx, ny); for (int q = 0; q < sxy; q++) if (m[q]) nt[q] = true; }
+                tr = nt;
+            } else {
+                splitRun = 0;
+                if (main[1] * px2 > 700) { tr = null; continue; }           // merged with lung: start again lower down
+                singles++;
+                tr = mask(lab, main[0], grow, nx, ny);
+                tcx = main[5]; tcy = main[6];
             }
         }
         return -1;
+    }
+
+    /** The pixels of one labelled piece, widened by g pixels. */
+    static boolean[] mask(int[] lab, int id, int g, int nx, int ny) {
+        boolean[] m = new boolean[nx * ny];
+        for (int q = 0; q < lab.length; q++) {
+            if (lab[q] != id) continue;
+            int qi = q % nx, qj = q / nx;
+            for (int dj = -g; dj <= g; dj++) for (int di = -g; di <= g; di++) {
+                int i = qi + di, j = qj + dj;
+                if (i >= 0 && j >= 0 && i < nx && j < ny) m[j * nx + i] = true;
+            }
+        }
+        return m;
+    }
+
+    /**
+     * Front-to-back middle of the vertebral body on the level's middle slices: from the canal forwards along the
+     * midline, the body starts at the first bone and ends where bone stops (marrow included, gaps of 2 mm bridged).
+     * The median over the slices, or NaN. Contrast-filled vessels touching the body are not bone, so they don't count.
+     */
+    static double bodyCentre(Vol3D v, int[] g, double[] cx, double[] cy) {
+        double s = v.sx;
+        int nx = v.nx, ny = v.ny, sxy = nx * ny, gap = Math.max(1, (int) Math.round(2 / s));
+        List<Double> mids = new ArrayList<>();
+        int q = (g[1] - g[0]) / 4;
+        for (int k = g[0] + q; k <= g[1] - q; k++) {
+            if (k < 0 || k >= v.nz || Double.isNaN(cx[k]) || Double.isNaN(cy[k])) continue;
+            int i = (int) Math.round(cx[k]), j = (int) Math.round(cy[k]), front = -1, back = -1, miss = 0;
+            if (i < 0 || i >= nx) continue;
+            for (int t = 1; t <= (int) (70 / s) && j - t >= 0; t++) {
+                int x = k * sxy + (j - t) * nx + i;
+                boolean b = bone(v.labels[x]);
+                if (back < 0) { if (b) back = j - t; else if (t * s > 25) break; continue; }
+                if (b) { front = j - t; miss = 0; } else if (++miss > gap) break;
+            }
+            if (back >= 0 && front >= 0 && (back - front) * s >= 15) mids.add((back + front) / 2.0);
+        }
+        if (mids.isEmpty()) return Double.NaN;
+        Collections.sort(mids);
+        return mids.get(mids.size() / 2);
     }
 
     /** Width (mm) of the bone across the body centre row at a level's middle. */
@@ -815,8 +1059,8 @@ final class Spine {
             double[] d = {lv.c[0] - pos[0], lv.c[1] - pos[1], lv.c[2] - pos[2]};
             double dist = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
             // the body as a box of 30 × 30 mm by its height: how far it reaches along the plane's normal
-            double reach = Math.abs(n[2]) * lv.halfH + (Math.abs(n[0]) + Math.abs(n[1])) * 15 + half;
-            if (Math.abs(dist) > reach) continue;
+            double reach = Math.abs(n[2]) * lv.halfH + (Math.abs(n[0]) + Math.abs(n[1])) * 15 + (Math.abs(n[2]) > 0.9 ? 0 : half);
+            if (Math.abs(dist) > reach || (Math.abs(n[2]) > 0.9 && dist == -reach)) continue;   // a slice on a boundary belongs to one level
             double x = (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / colSp, y = (d[0] * w[0] + d[1] * w[1] + d[2] * w[2]) / rowSp;
             out.add(new Object[]{(float) x, (float) y, lv.name, Boolean.TRUE});
         }

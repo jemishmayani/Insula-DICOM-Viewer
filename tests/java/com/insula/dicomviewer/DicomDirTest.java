@@ -19,5 +19,32 @@ public class DicomDirTest {
         out.mkdirs();
         int n = DicomDir.write(files, out, "Insula test", null);
         System.out.println("   wrote " + n + " files and DICOMDIR (" + new File(out, "DICOMDIR").length() + " bytes)");
+        // the same set anonymized (Export to CD or USB › Remove patient names and IDs)
+        File anon = new File(a[1] + "-anon");
+        anon.mkdirs();
+        int na = DicomDir.write(files, anon, "Insula test", null, true);
+        List<File> written = new ArrayList<>();
+        collect(new File(anon, "DICOM"), written);
+        int named = 0;
+        for (File f : written) {
+            Dicom.DataSet ds = Dicom.parse(Library.readFile(f));
+            String pn = ds.str(0x00100010);
+            if (!pn.isEmpty() && !pn.equals("ANONYMOUS")) named++;
+        }
+        byte[] dir = Library.readFile(new File(anon, "DICOMDIR"));
+        boolean dirClean = true;
+        for (File f : files) {
+            String pn = Dicom.parse(Library.readFile(f)).str(0x00100010);
+            if (pn.length() >= 4 && new String(dir, "ISO-8859-1").contains(pn)) dirClean = false;
+        }
+        boolean ok = na == n && written.size() == n && named == 0 && dirClean;
+        System.out.println("   " + (ok ? "PASS" : "FAIL") + " anonymized file-set: " + na + " files, " + named + " still named, DICOMDIR " + (dirClean ? "without" : "WITH") + " patient names");
+        if (!ok) System.exit(1);
+    }
+
+    static void collect(File d, List<File> out) {
+        File[] l = d.listFiles();
+        if (l == null) return;
+        for (File f : l) if (f.isDirectory()) collect(f, out); else out.add(f);
     }
 }

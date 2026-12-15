@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.20.0
+**Spine and rib labels**
+- **Ribs are followed along their whole length**, from beside the spine round the chest wall to the cartilage, so a rib is labelled wherever it crosses an axial, coronal, sagittal or MPR image, front and back. Each rib belongs to the vertebra at its inner end
+- **Vertebra labels sit in the middle of the body** on coronal and sagittal images: each level now runs from disc to disc, and the label is centred front to back on the body (a vessel lying against it no longer pushes it forward). An axial image on the line between two levels shows one label, not two
+- The carina is found by following the trachea down, so the lung apices beside it are no longer taken for the bronchi
+
+**Export to CD or USB (computer)**
+- A new export window: pick a USB stick or disc drive that Insula finds, or any folder; choose **images only** or **images with the Insula viewer** (Windows); optionally **remove patient names and IDs**, name the disc, and leave out the README. A bar shows the size against a CD, a DVD and the free space before anything is written
+
+**Settings and windows (computer)**
+- Settings no longer close when you open something from them (PACS servers, the guide, study sets, transfers), and the library and viewers stay usable while settings are open
+- The privacy policy, intended use, and the safety notices moved to About, out of the way of the settings you use; Privacy now holds just teacher mode and hiding patient details. Teacher mode applies at once
+- Opening a study keeps its viewer in front; the library window no longer jumps back over it
+
 ## 1.19.0
 - **Computer: the viewer toolbar no longer flickers** between labelled and icon-only buttons at some window widths (seen on Windows). It now settles on one or the other at every width
 - **HTJ2K (High-Throughput JPEG 2000)** images open on the computer and the phone: lossless, lossless RPCL, and lossy (transfer syntaxes .201, .202, .203), any bit depth, signed or unsigned, grey or colour. The PACS receiver and downloads accept HTJ2K too

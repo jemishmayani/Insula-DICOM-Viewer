@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.19.0. Last updated 15 December 2026.*
+*Insula DICOM Viewer 1.20.0. Last updated 15 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -204,15 +204,19 @@ Reference-software versions are pinned in `tests/requirements.txt`.
 
 **Sending (STOW-RS) and PACS errors.** `PacsSendTest` against a mock server: 25 images in batches, 2 refused and reported; wrong password, server without STOW-RS, and a stopped send keep every file for Retry; 401, 403, 406, 500, and a silent server give the right messages.
 
-**Spine and rib labels (Beta).** Checked visually on three CT scans (no ground-truth labels are available for them), at the app's working resolution (2.2–2.7 mm voxels):
+**Spine and rib labels (Beta).** Checked visually on three CT scans (no ground-truth labels are available for them), at the app's working resolution (2.2–2.7 mm voxels), with full-resolution sagittal images for the level boundaries:
 
-| Scan | Vertebrae | How levels were separated | Numbering |
+| Scan | Vertebrae | Ribs | Numbering |
 |---|---|---|---|
-| Non-contrast chest CT, 2.5 mm slices | 9 (T6–L2) | Rib necks and transverse processes (8 peaks) | Last rib-bearing vertebra (T12); the carina falls at the T5/T6 disc, which agrees |
-| Cardiac CTA (chest and upper abdomen) | 13 (C7–T12) | Rib necks and transverse processes (13 peaks) | First rib-bearing vertebra (T1); the carina falls at the T4/T5 disc, which agrees. Before 1.19 this scan was numbered two levels too low (T7 at the pulmonary artery) |
-| Abdominal aortic aneurysm CTA | 9 (T9–L5), heights 25–36 mm | Discs | Last rib-bearing vertebra (T12), unchanged from 1.18 |
+| Non-contrast chest CT, 2.5 mm slices (thoracic inlet to upper abdomen) | 9 (T1–T9) | 14 traced, the longest 290–310 mm (spine to cartilage) | From the carina (found at the bronchi, checked on the axial images) as the T4/T5 disc; the scan's top lies at the lung apices, at T1, which agrees |
+| Cardiac CTA (neck to upper abdomen) | 13 (T1–L1) | 17 traced; rib-bearing T1–T12, none on L1 | Last rib-bearing vertebra (T12); the carina (checked on the axial images) falls at the T5/T6 disc, which agrees |
+| Abdominal aortic aneurysm CTA | 9 (T9–L5), heights 25–36 mm | 7, on T9–T12 | Last rib-bearing vertebra (T12), unchanged |
 
-Before 1.19, on the chest CT the upper thorax merged into one 160 mm "vertebra" (its thin discs blur away on 2.5 mm slices) and the cardiac CTA was found as C4–T1 only. Limits: three scans is far too few to know the error rate; the short 11th and 12th ribs are sometimes missed (the carina check catches a miscount of two or more levels, not one); transitional anatomy and extra or missing ribs shift the count; partial spines without ribs, sacrum, or carina are marked "?" or not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
+Level boundaries were compared with the discs on full-resolution sagittal images: the labels sit inside the bodies, front to back and top to bottom (before 1.20 they sat in the upper part of each body, and could be pushed in front of it by a contrast-filled vessel). Rib labels appear only where a rib crosses the image at least 4 cm from the midline.
+
+History: in 1.19.0 the carina detector could take the lung apices beside the trachea for the bronchi (on both chest scans), and with ribs traced only near the spine the chest CT was numbered from a guessed last rib. Before 1.19, the upper chest merged into one 160 mm "vertebra" and the cardiac CTA was numbered two levels too low.
+
+Limits: three scans is far too few to know the error rate; the short 11th and 12th ribs are sometimes missed; transitional anatomy and extra or missing ribs shift the count; partial spines without ribs, sacrum, or carina are marked "?" or not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
 
 **MPR in the viewer.** Reformatted planes report patient positions, so reference lines, triangulation, and spine labels work across them (checked on the aneurysm CTA: axial, coronal, and sagittal reference lines meet at the same point).
 
@@ -245,6 +249,8 @@ Before 1.19, on the chest CT the upper thorax merged into one 160 mm "vertebra" 
 **DSA magic mask** (`DsaTest`, synthetic run with contrast from frame 7 and movement from frame 15): picks frame 1 (before the contrast) and the 2.5 / −1.5 pixel shift for a moved frame, leaving a clean background; no shift for an unmoved frame.
 
 **3D video** (`MovieTest`): the camera path starts and ends exactly on the keyframes, moves smoothly, and is a proper rotation at every frame; one keyframe makes a full turn; ffprobe decodes all 30 frames of the AVI.
+
+**Export to CD or USB, anonymized** (`DicomDirTest`): the same file-set written with "Remove patient names and IDs" has every image named ANONYMOUS and no original patient name in its DICOMDIR.
 
 **DICOM video** (`VideoTest`, H.264 and MPEG-2 made with ffmpeg and wrapped as DICOM): frames 1, 8, and 16 decode with the moving square in the right place (error 0 of 255).
 

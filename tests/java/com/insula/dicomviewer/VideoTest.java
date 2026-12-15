@@ -14,7 +14,8 @@ public class VideoTest {
     static void check(boolean ok, String what) { System.out.println((ok ? "   PASS " : "   FAIL ") + what); if (!ok) fails++; }
 
     public static void main(String[] a) throws Exception {
-        for (String name : new String[]{"h264", "mpeg2video"}) {
+        for (String name : new String[]{"h264", "mpeg2video", "hevc"}) {
+            if (!new File(a[0], name + ".dcm").isFile()) { System.out.println("   SKIP " + name + " (no sample)"); continue; }
             Dicom.DataSet ds = Dicom.parse(Library.readFile(new File(a[0], name + ".dcm")));
             boolean ok = true;
             int worst = 0;

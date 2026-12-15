@@ -14,9 +14,14 @@ W, H, N = 96, 64, 24
 raw = bytearray()
 for k in range(N):
     f = np.full((H, W, 3), 40, np.uint8); f[20:44, 4 * k:4 * k + 16] = 255; raw += f.tobytes()
-for codec, fmt, ts in [("libx264", "h264", "1.2.840.10008.1.2.4.102"), ("mpeg2video", "mpeg2video", "1.2.840.10008.1.2.4.100")]:
+encoders = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+todo = [("libx264", "h264", "1.2.840.10008.1.2.4.102"), ("mpeg2video", "mpeg2video", "1.2.840.10008.1.2.4.100")]
+if "libx265" in encoders: todo.append(("libx265", "hevc", "1.2.840.10008.1.2.4.107"))
+for codec, fmt, ts in todo:
     args = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", "25", "-i", "pipe:0"]
-    args += (["-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high", "-crf", "12"] if codec == "libx264" else ["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-q:v", "2"])
+    if codec == "libx264": args += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high", "-crf", "12"]
+    elif codec == "libx265": args += ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-x265-params", "log-level=error:crf=12"]
+    else: args += ["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-q:v", "2"]
     args += ["-f", fmt, "pipe:1"]
     stream = subprocess.run(args, input=bytes(raw), capture_output=True, check=True).stdout
     meta = FileMetaDataset(); meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.77.1.4.1"  # Video Photographic

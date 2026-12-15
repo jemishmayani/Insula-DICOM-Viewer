@@ -168,7 +168,7 @@ step "3D video: keyframe paths and AVI (checked with ffprobe)" movie
 video() {
   if ! command -v ffmpeg > /dev/null; then echo "   SKIP ffmpeg isn't installed"; return 0; fi
   python3 $T/python/make_video_dicom.py "$WORK/video" > /dev/null || return 1
-  $JAVA -Dffmpeg="$(command -v ffmpeg)" -cp "$CP" com.insula.dicomviewer.VideoTest "$WORK/video"
+  $JAVA -Dffmpeg="$(command -v ffmpeg)" -cp "$CP" com.insula.dicomviewer.VideoTest "$WORK/video" && $JAVA -cp "$CP" com.insula.dicomviewer.VideoUnitsTest "$WORK/video"
 }
 step "DICOM video (H.264, MPEG-2) through ffmpeg" video
 step "PACS: sending (STOW-RS) and error messages" with_server $T/python/mock_stow.py com.insula.dicomviewer.PacsSendTest

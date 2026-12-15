@@ -243,10 +243,13 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         quickRow = q;
         qItem(q, "panel", "sidebar", "Panel", "Show or hide the series panel", e -> setPanel(!panelShown));
         split(q, "layout", "lay4", "Layout", "Viewports: pick rows and columns (up to 4 × 4)", null, this::layoutPopup);
-        qItem(q, "prevf", "prevframe", "Back", "Previous frame (comma)", e -> frameStep(-1));
-        split(q, "play", "movie", "Movie", "Play the series (Space). Arrow: speed, loop or rock, frame by frame", e -> setLoop(!loop), this::movieMenu);
+        // Playback: Back, Movie (with its speed arrow), and Next in one shared box, each keeping its own border.
+        JPanel pg = playGroup();
+        qItem(pg, "prevf", "prevframe", "Back", "Previous frame (comma)", e -> frameStep(-1));
+        split(pg, "play", "movie", "Movie", "Play the series (Space). Arrow: speed, loop or rock, frame by frame", e -> setLoop(!loop), this::movieMenu);
         ((Split) quick.get("play")).value = () -> { DeskView v = av(); return recordedSpeed && v != null && v.prov != null && Dsa.timed(v.prov) ? "Rec" : String.valueOf(fps); };
-        qItem(q, "nextf", "nextframe", "Next", "Next frame (full stop)", e -> frameStep(1));
+        qItem(pg, "nextf", "nextframe", "Next", "Next frame (full stop)", e -> frameStep(1));
+        q.add(pg);
         q.add(sep());
         qItem(q, "scroll", "layers", "Stack", "Left button scrolls through images (S)", e -> selectTool(DeskView.T_SCROLL));
         split(q, "window", "brightness", "WL", "Left button sets window level and width (W). The right button always does. Arrow: presets", e -> selectTool(DeskView.T_WL), this::wlMenu);
@@ -282,6 +285,25 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         };
         s.setPreferredSize(new Dimension(9, 54));
         return s;
+    }
+
+    /** An outlined, darker box that holds the playback buttons together. */
+    static JPanel playGroup() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)) {
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create();
+                DeskUi.aa(g);
+                java.awt.geom.RoundRectangle2D r = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, 16, 16);
+                g.setColor(new Color(0x1C1C1F));
+                g.fill(r);
+                g.setColor(new Color(0x46464C));
+                g.draw(r);
+                g.dispose();
+            }
+        };
+        p.setOpaque(false);
+        p.setBorder(new EmptyBorder(1, 2, 1, 2));
+        return p;
     }
 
     void qItem(JPanel q, String key, String icon, String label, String tip, ActionListener a) {
@@ -329,7 +351,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         public Dimension getPreferredSize() {
             if (compact) return new Dimension(42 + (hasMain ? ARROW : ARROW - 4), 54);
             int tw = text == null ? 0 : getFontMetrics(getFont()).stringWidth(text);
-            return new Dimension(Math.max(44, tw + 15) + (hasMain ? ARROW + 1 : ARROW - 5), 54);
+            return new Dimension(Math.max(42, tw + 14) + (hasMain ? ARROW : ARROW - 5), 54);
         }
         protected void paintComponent(Graphics g0) {
             Graphics2D c = (Graphics2D) g0.create();

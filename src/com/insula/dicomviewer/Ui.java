@@ -128,6 +128,170 @@ final class Ui {
     }
 
     /** Round icon tool button; long-press shows its name. */
+    /**
+     * A sheet that rises from the bottom of the screen: rounded top corners, a grab handle, a title with a close
+     * button, and content that scrolls when it's taller than the screen allows.
+     */
+    static android.app.Dialog sheet(Context c, String title, View content) {
+        final android.app.Dialog d = new android.app.Dialog(c);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout root = col(c);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(CARD);
+        float r = dp(c, 20);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        root.setBackground(bg);
+        root.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 16));
+        View handle = new View(c);
+        handle.setBackground(rounded(0xFF5A5A60, dp(c, 3)));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(dp(c, 40), dp(c, 4));
+        hl.gravity = Gravity.CENTER_HORIZONTAL;
+        hl.bottomMargin = dp(c, 6);
+        root.addView(handle, hl);
+        LinearLayout head = row(c);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = text(c, title, 19, TEXT);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView x = iconView(c, "close", 22, SUB);
+        x.setPadding(dp(c, 10), dp(c, 10), dp(c, 10), dp(c, 10));
+        x.setBackground(ripple(rounded(0x00000000, dp(c, 20))));
+        x.setContentDescription("Close");
+        x.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { d.dismiss(); } });
+        head.addView(x);
+        root.addView(head);
+        ScrollView sv = new ScrollView(c);
+        sv.addView(content);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        d.setContentView(root);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setGravity(Gravity.BOTTOM);
+            int sw = c.getResources().getDisplayMetrics().widthPixels;
+            w.setLayout(Math.min(sw, dp(c, 560)), -2);
+            w.getAttributes().windowAnimations = android.R.style.Animation_InputMethod;
+        }
+        return d;
+    }
+
+    // ---------------- grouped menus (the viewer's More panel) ----------------
+    /**
+     * A titled group of compact rows on a rounded card. Tapping the title folds the card away; the choice is kept
+     * (pref "menu_open_<key>"), so the groups you don't use stay out of the way.
+     */
+    static LinearLayout menuGroup(final Context c, LinearLayout parent, String title, final String key, boolean defaultOpen) {
+        final boolean open = prefs(c).getBoolean("menu_open_" + key, defaultOpen);
+        LinearLayout head = row(c);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(c, 4), dp(c, 14), dp(c, 2), dp(c, 6));
+        TextView t = text(c, title.toUpperCase(java.util.Locale.ROOT), 12, SUB);
+        t.setLetterSpacing(0.08f);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        final ImageView chev = iconView(c, open ? "chevronu" : "chevron", 16, SUB);
+        head.addView(chev);
+        head.setBackground(ripple(rounded(0x00000000, dp(c, 8))));
+        parent.addView(head);
+        final LinearLayout card = col(c);
+        card.setBackground(rounded(0xFF2A2A2E, dp(c, 14)));
+        card.setPadding(dp(c, 12), dp(c, 2), dp(c, 8), dp(c, 2));
+        card.setVisibility(open ? View.VISIBLE : View.GONE);
+        parent.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        head.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean now = card.getVisibility() != View.VISIBLE;
+                card.setVisibility(now ? View.VISIBLE : View.GONE);
+                chev.setImageDrawable(new Icons(now ? "chevronu" : "chevron", SUB));
+                prefs(c).edit().putBoolean("menu_open_" + key, now).apply();
+            }
+        });
+        return card;
+    }
+
+    static void menuSep(Context c, LinearLayout card) {
+        if (card.getChildCount() == 0) return;
+        View v = new View(c);
+        v.setBackgroundColor(0xFF3A3A3F);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1) / 2 + 1));
+        lp.leftMargin = dp(c, 36);
+        card.addView(v, lp);
+    }
+
+    /** A compact switch row inside a menu group. */
+    static Switch menuSwitch(Context c, LinearLayout card, String icon, String label, boolean on, CompoundButton.OnCheckedChangeListener l) {
+        menuSep(c, card);
+        LinearLayout r = row(c);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(c, 6), 0, dp(c, 6));
+        r.addView(iconView(c, icon, 20, SUB));
+        TextView t = text(c, label, 15, TEXT);
+        t.setPadding(dp(c, 16), 0, dp(c, 8), 0);
+        r.addView(t, wrapWeight(1));
+        final Switch s = new Switch(c);
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new ColorStateList(st, new int[]{ACCENT, 0xFFEEEEEE}));
+        s.setTrackTintList(new ColorStateList(st, new int[]{0xFF1E5A8C, 0xFF5A5A5E}));
+        s.setChecked(on);
+        s.setOnCheckedChangeListener(l);
+        r.addView(s);
+        r.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { s.toggle(); } });
+        card.addView(r);
+        return s;
+    }
+
+    /** A compact action row inside a menu group, with an optional hint on the right. */
+    static TextView menuAction(Context c, LinearLayout card, String icon, String label, String hint, View.OnClickListener l) {
+        menuSep(c, card);
+        LinearLayout r = row(c);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(c, 13), dp(c, 4), dp(c, 13));
+        r.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), null, new ColorDrawable(0xFFFFFFFF)));
+        r.addView(iconView(c, icon, 20, SUB));
+        TextView t = text(c, label, 15, TEXT);
+        t.setPadding(dp(c, 16), 0, dp(c, 8), 0);
+        r.addView(t, wrapWeight(1));
+        if (hint != null) r.addView(text(c, hint, 13, SUB));
+        r.addView(iconView(c, "chevronr", 14, 0xFF6A6A70));
+        r.setOnClickListener(l);
+        card.addView(r);
+        return t;
+    }
+
+    /** A grid of square shortcuts (icon above a short label), perRow to a row, all the same size. */
+    static void menuGrid(Context c, LinearLayout parent, int perRow, String[][] items, View.OnClickListener[] ls) {
+        LinearLayout r = null;
+        for (int i = 0; i < items.length; i++) {
+            if (i % perRow == 0) { r = row(c); parent.addView(r); }
+            LinearLayout t = col(c);
+            t.setGravity(Gravity.CENTER);
+            t.setBackground(ripple(rounded(0xFF2A2A2E, dp(c, 14))));
+            t.addView(iconView(c, items[i][0], 22, TEXT));
+            TextView l = text(c, items[i][1], 12, SUB);
+            l.setGravity(Gravity.CENTER);
+            l.setMaxLines(2);
+            l.setPadding(dp(c, 2), dp(c, 6), dp(c, 2), 0);
+            t.addView(l, new LinearLayout.LayoutParams(-1, -2));
+            t.setOnClickListener(ls[i]);
+            tooltip(t, items[i][1]);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 76), 1);
+            lp.setMargins(dp(c, 3), dp(c, 3), dp(c, 3), dp(c, 3));
+            r.addView(t, lp);
+        }
+        int rest = items.length % perRow;
+        if (rest != 0) for (int k = rest; k < perRow; k++) r.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
+    }
+
+    /** A sub-heading inside a sheet or menu card, with an optional one-line explanation under it. */
+    static void sheetSection(Context c, LinearLayout parent, String title, String sub) {
+        TextView t = text(c, title.toUpperCase(java.util.Locale.ROOT), 12, SUB);
+        t.setLetterSpacing(0.08f);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setPadding(dp(c, 2), dp(c, 14), 0, sub == null ? dp(c, 8) : 0);
+        parent.addView(t);
+        if (sub != null) { TextView s2 = text(c, sub, 13, 0xFF8E8E93); s2.setPadding(dp(c, 2), dp(c, 2), 0, dp(c, 8)); parent.addView(s2); }
+    }
+
     static final int TOOL_FILL = 0xFF2E2E32, TOOL_EDGE = 0xFF55555C;
 
     /** The outlined box of a bottom-bar tool (icon above label), the same on every screen; blue while on. */

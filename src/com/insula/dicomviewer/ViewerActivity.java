@@ -294,63 +294,116 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         views[k] = v; ports[k] = port; headers[k] = hdr;
     }
 
+    /**
+     * The More panel: shortcuts at the top, then short groups (Image, Show on images, Viewports and playback,
+     * Measure, Privacy) on cards. Each group folds away from its title, and the choice is remembered.
+     */
     void buildDrawer() {
         LinearLayout c = drawer.content;
+        c.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 20));
         LinearLayout hdr = Ui.row(this);
-        hdr.addView(Ui.spacer(this));
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(this, "More", 20, Ui.TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setPadding(Ui.dp(this, 4), 0, 0, 0);
+        hdr.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         hdr.addView(Ui.icon(this, "close", new View.OnClickListener() { public void onClick(View v) { drawer.close(); } }));
         c.addView(hdr);
 
-        c.addView(Ui.heading(this, "This study"));
-        Ui.actionRow(this, c, "smart", "Quick tools for this study", new View.OnClickListener() { public void onClick(View v) { drawer.close(); showSmart(); } });
-        Ui.actionRow(this, c, "quality", "Study quality", new View.OnClickListener() { public void onClick(View v) { drawer.close(); SmartUi.showQuality(ViewerActivity.this, activeSeries()); } });
-        c.addView(Ui.heading(this, "Viewports"));
-        linkSwitch = Ui.switchRow(this, c, "link", "Link", link, new CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton b, boolean on) { link = on; if (on) syncFrom(views[active]); updateQuick(); }
-        });
-        Ui.actionRow(this, c, "align", "Align linked viewports here", new View.OnClickListener() { public void onClick(View v) { drawer.close(); alignHere(); } });
-        loopSwitch = Ui.switchRow(this, c, "loop", "Loop", false, new CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton b, boolean on) { loop = on; h.removeCallbacks(cine); if (on) h.post(cine); updateQuick(); }
-        });
-        Ui.switchRow(this, c, "speed", "Recorded speed when the file has it", recordedSpeed, new CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton b, boolean on) { recordedSpeed = on; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", on).apply(); }
-        });
-        c.addView(Ui.divider(this));
+        // Shortcuts
+        final boolean docs = study != null && !DocSummary.nonImage(study).isEmpty();
+        List<String[]> items = new ArrayList<>();
+        List<View.OnClickListener> acts = new ArrayList<>();
+        items.add(new String[]{"smart", "Quick tools"}); acts.add(new View.OnClickListener() { public void onClick(View v) { drawer.close(); showSmart(); } });
+        items.add(new String[]{"orbit", "3D VRT"}); acts.add(new View.OnClickListener() { public void onClick(View v) { drawer.close(); vrt(activeSeries()); } });
+        items.add(new String[]{"layers", "Spine labels"}); acts.add(new View.OnClickListener() { public void onClick(View v) { drawer.close(); spineMenu(); } });
+        items.add(new String[]{"tags", "DICOM tags"}); acts.add(new View.OnClickListener() { public void onClick(View v) { drawer.close(); tags(); } });
+        items.add(new String[]{"quality", "Study quality"}); acts.add(new View.OnClickListener() { public void onClick(View v) { drawer.close(); SmartUi.showQuality(ViewerActivity.this, activeSeries()); } });
+        items.add(new String[]{"server", "Send to PACS"}); acts.add(new View.OnClickListener() { public void onClick(View v) { drawer.close(); Library.Series se = activeSeries(); if (se != null) MainActivity.sendToPacs(ViewerActivity.this, se.images, "series"); } });
+        if (docs) { items.add(new String[]{"report", "Reports"}); acts.add(new View.OnClickListener() { public void onClick(View v) { drawer.close(); showDocs(DocSummary.nonImage(study)); } }); }
+        items.add(new String[]{"book", "Guide"}); acts.add(new View.OnClickListener() { public void onClick(View v) { drawer.close(); startActivity(new Intent(ViewerActivity.this, GuideActivity.class)); } });
+        LinearLayout grid = Ui.col(this);
+        grid.setPadding(0, Ui.dp(this, 8), 0, 0);
+        Ui.menuGrid(this, grid, 4, items.toArray(new String[0][]), acts.toArray(new View.OnClickListener[0]));
+        c.addView(grid);
 
-        c.addView(Ui.heading(this, "Layouts"));
-        layoutSeg = new Ui.Segmented(this, LAYOUT_ICONS, new Ui.Segmented.OnPick() { public void pick(int i) { applyLayout(i); } });
-        c.addView(layoutSeg.view);
-
-        c.addView(Ui.heading(this, "Image"));
+        // Image
+        LinearLayout img = Ui.menuGroup(this, c, "Image", "image", true);
         LinearLayout chips = Ui.row(this);
-        chips.addView(Ui.tile(this, "sliders", "Presets", new View.OnClickListener() { public void onClick(View v) { presets(); } }));
-        chips.addView(Ui.tile(this, "contrast", "Invert", new View.OnClickListener() { public void onClick(View v) { DicomView d = views[active]; d.invert = !d.invert; d.render(); d.invalidate(); } }));
-        chips.addView(Ui.tile(this, "rotate", "Rotate", new View.OnClickListener() { public void onClick(View v) { DicomView d = views[active]; d.rot = (d.rot + 90) % 360; d.invalidate(); } }));
-        chips.addView(Ui.tile(this, "fliph", "Flip H", new View.OnClickListener() { public void onClick(View v) { DicomView d = views[active]; d.flipH = !d.flipH; d.invalidate(); } }));
-        chips.addView(Ui.tile(this, "flipv", "Flip V", new View.OnClickListener() { public void onClick(View v) { DicomView d = views[active]; d.flipV = !d.flipV; d.invalidate(); } }));
-        c.addView(Ui.hscroll(this, chips));
-        c.addView(new View(this), new LinearLayout.LayoutParams(1, Ui.dp(this, 10)));
-        c.addView(Ui.divider(this));
+        chips.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        String[][] it = {{"contrast", "Invert"}, {"rotate", "Rotate 90°"}, {"fliph", "Flip H"}, {"flipv", "Flip V"}};
+        View.OnClickListener[] il = {
+                new View.OnClickListener() { public void onClick(View v) { DicomView d = views[active]; d.invert = !d.invert; d.render(); d.invalidate(); } },
+                new View.OnClickListener() { public void onClick(View v) { DicomView d = views[active]; d.rot = (d.rot + 90) % 360; d.invalidate(); } },
+                new View.OnClickListener() { public void onClick(View v) { DicomView d = views[active]; d.flipH = !d.flipH; d.invalidate(); } },
+                new View.OnClickListener() { public void onClick(View v) { DicomView d = views[active]; d.flipV = !d.flipV; d.invalidate(); } }};
+        for (int k = 0; k < it.length; k++) {
+            LinearLayout t = Ui.col(this);
+            t.setGravity(Gravity.CENTER);
+            t.setBackground(Ui.toolBox(this, false));
+            t.addView(Ui.iconView(this, it[k][0], 20, Ui.TEXT));
+            TextView l = Ui.text(this, it[k][1], 11, Ui.SUB);
+            l.setGravity(Gravity.CENTER);
+            l.setSingleLine(true);
+            l.setPadding(0, Ui.dp(this, 4), 0, 0);
+            t.addView(l, new LinearLayout.LayoutParams(-1, -2));
+            t.setOnClickListener(il[k]);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1);
+            lp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+            chips.addView(t, lp);
+        }
+        img.addView(chips);
+        Ui.menuAction(this, img, "sliders", "Window presets", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); presets(); } });
+        Ui.menuAction(this, img, "contrast", "Display filter", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); filterMenu(); } });
 
-        Ui.switchRow(this, c, "annotations", "Annotations", showAnn, new CompoundButton.OnCheckedChangeListener() {
+        // Show on images
+        LinearLayout show = Ui.menuGroup(this, c, "Show on images", "show", true);
+        Ui.menuSwitch(this, show, "annotations", "Annotations", showAnn, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { showAnn = on; for (DicomView d : views) { d.showAnnotations = on; d.invalidate(); } }
         });
-        Ui.switchRow(this, c, "ruler", "Measures", showMeas, new CompoundButton.OnCheckedChangeListener() {
+        Ui.menuSwitch(this, show, "ruler", "Measurements", showMeas, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { showMeas = on; for (DicomView d : views) { d.showMeasures = on; d.invalidate(); } }
         });
-        Ui.switchRow(this, c, "crossref", "Cross-references", crossRefs, new CompoundButton.OnCheckedChangeListener() {
+        Ui.menuSwitch(this, show, "crossref", "Reference lines", crossRefs, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { crossRefs = on; updateRefs(); }
         });
-        Ui.switchRow(this, c, "ruler", "Scale bar", Ui.prefs(this).getBoolean("scale_bar", true), new CompoundButton.OnCheckedChangeListener() {
+        Ui.menuSwitch(this, show, "ruler", "Scale bar", Ui.prefs(this).getBoolean("scale_bar", true), new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { Ui.prefs(ViewerActivity.this).edit().putBoolean("scale_bar", on).apply(); for (DicomView d : views) if (d != null) { d.scaleBar = on; d.invalidate(); } }
         });
-        Ui.switchRow(this, c, "layers", "Overlays stored in the file (60xx)", Ui.prefs(this).getBoolean("dicom_overlays", true), new CompoundButton.OnCheckedChangeListener() {
+        Ui.menuSwitch(this, show, "layers", "Overlays in the file", Ui.prefs(this).getBoolean("dicom_overlays", true), new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { Ui.prefs(ViewerActivity.this).edit().putBoolean("dicom_overlays", on).apply(); for (DicomView d : views) if (d != null) { d.showOverlays = on; d.invalidate(); } }
         });
-        Ui.switchRow(this, c, "clean", "Clean view: hide all overlays", clean, new CompoundButton.OnCheckedChangeListener() {
+        Ui.menuSwitch(this, show, "clean", "Clean view (hide all)", clean, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { setClean(on); }
         });
-        Ui.switchRow(this, c, "teacher", "Teacher mode", teacher, new CompoundButton.OnCheckedChangeListener() {
+
+        // Viewports and playback
+        LinearLayout vp = Ui.menuGroup(this, c, "Viewports and playback", "viewports", false);
+        linkSwitch = Ui.menuSwitch(this, vp, "link", "Link scrolling", link, new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { link = on; if (on) syncFrom(views[active]); updateQuick(); }
+        });
+        Ui.menuAction(this, vp, "align", "Align linked viewports here", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); alignHere(); } });
+        loopSwitch = Ui.menuSwitch(this, vp, "loop", "Play (loop)", false, new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { loop = on; h.removeCallbacks(cine); if (on) h.post(cine); updateQuick(); }
+        });
+        Ui.menuSwitch(this, vp, "speed", "Recorded speed when available", recordedSpeed, new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { recordedSpeed = on; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", on).apply(); }
+        });
+        LinearLayout segBox = Ui.col(this);
+        segBox.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 10));
+        layoutSeg = new Ui.Segmented(this, LAYOUT_ICONS, new Ui.Segmented.OnPick() { public void pick(int i) { applyLayout(i); } });
+        segBox.addView(layoutSeg.view);
+        Ui.menuSep(this, vp);
+        vp.addView(segBox);
+
+        // Measure
+        LinearLayout ms = Ui.menuGroup(this, c, "Measure", "measure", false);
+        Ui.menuAction(this, ms, "ellipse", "Time–intensity curve", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); ticCurve(); } });
+        Ui.menuAction(this, ms, "ruler", "Calibrate with a line", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); calibrate(); } });
+
+        // Privacy
+        LinearLayout pv = Ui.menuGroup(this, c, "Privacy", "privacy", false);
+        Ui.menuSwitch(this, pv, "teacher", "Teacher mode (hide names)", teacher, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) {
                 teacher = on;
                 Ui.prefs(ViewerActivity.this).edit().putBoolean("teacher", on).apply();
@@ -358,26 +411,14 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 if (on) Ui.toast(ViewerActivity.this, "Teacher mode hides the patient's name and IDs on screen and in exports.");
             }
         });
-        Ui.actionRow(this, c, "cube", "MPR (3 planes)", new View.OnClickListener() { public void onClick(View v) { drawer.close(); mpr(activeSeries()); } });
-        Ui.actionRow(this, c, "orbit", "3D VRT (Beta): tissues, cuts, sessions", new View.OnClickListener() { public void onClick(View v) { drawer.close(); vrt(activeSeries()); } });
-        Ui.actionRow(this, c, "tags", "DICOM tags", new View.OnClickListener() { public void onClick(View v) { drawer.close(); tags(); } });
-        Ui.actionRow(this, c, "layers", "Spine and rib labels (Beta)", new View.OnClickListener() { public void onClick(View v) { drawer.close(); spineMenu(); } });
-        Ui.actionRow(this, c, "contrast", "Display filter: smooth, sharpen, edges", new View.OnClickListener() { public void onClick(View v) { drawer.close(); filterMenu(); } });
-        Ui.actionRow(this, c, "ellipse", "Time–intensity curve of a region", new View.OnClickListener() { public void onClick(View v) { drawer.close(); ticCurve(); } });
-        Ui.actionRow(this, c, "ruler", "Calibrate with the selected line", new View.OnClickListener() { public void onClick(View v) { drawer.close(); calibrate(); } });
-        Ui.actionRow(this, c, "server", "Send series to PACS", new View.OnClickListener() { public void onClick(View v) { drawer.close(); Library.Series se = activeSeries(); if (se != null) MainActivity.sendToPacs(ViewerActivity.this, se.images, "series"); } });
-        if (study != null && !DocSummary.nonImage(study).isEmpty())
-            Ui.actionRow(this, c, "report", "Reports and documents", new View.OnClickListener() { public void onClick(View v) { drawer.close(); showDocs(DocSummary.nonImage(study)); } });
-        Ui.actionRow(this, c, "book", "Guide to every tool", new View.OnClickListener() { public void onClick(View v) { drawer.close(); startActivity(new Intent(ViewerActivity.this, GuideActivity.class)); } });
 
-        Button reset = Ui.pill(this, "Reset", "reset", new View.OnClickListener() {
-            public void onClick(View v) {
-                resetAll();
-                drawer.close();
-            }
-        });
+        TextView reset = Ui.text(this, "Reset all views", 15, Ui.VALUE);
+        reset.setGravity(Gravity.CENTER);
+        reset.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
+        reset.setBackground(Ui.toolBox(this, false));
+        reset.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { resetAll(); drawer.close(); } });
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rl.topMargin = Ui.dp(this, 28);
+        rl.topMargin = Ui.dp(this, 20);
         c.addView(reset, rl);
     }
 
@@ -1165,24 +1206,34 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     View buildQuickBar() {
         quick = Ui.row(this);
         quick.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 2));
+        // Viewing
         qItem("smart", "smart", "Smart", new View.OnClickListener() { public void onClick(View v) { showSmart(); } });
         qItem("scroll", "layers", "Scroll", new View.OnClickListener() { public void onClick(View v) { primaryTool = DicomView.T_SCROLL; showPalette(false); } });
         qItem("window", "brightness", "Window", new View.OnClickListener() { public void onClick(View v) { primaryTool = DicomView.T_WL; showPalette(false); } });
+        qItem("presets", "sliders", "Presets", new View.OnClickListener() { public void onClick(View v) { presets(); } });
         qItem("tri", "tri", "Tri", new View.OnClickListener() { public void onClick(View v) {
             primaryTool = Ann.T_TRI; showPalette(false);
             if (visibleCount() < 2) Ui.toast(ViewerActivity.this, "Triangulation: show two or more series of the same scan (Layout), then tap one; the others jump to the same point.");
         } });
+        quick.addView(barSep());
+        // Measuring
         qItem("measure", "ruler", "Measure", new View.OnClickListener() { public void onClick(View v) { showPalette(!railOpen); } });
-        qItem("presets", "sliders", "Presets", new View.OnClickListener() { public void onClick(View v) { presets(); } });
+        quick.addView(barSep());
+        // Playback: Back, Play with its speed arrow, and Next in one shared box
         qItem("prevf", "prevframe", "Back", new View.OnClickListener() { public void onClick(View v) { frameStep(-1); } });
         qItem("play", "play", "Play", new View.OnClickListener() { public void onClick(View v) { if (loopSwitch != null) loopSwitch.setChecked(!loop); } });
         speedArrow();
         qItem("nextf", "nextframe", "Next", new View.OnClickListener() { public void onClick(View v) { frameStep(1); } });
+        playbackGroup();
         qItem("dsa", "dsa", "DSA", new View.OnClickListener() { public void onClick(View v) { dsaBar.toggle(); } });
-        qItem("compare", "compare", "Compare", new View.OnClickListener() { public void onClick(View v) { compare(); } });
+        quick.addView(barSep());
+        // Reformats and comparison
         qItem("mpr", "lay3v", "MPR", new View.OnClickListener() { public void onClick(View v) { mprInViewer(0, -1); } });
         joinSplit("mpr", "mprarrow", null, "MPR options", new View.OnClickListener() { public void onClick(View v) { mprMenu(); } });
         qItem("vrt", "orbit", "3D Beta", new View.OnClickListener() { public void onClick(View v) { vrt(activeSeries()); } });
+        qItem("compare", "compare", "Compare", new View.OnClickListener() { public void onClick(View v) { compare(); } });
+        quick.addView(barSep());
+        // Layout and viewports
         qItem("layout", "lay4", "Layout", new View.OnClickListener() { public void onClick(View v) { pickLayout(); } });
         qItem("link", "link", "Link", new View.OnClickListener() { public void onClick(View v) { if (linkSwitch != null) linkSwitch.setChecked(!link); } });
         qItem("align", "align", "Align", new View.OnClickListener() { public void onClick(View v) { alignHere(); } });
@@ -1298,6 +1349,51 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
     }
 
+    /** A thin vertical line between groups of tools on the bottom bar. */
+    View barSep() {
+        View v = new View(this);
+        v.setBackgroundColor(0xFF3A3A40);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, Ui.dp(this, 1)), Ui.dp(this, 34));
+        lp.setMargins(Ui.dp(this, 5), 0, Ui.dp(this, 5), 0);
+        lp.gravity = Gravity.CENTER_VERTICAL;
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    LinearLayout playGroup;
+
+    /**
+     * Puts Back, Play (with its speed arrow), and Next into one shared outer box, each keeping its own border, so the
+     * playback controls read as one set.
+     */
+    void playbackGroup() {
+        View back = quickItems.get("prevf"), next = quickItems.get("nextf"), play = (View) quickItems.get("play").getParent();
+        int at = quick.indexOfChild(back);
+        quick.removeView(back); quick.removeView(play); quick.removeView(next);
+        playGroup = Ui.row(this);
+        playGroup.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFF1C1C1F);
+        g.setStroke(Math.max(1, Ui.dp(this, 1)), 0xFF46464C);
+        g.setCornerRadius(Ui.dp(this, 15));
+        playGroup.setBackground(g);
+        playGroup.setPadding(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));
+        int h = Ui.dp(this, 54);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(Ui.dp(this, 54), h);
+        sl.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+        playGroup.addView(back, sl);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h);
+        pl.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+        playGroup.addView(play, pl);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(Ui.dp(this, 54), h);
+        nl.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+        playGroup.addView(next, nl);
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gl.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
+        gl.gravity = Gravity.CENTER_VERTICAL;
+        quick.addView(playGroup, at, gl);
+    }
+
     final java.util.Set<String> grouped = new java.util.HashSet<>();
 
     /** A rounded rectangle with only its left (or right) corners rounded, for the two halves of a split button. */
@@ -1351,53 +1447,73 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
      * for this kind of study.
      */
     void pickLayout() {
-        final AlertDialog[] dlg = new AlertDialog[1];
+        final android.app.Dialog[] dlg = new android.app.Dialog[1];
         LinearLayout c = Ui.col(this);
-        int p = Ui.dp(this, 18);
-        c.setPadding(p, Ui.dp(this, 8), p, Ui.dp(this, 4));
         final boolean wide = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        boolean planes = views[active].prov instanceof PlaneProvider;
+        String[] seriesNames = {"Single", "2 stacked", "2 side by side", "3 stacked", "3 side by side", "2 × 2"};
 
-        layoutSection(c, "Series", "Different series in each viewport");
-        LinearLayout r1 = Ui.row(this);
+        Ui.sheetSection(this, c, "Series", "A different series in each viewport");
+        LinearLayout r1 = null;
         for (int i = 0; i < LAYOUTS.length; i++) {
             final int k = i;
-            r1.addView(layoutTile(LAYOUT_ICONS[i], null, tileN == 0 && layout == i && !(views[active].prov instanceof PlaneProvider), new Runnable() { public void run() { dlg[0].dismiss(); tileN = 0; applyLayout(k); } }),
-                    new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1));
+            if (i % 3 == 0) { r1 = tileRow(); c.addView(r1); }
+            addTile(r1, layoutTile(LAYOUT_ICONS[i], seriesNames[i], tileN == 0 && layout == i && !planes, new Runnable() { public void run() { dlg[0].dismiss(); tileN = 0; applyLayout(k); } }), 3);
         }
-        c.addView(r1);
 
-        layoutSection(c, "Images", "Consecutive images of this series, scrolled together");
-        LinearLayout r2 = Ui.row(this);
+        Ui.sheetSection(this, c, "Images", "Consecutive images of this series, scrolled together");
+        LinearLayout r2 = tileRow();
         final int[][] tiles = wide ? new int[][]{{1, 2}, {1, 3}, {2, 2}} : new int[][]{{2, 1}, {3, 1}, {2, 2}};
-        for (final int[] t : tiles) {
-            r2.addView(layoutTile(layoutIcon(t[0], t[1]), t[0] * t[1] + " images", tileN == t[0] * t[1], new Runnable() { public void run() { dlg[0].dismiss(); tileImages(t[0], t[1]); } }),
-                    new LinearLayout.LayoutParams(0, Ui.dp(this, 64), 1));
-        }
+        for (final int[] t : tiles)
+            addTile(r2, layoutTile(layoutIcon(t[0], t[1]), t[0] * t[1] + " images", tileN == t[0] * t[1], new Runnable() { public void run() { dlg[0].dismiss(); tileImages(t[0], t[1]); } }), 3);
         c.addView(r2);
 
-        layoutSection(c, "Study", "This study beside the patient's other studies");
-        LinearLayout r3 = Ui.row(this);
-        r3.addView(layoutTile(wide ? "lay2h" : "lay2v", "2 studies", false, new Runnable() { public void run() { dlg[0].dismiss(); studyGrid(wide ? 1 : 2, wide ? 2 : 1); } }), new LinearLayout.LayoutParams(0, Ui.dp(this, 64), 1));
-        r3.addView(layoutTile("lay4", "4 studies", false, new Runnable() { public void run() { dlg[0].dismiss(); studyGrid(2, 2); } }), new LinearLayout.LayoutParams(0, Ui.dp(this, 64), 1));
-        if (reformattable(activeSeries())) {
-            r3.addView(layoutTile(wide ? "lay3h" : "lay3v", "MPR 3 planes", false, new Runnable() { public void run() { dlg[0].dismiss(); mprInViewer(0, -1); } }), new LinearLayout.LayoutParams(0, Ui.dp(this, 64), 1));
-        }
+        Ui.sheetSection(this, c, "Studies", "This study beside the patient's other studies");
+        LinearLayout r3 = tileRow();
+        addTile(r3, layoutTile(wide ? "lay2h" : "lay2v", "2 studies", false, new Runnable() { public void run() { dlg[0].dismiss(); studyGrid(wide ? 1 : 2, wide ? 2 : 1); } }), 3);
+        addTile(r3, layoutTile("lay4", "4 studies", false, new Runnable() { public void run() { dlg[0].dismiss(); studyGrid(2, 2); } }), 3);
+        addTile(r3, new View(this), 3);
         c.addView(r3);
 
-        layoutSection(c, "Default for " + hpLabel() + " studies", null);
-        LinearLayout r4 = Ui.row(this);
-        Button save = Ui.btn(this, "Save as default", new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); saveHanging(); } });
-        Button reload = Ui.btn(this, "Reload", new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); if (!applyUserHanging()) Ui.toast(ViewerActivity.this, "No default saved for " + hpLabel() + " studies yet."); } });
-        r4.addView(save, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
-        r4.addView(reload, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (!Ui.prefs(this).getString("hp_user_" + hpKey(), "").isEmpty()) {
-            Button forget = Ui.btn(this, "Forget", new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); Ui.prefs(ViewerActivity.this).edit().remove("hp_user_" + hpKey()).apply(); Ui.toast(ViewerActivity.this, "Default layout forgotten."); } });
-            r4.addView(forget, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (reformattable(activeSeries())) {
+            Ui.sheetSection(this, c, "MPR", "This series in other planes, side by side");
+            LinearLayout r4 = tileRow();
+            addTile(r4, layoutTile(wide ? "lay3h" : "lay3v", "3 planes", planes && visibleCount() == 3, new Runnable() { public void run() { dlg[0].dismiss(); mprInViewer(0, -1); } }), 3);
+            addTile(r4, layoutTile(wide ? "lay2h" : "lay2v", "Other 2 planes", planes && visibleCount() == 2, new Runnable() { public void run() { dlg[0].dismiss(); mprInViewer(2, -1); } }), 3);
+            addTile(r4, layoutTile("cube", "Advanced", false, new Runnable() { public void run() { dlg[0].dismiss(); mpr(activeSeries()); } }), 3);
+            c.addView(r4);
         }
-        c.addView(r4);
-        ScrollView sv = new ScrollView(this);
-        sv.addView(c);
-        dlg[0] = new AlertDialog.Builder(this).setTitle("Layout").setView(sv).setNegativeButton("Close", null).show();
+
+        Ui.sheetSection(this, c, "Default for " + hpLabel() + " studies", "Open this kind of study with the current layout");
+        LinearLayout r5 = Ui.row(this);
+        Button save = Ui.btn(this, "Save as default", new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); saveHanging(); } });
+        Button reload = Ui.btn(this, "Apply default", new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); if (!applyUserHanging()) Ui.toast(ViewerActivity.this, "No default saved for " + hpLabel() + " studies yet."); } });
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1);
+        bl.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
+        r5.addView(save, bl);
+        r5.addView(reload, new LinearLayout.LayoutParams(bl));
+        c.addView(r5);
+        if (!Ui.prefs(this).getString("hp_user_" + hpKey(), "").isEmpty()) {
+            TextView forget = Ui.text(this, "Forget the saved default", 14, Ui.VALUE);
+            forget.setGravity(Gravity.CENTER);
+            forget.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+            forget.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dlg[0].dismiss(); Ui.prefs(ViewerActivity.this).edit().remove("hp_user_" + hpKey()).apply(); Ui.toast(ViewerActivity.this, "Default layout forgotten."); } });
+            c.addView(forget);
+        }
+        dlg[0] = Ui.sheet(this, "Layout", c);
+        dlg[0].show();
+    }
+
+    LinearLayout tileRow() {
+        LinearLayout r = Ui.row(this);
+        r.setPadding(Ui.dp(this, -3), 0, Ui.dp(this, -3), 0);
+        return r;
+    }
+
+    /** Adds a tile taking 1/perRow of the width, all tiles in a sheet the same height. */
+    void addTile(LinearLayout row, View tile, int perRow) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, perRow > 3 ? 62 : 70), 1);
+        row.addView(tile, lp);
     }
 
     String layoutIcon(int r, int c) {
@@ -1421,12 +1537,19 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         LinearLayout t = Ui.col(this);
         t.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(on ? Ui.BTN_ON : 0xFF2E2E32);
-        g.setStroke(Math.max(1, Ui.dp(this, 1)), on ? Ui.BTN_ON : 0xFF55555C);
-        g.setCornerRadius(Ui.dp(this, 10));
+        g.setColor(on ? Ui.BTN_ON : Ui.TOOL_FILL);
+        g.setStroke(Math.max(1, Ui.dp(this, 1)), on ? Ui.BTN_ON : Ui.TOOL_EDGE);
+        g.setCornerRadius(Ui.dp(this, 12));
         t.setBackground(Ui.ripple(g));
         t.addView(Ui.iconView(this, icon, 24, Ui.TEXT));
-        if (label != null) { TextView l = Ui.text(this, label, 11, on ? Ui.TEXT : Ui.SUB); l.setSingleLine(true); l.setPadding(0, Ui.dp(this, 3), 0, 0); t.addView(l); }
+        if (label != null) {
+            TextView l = Ui.text(this, label, 11.5f, on ? Ui.TEXT : Ui.SUB);
+            l.setSingleLine(true);
+            l.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            l.setGravity(Gravity.CENTER);
+            l.setPadding(Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2), 0);
+            t.addView(l, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
         t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
         FrameLayout f = new FrameLayout(this);
         f.setPadding(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));

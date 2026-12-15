@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.0
+**Phone**
+- **Layout** opens as a panel from the bottom of the screen, with even tiles whose icons and labels are centred: Series (6 grids with names), Images, Studies, MPR (3 planes, the other 2 planes, Advanced), and Save as default / Apply default
+- **More** is reorganised: shortcuts at the top (Quick tools, 3D VRT, Spine labels, DICOM tags, Study quality, Send to PACS, Reports, Guide), then short groups on cards (Image, Show on images, Viewports and playback, Measure, Privacy) with compact rows. Each group folds away from its title and stays the way you leave it. The duplicate MPR entry is gone (MPR is on the bottom bar)
+- **Bottom bar** arranged in groups with thin dividers: viewing (Smart, Scroll, Window, Presets, Tri), Measure, playback, MPR / 3D / Compare, then Layout, Link, Align, Reset, More
+
+**Phone and computer**
+- **Playback controls** (Back, Play or Movie with its speed arrow, Next) sit together in one shared outlined box, each keeping its own border
+- Computer toolbar buttons are slightly narrower, so labels still fit on a 1500-pixel-wide window
+
 ## 1.15.0
 **Buttons that look like buttons**
 - Every toolbar button, on the computer and the phone, is now an outlined button with its icon and label centred, so it reads as clickable before it's touched. Buttons with options (Movie, Window, Zoom, Measure, ROI, Rotate, MPR, Layout, Export…) are split buttons: one outlined box with a thin line before the arrow part, which lights up on its own and shows the current value (the loop speed, say). On the phone, the arrow points up, the way its panel opens

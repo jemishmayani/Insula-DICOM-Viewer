@@ -132,7 +132,7 @@ final class DeskUi {
         public Dimension getPreferredSize() {
             if (isPreferredSizeSet()) return super.getPreferredSize();
             FontMetrics fm = getFontMetrics(getFont());
-            if (kind == TOOL) return compact ? new Dimension(42, 54) : new Dimension(Math.max(50, (text == null ? 0 : fm.stringWidth(text)) + 15), 54);
+            if (kind == TOOL) return compact ? new Dimension(42, 54) : new Dimension(Math.max(48, (text == null ? 0 : fm.stringWidth(text)) + 14), 54);
             int w = 0;
             if (iconName != null) w += 20;
             if (text != null && !text.isEmpty()) w += (iconName != null ? 8 : 0) + fm.stringWidth(text);

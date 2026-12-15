@@ -80,6 +80,44 @@ final class DeskDsa {
         changed(v, false);
     }
 
+    void magicMask() {
+        DeskView v = vw.av(); Dsa d = dsa(v); if (d == null) return;
+        int i = v.index;
+        vw.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        Library.UI_DECODE.submit(() -> {
+            double[] s = null; Throwable err = null;
+            try { s = d.magicMask(i); } catch (Throwable t) { err = t; }
+            final double[] fs = s; final Throwable fe = err;
+            SwingUtilities.invokeLater(() -> {
+                vw.setCursor(Cursor.getDefaultCursor());
+                if (fe != null) { DeskUi.toast(vw, DeskUi.friendly(fe)); return; }
+                if (fs == null) { DeskUi.toast(vw, "Magic mask needs a grayscale run of three or more frames."); return; }
+                changed(v, true);
+                DeskUi.toast(vw, String.format("Mask: frame %d (before the contrast, least movement), shifted %.2f, %.2f px.", (int) fs[0] + 1, fs[1], fs[2]));
+            });
+        });
+    }
+
+    /** Native and subtracted views of the same run side by side, linked. */
+    void sideBySide() {
+        DeskView v = vw.av();
+        if (v.prov == null) return;
+        Library.Series se = vw.seriesOf(v);
+        if (se == null) return;
+        int idx = v.index;
+        vw.applyGrid(1, 2);
+        vw.load(0, se);
+        vw.load(1, se);
+        DeskView left = vw.views[0], right = vw.views[1];
+        if (on(left)) left.swapProvider(base(left), false);
+        if (!on(right)) right.swapProvider(new Dsa.Provider(new Dsa(right.prov)), false);
+        left.setIndex(idx); right.setIndex(idx);
+        vw.setLink(true);
+        vw.setActive(1);
+        rebuild();
+        DeskUi.toast(vw, "Left: native. Right: subtracted. They scroll and play together.");
+    }
+
     void autoShift() {
         DeskView v = vw.av(); Dsa d = dsa(v); if (d == null) return;
         int i = v.index;
@@ -151,7 +189,9 @@ final class DeskDsa {
                 row.add(m);
                 row.add(DeskUi.chip("Use this frame", false, e -> useAsMask()).tip("Make the frame shown now the mask (Shift+M)"));
                 row.add(DeskUi.chip("Add to mask", false, e -> addToMask()).tip("Average the mask over frames up to the one shown now (Shift+A)"));
+                row.add(DeskUi.chip("Magic mask", false, e -> magicMask()).tip("Pick the best mask automatically: the frame before the contrast arrives that matches this one best, lined up"));
                 row.add(DeskUi.chip("Auto shift", false, e -> autoShift()).tip("Line the mask up with this frame to remove movement artefacts"));
+                row.add(DeskUi.chip("Side by side", false, e -> sideBySide()).tip("Native run and subtracted run next to each other, scrolling together"));
                 row.add(DeskUi.chip("Drag shift", v.shiftHook != null, e -> toggleDrag()).tip("Drag on the image to move the mask; Alt+arrows move it ¼ pixel, Alt+Shift+arrows 1 pixel"));
                 shiftLabel = DeskUi.label("", 13f, DeskUi.VALUE);
                 updateShift(r);

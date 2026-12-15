@@ -344,6 +344,58 @@ public final class Dsa {
         }
     }
 
+    /**
+     * "Magic mask": picks the mask frame for frame i automatically. Frames before the contrast arrives are found from
+     * how much each frame has darkened since the first (iodine lowers the values), allowing for noise; among those,
+     * the one that matches frame i best after lining up (least patient movement) becomes the mask, and the shift is
+     * fine-tuned. Returns {mask frame (run-local), shift x, shift y}, or null for colour or single-frame runs.
+     */
+    public double[] magicMask(int i) throws Exception {
+        Run r = run(i);
+        if (r == null || r.frames() < 3) return null;
+        synchronized (r) {
+            int f = local(i);
+            RawImage live = frame(r, f);
+            if (live.rgb) return null;
+            int w = live.w, h = live.h, k = 4, lw = Math.max(1, w / k), lh = Math.max(1, h / k);
+            float[] L = down(domain(live, r.log), w, h, k);
+            int n = Math.max(1, f);   // candidates: frames before i (or frame 0 when i is first)
+            float[][] cand = new float[n][];
+            float[] first = down(domain(frame(r, 0), r.log), w, h, k);
+            double[] dark = new double[n];
+            for (int c = 0; c < n; c++) {
+                cand[c] = c == 0 ? first : down(domain(frame(r, c), r.log), w, h, k);
+                double s = 0;
+                for (int q = 0; q < cand[c].length; q++) { double d = first[q] - cand[c][q]; if (d > 0) s += d; }
+                dark[c] = s / cand[c].length;
+            }
+            // Noise level: the smallest frame-to-frame change among the earliest frames.
+            double noise = Double.MAX_VALUE;
+            for (int c = 1; c < Math.min(n, 6); c++) noise = Math.min(noise, Math.abs(dark[c] - dark[c - 1]));
+            if (noise == Double.MAX_VALUE) noise = 0;
+            double lim = dark[0] + Math.max(noise * 3, 1e-4 * Math.abs(mean(first)) + 1e-6);
+            int best = 0;
+            double bc = Double.MAX_VALUE;
+            for (int c = 0; c < n; c++) {
+                if (dark[c] > lim) break;   // contrast has arrived: later frames can't be masks
+                double[] sh = register(L, cand[c], lw, lh);
+                double cost = cost(L, cand[c], lw, lh, sh[0], sh[1]);
+                if (cost < bc) { bc = cost; best = c; }
+            }
+            r.mask = new int[]{best};
+            r.tid = 0;
+            r.window = null;
+            changed();
+            float[] m = maskFor(r, f);
+            double[] sh = register(domain(live, r.log), m, w, h);
+            r.shiftX = clampShift(sh[0]); r.shiftY = clampShift(sh[1]);
+            changed();
+            return new double[]{best, r.shiftX, r.shiftY};
+        }
+    }
+
+    static double mean(float[] a) { double s = 0; for (float v : a) s += v; return a.length == 0 ? 0 : s / a.length; }
+
     static double[] register(float[] l, float[] m, int w, int h) {
         double bx = 0, by = 0;
         for (int f = 4; f >= 1; f /= 2) {

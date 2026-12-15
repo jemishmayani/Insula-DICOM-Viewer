@@ -139,6 +139,16 @@ public class DsaTest {
         synchronized (lock) { if (got[0] == null) lock.wait(5000); }
         check("background loading works", got[0] != null && got[0].w == W, "");
 
+        // 6. Magic mask: a contrast-free frame chosen automatically, and the movement taken out
+        dsa.reset(18);
+        double[] mm = dsa.magicMask(18);
+        double rms = backgroundRms(p.image(18));
+        check("magic mask picks a frame before the contrast (frames 1–6)", mm != null && mm[0] < 6, mm == null ? "none" : "frame " + ((int) mm[0] + 1));
+        check("magic mask lines it up (2.5 right, 1.5 up) and the background is clean", mm != null && Math.abs(mm[1] - 2.5) <= 0.26 && Math.abs(mm[2] + 1.5) <= 0.26 && rms < before / 4,
+                mm == null ? "" : String.format("shift %.2f, %.2f; background rms %.1f", mm[1], mm[2], rms));
+        double[] mm2 = dsa.magicMask(10);
+        check("for an unmoved frame, no shift is added", mm2 != null && mm2[0] < 6 && Math.abs(mm2[1]) <= 0.26 && Math.abs(mm2[2]) <= 0.26, mm2 == null ? "" : String.format("frame %d, shift %.2f, %.2f", (int) mm2[0] + 1, mm2[1], mm2[2]));
+
         System.out.println(fails == 0 ? "All DSA checks passed." : fails + " DSA check(s) failed.");
         System.exit(fails == 0 ? 0 : 1);
     }

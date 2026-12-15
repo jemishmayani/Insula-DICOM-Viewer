@@ -63,6 +63,49 @@ final class DsaBar {
         rebuild();
     }
 
+    void magicMask() {
+        final DicomView v = av();
+        final Dsa d = dsa(v);
+        if (d == null) return;
+        final int i = v.index;
+        Ui.toast(a, "Finding the best mask…");
+        Library.UI_DECODE.submit(new Runnable() {
+            public void run() {
+                double[] s = null; Throwable err = null;
+                try { s = d.magicMask(i); } catch (Throwable t) { err = t; }
+                final double[] fs = s; final Throwable fe = err;
+                a.runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (fe != null) { Ui.toast(a, Ui.friendly(fe)); return; }
+                        if (fs == null) { Ui.toast(a, "Magic mask needs a grayscale run of three or more frames."); return; }
+                        changed(v, true);
+                        Ui.toast(a, String.format(java.util.Locale.getDefault(), "Mask: frame %d (before the contrast, least movement).", (int) fs[0] + 1));
+                    }
+                });
+            }
+        });
+    }
+
+    /** Native and subtracted views of the run, one above the other (side by side when the phone is turned), linked. */
+    void sideBySide() {
+        DicomView v = av();
+        Library.Series se = a.seriesOf(v);
+        if (se == null) return;
+        int idx = v.index;
+        boolean wide = a.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        a.applyLayout(wide ? 2 : 1);
+        a.load(0, se);
+        a.load(1, se);
+        DicomView top = a.views[0], bottom = a.views[1];
+        if (on(top)) top.swapProvider(base(top), false);
+        if (!on(bottom)) bottom.swapProvider(new Dsa.Provider(new Dsa(bottom.prov)), false);
+        top.setIndex(idx); bottom.setIndex(idx);
+        if (a.linkSwitch != null) a.linkSwitch.setChecked(true);
+        a.setActive(1);
+        rebuild();
+        Ui.toast(a, (wide ? "Left" : "Top") + ": native. " + (wide ? "Right" : "Bottom") + ": subtracted. They scroll and play together.");
+    }
+
     void autoShift() {
         final DicomView v = av();
         final Dsa d = dsa(v);
@@ -140,7 +183,9 @@ final class DsaBar {
         row.addView(a.chip("Use this frame", false, new View.OnClickListener() { public void onClick(View x) {
             d.setMask(v.index); changed(v, true); Ui.toast(a, "Frame " + (d.local(v.index) + 1) + " is now the mask."); } }));
         row.addView(a.chip("Add to mask", false, new View.OnClickListener() { public void onClick(View x) { d.extendMask(v.index); changed(v, true); } }));
+        row.addView(a.chip("Magic mask", false, new View.OnClickListener() { public void onClick(View x) { magicMask(); } }));
         row.addView(a.chip("Auto shift", false, new View.OnClickListener() { public void onClick(View x) { autoShift(); } }));
+        row.addView(a.chip("Side by side", false, new View.OnClickListener() { public void onClick(View x) { sideBySide(); } }));
         row.addView(a.chip("Drag shift", v.shiftHook != null, new View.OnClickListener() { public void onClick(View x) { toggleDrag(); } }));
         String[] arrows = {"◀", "▶", "▲", "▼"};
         final double[][] steps = {{-0.25, 0}, {0.25, 0}, {0, -0.25}, {0, 0.25}};

@@ -12,6 +12,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -290,6 +291,85 @@ final class DeskActions {
     }
 
     // ---------------- export ----------------
+    /**
+     * Export to a CD, DVD, or USB stick: a DICOM file-set (DICOMDIR and the images, readable by other viewers and PACS)
+     * in a folder you choose, plus a copy of Insula for Windows when this is the installed Windows app, with
+     * autorun.inf and a README. Burn the folder's contents to the disc's top level, or copy them to the stick.
+     */
+    static void exportDisc(Component parent, List<Library.Study> studies) {
+        if (studies.isEmpty()) return;
+        List<Library.ImageInfo> imgs = new ArrayList<>();
+        for (Library.Study st : studies) for (Library.Series se : st.series) imgs.addAll(se.images);
+        File base = openFolder(parent, "Choose an empty folder (or a USB stick) for the disc");
+        if (base == null) return;
+        File[] existing = base.listFiles();
+        File dir = base;
+        if (existing != null && existing.length > 0 && !new File(base, "DICOMDIR").exists()) {
+            dir = new File(base, "INSULA_DISC");
+            for (int k = 2; dir.exists(); k++) dir = new File(base, "INSULA_DISC_" + k);
+        }
+        final File out = dir;
+        boolean withViewer = DeskPlatform.isWindows() && System.getProperty("jpackage.app-path") != null;
+        DeskUi.Busy pd = new DeskUi.Busy(parent, "Writing the disc folder…");
+        pd.setVisible(true);
+        bg(() -> {
+            String err = null;
+            int n = 0;
+            try {
+                out.mkdirs();
+                n = DicomDir.write(fileList(imgs), out, "INSULA", (d, t) -> pd.setMessage("Copying image " + d + " of " + t, d * (withViewer ? 70 : 100) / Math.max(1, t)));
+                String readme = "Images for a DICOM viewer\r\n\r\n"
+                        + "This disc holds medical images in the standard DICOM format: the DICOMDIR file lists them and the DICOM folder holds them.\r\n"
+                        + "Any DICOM viewer or PACS can open it: open the DICOMDIR file, or import the whole disc.\r\n\r\n"
+                        + (withViewer ? "On Windows, open VIEWER\\Insula DICOM Viewer.exe (or run START.bat) to view the images without installing anything.\r\n\r\n" : "")
+                        + "Free viewer: Insula DICOM Viewer, https://github.com/jemishmayani/Insula-DICOM-Viewer\r\n"
+                        + "Not for diagnosis unless your clinic has approved the viewer for that use.\r\n";
+                try (FileOutputStream fo = new FileOutputStream(new File(out, "README.TXT"))) { fo.write(readme.getBytes(StandardCharsets.UTF_8)); }
+                if (withViewer) {
+                    File app = new File(System.getProperty("jpackage.app-path")).getParentFile();
+                    File dst = new File(out, "VIEWER");
+                    copyTree(app, dst, (d, t) -> pd.setMessage("Adding the viewer " + d + " of " + t, 70 + d * 30 / Math.max(1, t)));
+                    String exe = new File(System.getProperty("jpackage.app-path")).getName();
+                    String autorun = "[autorun]\r\nopen=VIEWER\\" + exe + " DICOMDIR\r\nicon=VIEWER\\" + exe + ",0\r\nlabel=Medical images\r\naction=View medical images (Insula)\r\n";
+                    try (FileOutputStream fo = new FileOutputStream(new File(out, "AUTORUN.INF"))) { fo.write(autorun.getBytes(StandardCharsets.US_ASCII)); }
+                    String bat = "@echo off\r\nstart \"\" \"%~dp0VIEWER\\" + exe + "\" \"%~dp0DICOMDIR\"\r\n";
+                    try (FileOutputStream fo = new FileOutputStream(new File(out, "START.BAT"))) { fo.write(bat.getBytes(StandardCharsets.US_ASCII)); }
+                }
+            } catch (Exception e) { err = DeskUi.friendly(e); }
+            final String fe = err;
+            final int fn = n;
+            ui(() -> {
+                pd.close();
+                if (fe != null) { DeskUi.info(parent, "Couldn't write the disc folder", fe); return; }
+                Store.log(null, "share", "Disc folder", fn + " images, " + out.getAbsolutePath(), true);
+                DeskUi.info(parent, "Disc folder ready", fn + " images with a DICOMDIR in " + out.getAbsolutePath() + "."
+                        + (withViewer ? " A copy of Insula is in VIEWER (Windows), with START.BAT." : " Other computers can open it with any DICOM viewer.")
+                        + " Burn the folder's contents to the top level of a CD or DVD, or copy them to a USB stick. Images are not anonymized.");
+                browse(out.toURI().toString());
+            });
+        });
+    }
+
+    interface CopyProgress { void update(int done, int total); }
+
+    static void copyTree(File src, File dst, CopyProgress p) throws IOException {
+        List<File> all = new ArrayList<>();
+        collect(src, all);
+        int i = 0;
+        for (File f : all) {
+            File t = new File(dst, src.toPath().relativize(f.toPath()).toString());
+            t.getParentFile().mkdirs();
+            java.nio.file.Files.copy(f.toPath(), t.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (++i % 20 == 0) p.update(i, all.size());
+        }
+    }
+
+    static void collect(File d, List<File> out) {
+        File[] l = d.listFiles();
+        if (l == null) return;
+        for (File f : l) if (f.isDirectory()) collect(f, out); else out.add(f);
+    }
+
     static List<File> fileList(List<Library.ImageInfo> l) { List<File> f = new ArrayList<>(); for (Library.ImageInfo i : l) f.add(i.file); return f; }
 
     static List<File> studyFiles(Library.Study s) {

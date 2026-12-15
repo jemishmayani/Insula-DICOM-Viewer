@@ -613,6 +613,7 @@ final class DeskLibrary extends JFrame {
         m.add(item(one ? "Add to album…" : "Add " + sel.size() + " studies to album…", "album", e -> addToAlbum(sel)));
         if (albumFilter != null) m.add(item("Remove from this album", "close", e -> { for (Library.Study x : sel) Store.removeFromAlbum(null, albumFilter, x.uid); refresh(); }));
         m.add(item("Export study set…", "export", e -> DeskActions.exportStudySet(this, sel, one ? (s.desc.isEmpty() ? "Study" : s.desc) : "Study set")));
+        m.add(item("Export to CD or USB…", "save", e -> DeskActions.exportDisc(this, sel)));
         m.add(item("Send to PACS…", "server", e -> {
             List<Library.ImageInfo> imgs = new ArrayList<>();
             for (Library.Study x : sel) for (Library.Series se : x.series) imgs.addAll(se.images);

@@ -137,6 +137,12 @@ dimse() {
   return $rc
 }
 step "Classic DICOM networking (C-ECHO, C-FIND, C-GET, C-MOVE, C-STORE) against pynetdicom" dimse
+dicomdir() {
+  rm -rf "$WORK/disc"
+  python3 $T/python/make_mixed_series.py "$WORK/discsrc" > /dev/null || return 1
+  $JAVA -cp "$CP" com.insula.dicomviewer.DicomDirTest "$WORK/discsrc" "$WORK/disc" && python3 $T/python/check_dicomdir.py "$WORK/disc" "$WORK/discsrc"
+}
+step "CD/USB file-set (DICOMDIR) read back by pydicom" dicomdir
 step "PACS: sending (STOW-RS) and error messages" with_server $T/python/mock_stow.py com.insula.dicomviewer.PacsSendTest
 
 echo; echo "=== Summary ==="

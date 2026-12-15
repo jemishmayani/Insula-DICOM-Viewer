@@ -65,7 +65,9 @@ final class DeskLaunch {
                 continue;
             }
             if (a.equals("--import") && i + 1 < args.length) a = args[++i];
-            File f = new File(a);
+            File f = new File(a).getAbsoluteFile();
+            // A DICOMDIR stands for its whole disc or folder.
+            if (f.isFile() && f.getName().equalsIgnoreCase("DICOMDIR") && f.getParentFile() != null) f = f.getParentFile();
             if (f.exists()) r.files.add(f);
         }
         return r;

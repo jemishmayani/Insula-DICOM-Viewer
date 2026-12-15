@@ -712,6 +712,61 @@ public class MainActivity extends BaseActivity {
         startActivity(i);
     }
 
+    /**
+     * A ZIP holding a DICOM file-set (DICOMDIR plus the images under DICOM/), for copying to a USB stick or burning to
+     * a CD on a computer: other viewers and PACS read it directly once unzipped. Images are not anonymized.
+     */
+    void exportDisc(final Library.Study s) {
+        pd = progress("Preparing the disc files…");
+        new Thread() {
+            public void run() {
+                String err = null;
+                File zip = null;
+                try {
+                    List<File> files = new ArrayList<>();
+                    for (Library.Series se : s.series) for (Library.ImageInfo i : se.images) files.add(i.file);
+                    File dir = new File(Library.exportDir, "disc-" + System.currentTimeMillis());
+                    DicomDir.write(files, dir, "INSULA", new DicomDir.Progress() {
+                        public void update(final int d, final int t) { if (d % 10 == 0) h.post(new Runnable() { public void run() { if (pd != null) pd.setMessage("Copying image " + d + " of " + t + " " + (d * 90 / Math.max(1, t)) + "%"); } }); }
+                    });
+                    zip = new File(Library.exportDir, "Disc " + (s.date.isEmpty() ? "study" : s.date) + ".zip");
+                    java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(zip));
+                    z.setLevel(1);
+                    zipDir(z, dir, "");
+                    z.close();
+                    deleteTree(dir);
+                } catch (Exception e) { err = Ui.friendly(e); }
+                final String fe = err;
+                final File fz = zip;
+                h.post(new Runnable() {
+                    public void run() {
+                        if (pd != null) { pd.dismiss(); pd = null; }
+                        if (fe != null) { Ui.toast(MainActivity.this, fe); return; }
+                        share(fz, "application/zip");
+                    }
+                });
+            }
+        }.start();
+    }
+
+    static void zipDir(java.util.zip.ZipOutputStream z, File dir, String prefix) throws java.io.IOException {
+        File[] l = dir.listFiles();
+        if (l == null) return;
+        java.util.Arrays.sort(l);
+        for (File f : l) {
+            if (f.isDirectory()) { zipDir(z, f, prefix + f.getName() + "/"); continue; }
+            z.putNextEntry(new java.util.zip.ZipEntry(prefix + f.getName()));
+            z.write(Library.readFile(f));
+            z.closeEntry();
+        }
+    }
+
+    static void deleteTree(File f) {
+        File[] l = f.listFiles();
+        if (l != null) for (File c : l) deleteTree(c);
+        f.delete();
+    }
+
     void studyOptions(final Library.Study s) {
         final List<String> labels = new ArrayList<>();
         final List<String> icons = new ArrayList<>();
@@ -721,6 +776,7 @@ public class MainActivity extends BaseActivity {
         if (albumFilter != null) { labels.add("Remove from this album"); icons.add("close"); }
         labels.add("Export study set"); icons.add("export");
         labels.add("Export anonymized ZIP"); icons.add("share");
+        labels.add("Disc or USB folder (ZIP with DICOMDIR)"); icons.add("save");
         labels.add("Send to PACS"); icons.add("server");
         labels.add("Delete study"); icons.add("trash");
         Ui.choices(this, s.displayName(false), null, icons.toArray(new String[0]), labels.toArray(new String[0]), new Ui.OnChoice() {
@@ -735,6 +791,7 @@ public class MainActivity extends BaseActivity {
                     for (Library.Series se : s.series) all.addAll(se.images);
                     sendToPacs(MainActivity.this, all, "study");
                 }
+                else if (l.startsWith("Disc or USB")) exportDisc(s);
                 else if (l.equals("Export study set")) { List<Library.Study> one = new ArrayList<>(); one.add(s); exportStudySet(one, s.desc.isEmpty() ? "Study" : s.desc); }
                 else if (l.startsWith("Export")) {
                     List<Library.ImageInfo> all = new ArrayList<>();

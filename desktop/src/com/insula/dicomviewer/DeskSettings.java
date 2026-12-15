@@ -253,8 +253,33 @@ final class DeskSettings {
                 break;
             }
         }
+        if (!name.equals("About")) cardify(c, t);
         for (Component k : c.getComponents()) ((JComponent) k).setAlignmentX(0);
         return c;
+    }
+
+    /**
+     * Groups each heading's rows onto a rounded card (headings stay above their cards), so a settings page reads as a
+     * few clear groups rather than one long list. Notes stay inside the card of the group they belong to.
+     */
+    static void cardify(JPanel c, Component title) {
+        Component[] all = c.getComponents();
+        c.removeAll();
+        JPanel card = null;
+        for (Component k : all) {
+            boolean head = k == title || (k instanceof JLabel && ((JLabel) k).getText() != null && ((JLabel) k).getFont().isBold() && ((JLabel) k).getText().equals(((JLabel) k).getText().toUpperCase(Locale.getDefault())));
+            if (head) { c.add(k); card = null; continue; }
+            if (card == null) {
+                card = new DeskUi.Card(null, DeskUi.CARD, 14);
+                card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+                card.setBorder(new EmptyBorder(6, 14, 8, 14));
+                card.setAlignmentX(0);
+                c.add(card);
+                c.add(Box.createVerticalStrut(4));
+            }
+            ((JComponent) k).setAlignmentX(0);
+            card.add(k);
+        }
     }
 
     /** A notice in a list: its title and one line; click for the full text. */

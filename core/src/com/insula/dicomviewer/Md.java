@@ -67,4 +67,26 @@ final class Md {
         s = s.replaceAll("\\[([^\\]]+)\\]\\((https?://[^)\\s]+)\\)", "$1").replace("**", "").replace("`", "");
         return s.trim();
     }
+
+    /**
+     * The bullet points of one version's CHANGELOG section as HTML lines ("• …<br>"), each cut after its first
+     * sentence past 60 characters; "" if the version isn't there. Bold group headings are kept as headings.
+     */
+    public static String whatsNew(String changelog, String version) {
+        int a = changelog.indexOf("\n## " + version);
+        if (a < 0) return "";
+        int b = changelog.indexOf("\n## ", a + 4);
+        String sec = changelog.substring(a, b < 0 ? changelog.length() : b);
+        StringBuilder h = new StringBuilder();
+        for (String line : sec.split("\n")) {
+            if (line.startsWith("**") && line.endsWith("**")) { h.append("<br><b>").append(esc(line.substring(2, line.length() - 2))).append("</b><br>"); continue; }
+            if (!line.startsWith("- ") || line.startsWith("- Tests")) continue;
+            String raw = line.substring(2);
+            int dot = raw.indexOf(". ", 60);
+            if (dot > 0) raw = raw.substring(0, dot + 1);
+            h.append("• ").append(inline(raw)).append("<br>");
+        }
+        String out = h.toString();
+        return out.startsWith("<br>") ? out.substring(4) : out;
+    }
 }

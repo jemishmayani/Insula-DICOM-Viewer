@@ -31,3 +31,4 @@ DICOMDIR
 
 # Logs
 *.log
+res/raw/changelog.md

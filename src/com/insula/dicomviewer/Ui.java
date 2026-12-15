@@ -282,6 +282,30 @@ final class Ui {
         if (rest != 0) for (int k = rest; k < perRow; k++) r.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
     }
 
+    /** A list of choices in a sheet from the bottom of the screen (instead of a centred dialog). */
+    static android.app.Dialog sheetList(Context c, CharSequence title, CharSequence[] items, final android.content.DialogInterface.OnClickListener l) {
+        LinearLayout box = col(c);
+        final android.app.Dialog[] d = new android.app.Dialog[1];
+        for (int i = 0; i < items.length; i++) {
+            final int k = i;
+            String label = items[i].toString();
+            boolean checked = label.startsWith("✓ ");
+            LinearLayout r = row(c);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(dp(c, 6), dp(c, 13), dp(c, 6), dp(c, 13));
+            r.setBackground(ripple(rounded(0x00000000, dp(c, 10))));
+            TextView t = text(c, checked ? label.substring(2) : label, 15.5f, TEXT);
+            r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            if (checked) r.addView(iconView(c, "check", 18, ACCENT));
+            r.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { d[0].dismiss(); l.onClick(d[0], k); } });
+            if (i > 0) { View sep = new View(c); sep.setBackgroundColor(0xFF34343A); box.addView(sep, new LinearLayout.LayoutParams(-1, 1)); }
+            box.addView(r);
+        }
+        d[0] = sheet(c, title == null ? "" : title.toString(), box);
+        d[0].show();
+        return d[0];
+    }
+
     /** A sub-heading inside a sheet or menu card, with an optional one-line explanation under it. */
     static void sheetSection(Context c, LinearLayout parent, String title, String sub) {
         TextView t = text(c, title.toUpperCase(java.util.Locale.ROOT), 12, SUB);

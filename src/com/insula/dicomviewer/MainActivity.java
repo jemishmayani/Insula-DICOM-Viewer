@@ -171,6 +171,7 @@ public class MainActivity extends BaseActivity {
         if (!Library.scanned) scanAsync(); else refresh();
         handleIntent(getIntent());
         if (!Ui.prefs(this).getBoolean("disclaimer", false)) startActivityForResult(new Intent(this, WelcomeActivity.class), REQ_WELCOME);
+        else whatsNewOnce();
     }
 
     @Override protected boolean handleBack() {
@@ -765,6 +766,28 @@ public class MainActivity extends BaseActivity {
         File[] l = f.listFiles();
         if (l != null) for (File c : l) deleteTree(c);
         f.delete();
+    }
+
+    /** After an update, once: what changed in this version (from the bundled CHANGELOG). Nothing on a first install. */
+    void whatsNewOnce() {
+        String ver;
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return; }
+        String seen = Ui.prefs(this).getString("seen_version", "");
+        Ui.prefs(this).edit().putString("seen_version", ver).apply();
+        if (seen.isEmpty() || seen.equals(ver)) return;
+        String html;
+        try { html = Md.whatsNew(new String(Library.readAll(getResources().openRawResource(R.raw.changelog)), "UTF-8"), ver); } catch (Exception e) { return; }
+        if (html.isEmpty()) return;
+        TextView t = Ui.text(this, "", 14.5f, Ui.TEXT);
+        t.setText(android.text.Html.fromHtml(html));
+        t.setPadding(Ui.dp(this, 2), 0, Ui.dp(this, 2), Ui.dp(this, 8));
+        t.setLineSpacing(0, 1.15f);
+        LinearLayout c = Ui.col(this);
+        c.addView(Ui.text(this, "Updated from " + seen + ". The full list is in About.", 13, Ui.SUB));
+        View gap = new View(this);
+        c.addView(gap, new LinearLayout.LayoutParams(1, Ui.dp(this, 8)));
+        c.addView(t);
+        Ui.sheet(this, "What's new in " + ver, c).show();
     }
 
     void studyOptions(final Library.Study s) {

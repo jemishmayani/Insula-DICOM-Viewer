@@ -23,6 +23,7 @@ done
 [ -f "$AJ" ] || { echo "Missing $AJ (package android-sdk-platform-23)."; exit 1; }
 
 rm -rf gen obj out && mkdir -p gen obj out
+cp CHANGELOG.md res/raw/changelog.md   # for "What's new" after an update (generated; not in git)
 echo "Generating resources..."
 aapt package -f -m -J gen -M AndroidManifest.xml -S res -I "$AJ"
 

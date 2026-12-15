@@ -85,6 +85,7 @@ public final class DeskMain {
                     if (!open.isEmpty()) DeskActions.openFromSystem(lib, open);
                     else if (!req.isEmpty()) DeskLaunch.handle(lib, req);
                     DeskLaunch.registerLinks();
+                    if (DeskActions.prefs().getBoolean("disclaimer", false)) SwingUtilities.invokeLater(() -> DeskAbout.whatsNewOnce(lib));
                     if (DeskActions.prefs().getBoolean("scp_on", false)) DeskActions.bg(() -> { String err = DeskScp.apply(); if (err != null) DeskActions.ui(() -> DeskUi.toast(lib, "DICOM receiver not started: " + err)); });
                 });
             }, "insula-scan");

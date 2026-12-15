@@ -1159,9 +1159,9 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             boolean prior = (o.date + o.time).compareTo(study.date + study.time) < 0;
             labels[i] = Library.fmtDateLong(o.date) + (prior ? "  (prior)" : "  (later)") + "\n" + o.modalities() + "   " + (o.desc.isEmpty() ? "" : o.desc);
         }
-        new AlertDialog.Builder(this).setTitle("Compare with").setItems(labels, new DialogInterface.OnClickListener() {
+        Ui.sheetList(this, "Compare with", labels, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) { startCompare(rel.get(w)); }
-        }).show();
+        });
     }
 
     void startCompare(Library.Study other) {
@@ -1772,11 +1772,11 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         List<String> labels = new ArrayList<>();
         for (Library.Series s : opts) labels.add(s.number + "   " + (s.desc.isEmpty() ? s.modality : s.desc) + "   (" + s.slices().size() + ")");
         labels.add("From another study…");
-        new AlertDialog.Builder(this).setTitle("Series").setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+        Ui.sheetList(this, "Series", labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 if (w < opts.size()) load(active, opts.get(w)); else pickOtherStudy();
             }
-        }).show();
+        });
     }
 
     void pickOtherStudy() {
@@ -1788,13 +1788,13 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             labels.add((teacher ? "" : s.study.patientName + "   ") + Library.fmtDateLong(s.study.date) + "\n" + s.modality + "   " + s.label() + "   (" + s.slices().size() + ")");
         }
         if (all.isEmpty()) { Ui.toast(this, "There are no other studies in the library."); return; }
-        new AlertDialog.Builder(this).setTitle("Compare with").setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+        Ui.sheetList(this, "Compare with", labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) { load(active, all.get(w)); }
-        }).show();
+        });
     }
 
     void seriesOptions(final Library.Series se) {
-        new AlertDialog.Builder(this).setTitle(se.label()).setItems(new String[]{"Show in selected viewport", "MPR (3 planes)", "3D VRT (Beta)", "DICOM tags", "Export anonymized series (ZIP)"}, new DialogInterface.OnClickListener() {
+        Ui.sheetList(this, se.label(), new String[]{"Show in selected viewport", "MPR (3 planes)", "3D VRT (Beta)", "DICOM tags", "Export anonymized series (ZIP)"}, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 if (w == 0) load(active, se);
                 else if (w == 1) mpr(se);
@@ -1802,7 +1802,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 else if (w == 3) { Library.ImageInfo i = se.first(); if (i != null) openTags(i.file); }
                 else anon(se);
             }
-        }).show();
+        });
     }
 
     void spineMenu() {
@@ -1811,7 +1811,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         final Spine.Result r = Spine.cached(se.uid);
         if (r == null) { labelSpine(se); return; }
         String[] items = {spineShown ? "Hide labels" : "Show labels", "Move every label up one level", "Move every label down one level", "How the numbering was made", "Label again"};
-        new AlertDialog.Builder(this).setTitle("Spine and rib labels (Beta)").setItems(items, new DialogInterface.OnClickListener() {
+        Ui.sheetList(this, "Spine and rib labels (Beta)", items, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 if (w == 0) spineShown = !spineShown;
                 else if (w == 1) Spine.shift(r, 1);
@@ -1820,7 +1820,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 else { labelSpine(se); return; }
                 refreshSpine();
             }
-        }).show();
+        });
     }
 
     static String spineAbout(Spine.Result r) {
@@ -1912,7 +1912,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         for (Windows.Preset p : Windows.ALL) names.add(p.label());
         names.add("+ Save the current window as a preset");
         if (!mine.isEmpty()) names.add("Delete one of your presets…");
-        new AlertDialog.Builder(this).setTitle("Window presets").setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+        Ui.sheetList(this, "Window presets", names.toArray(new String[0]), new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 final DicomView v = views[active];
                 int base = 2 + mine.size() + Windows.ALL.length;
@@ -1943,7 +1943,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 markWl(v);
                 updateQuick();
             }
-        }).show();
+        });
     }
 
     void shareMenu() {
@@ -2107,21 +2107,21 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             acts.add(new Runnable() { public void run() { v.fusion = null; v.render(); v.invalidate(); } });
         }
         if (labels.isEmpty()) { Ui.toast(this, "This study has no PET, SPECT, or other series to fuse."); return; }
-        new AlertDialog.Builder(this).setTitle(v.fusion == null ? "Fuse with" : "Fusion: " + v.fusion.name).setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+        Ui.sheetList(this, v.fusion == null ? "Fuse with" : "Fusion: " + v.fusion.name, labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) { acts.get(w).run(); }
-        }).show();
+        });
     }
 
     void filterMenu() {
         final DicomView v = views[active];
         String[] labels = new String[Filters.NAMES.length];
         for (int i = 0; i < labels.length; i++) labels[i] = (v.filter == i ? "✓ " : "") + Filters.NAMES[i];
-        new AlertDialog.Builder(this).setTitle("Display filter").setItems(labels, new DialogInterface.OnClickListener() {
+        Ui.sheetList(this, "Display filter", labels, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 v.setFilter(w);
                 if (w > 0) Ui.toast(ViewerActivity.this, Filters.NAMES[w] + ": display only; measurements use the original pixels.");
             }
-        }).show();
+        });
     }
 
     void showTic(final Tic.Curve c, String name) {

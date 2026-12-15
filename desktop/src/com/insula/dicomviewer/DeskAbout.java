@@ -126,25 +126,33 @@ final class DeskAbout {
 
     /** The bullet points of this version's CHANGELOG section (bundled in the app), as HTML; empty if not found. */
     static String whatsNew(String version) {
-        String text;
         try (InputStream in = DeskAbout.class.getResourceAsStream("/changelog.md")) {
             if (in == null) return "";
-            text = new String(Library.readAll(in), "UTF-8");
+            return Md.whatsNew(new String(Library.readAll(in), "UTF-8"), version);
         } catch (Exception e) { return ""; }
-        int a = text.indexOf("\n## " + version);
-        if (a < 0) return "";
-        int b = text.indexOf("\n## ", a + 4);
-        String sec = text.substring(a, b < 0 ? text.length() : b);
-        StringBuilder h = new StringBuilder();
-        for (String line : sec.split("\n")) {
-            if (!line.startsWith("- ") || line.startsWith("- Tests")) continue;
-            String raw = line.substring(2);
-            int dot = raw.indexOf(". ", 60);
-            if (dot > 0) raw = raw.substring(0, dot + 1);
-            String l = Md.inline(raw);
-            h.append("• ").append(l).append("<br>");
-        }
-        return h.toString();
+    }
+
+    /** After an update, once: what changed in this version. Nothing on a first install. */
+    static void whatsNewOnce(Component parent) {
+        String seen = DeskActions.prefs().getString("seen_version", "");
+        DeskActions.prefs().edit().putString("seen_version", DeskMain.VERSION).apply();
+        if (seen.isEmpty() || seen.equals(DeskMain.VERSION)) return;
+        String html = whatsNew(DeskMain.VERSION);
+        if (html.isEmpty()) return;
+        JEditorPane ep = new JEditorPane("text/html", "<html><body style='font-family:sans-serif;font-size:12pt;color:#E6E6E6'>" + html + "</body></html>");
+        ep.setEditable(false);
+        ep.setOpaque(false);
+        ep.setBorder(new EmptyBorder(4, 4, 4, 4));
+        JScrollPane sp = DeskUi.scroll(ep);
+        sp.setPreferredSize(new Dimension(620, 420));
+        sp.setBorder(new EmptyBorder(0, 0, 0, 0));
+        JPanel c = DeskUi.col();
+        c.add(DeskUi.title("What's new in " + DeskMain.VERSION, 18));
+        c.add(DeskUi.label("Updated from " + seen + ". The full list is in Help › About.", 12.5f, DeskUi.SUB));
+        c.add(Box.createVerticalStrut(10));
+        c.add(sp);
+        for (Component k : c.getComponents()) ((JComponent) k).setAlignmentX(0);
+        JOptionPane.showMessageDialog(parent, c, "What's new", JOptionPane.PLAIN_MESSAGE);
     }
 
     static String osName() { return DeskPlatform.isWindows() ? "Windows" : DeskPlatform.isMac() ? "macOS" : "Linux"; }

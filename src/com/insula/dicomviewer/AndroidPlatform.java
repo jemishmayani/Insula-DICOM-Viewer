@@ -73,12 +73,34 @@ final class AndroidPlatform extends Platform {
         String mime = format.equals("h264") ? "video/avc" : format.equals("hevc") ? "video/hevc" : "video/mpeg2";
         java.util.List<byte[]> units = VideoUnits.split(stream, format);
         if (units.isEmpty()) return null;
-        android.media.MediaCodec codec;
-        try { codec = android.media.MediaCodec.createDecoderByType(mime); } catch (Exception e) { return null; }
+        // Every decoder the phone has for this format: software ones first (they accept any picture size; hardware
+        // decoders often refuse small or unusual sizes), then hardware.
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (android.media.MediaCodecInfo ci : new android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).getCodecInfos()) {
+            if (ci.isEncoder()) continue;
+            for (String t : ci.getSupportedTypes()) if (t.equalsIgnoreCase(mime)) {
+                String n = ci.getName();
+                boolean sw = n.startsWith("c2.android.") || n.startsWith("OMX.google.") || n.toLowerCase(java.util.Locale.ROOT).contains(".sw.");
+                if (sw) names.add(0, n); else names.add(n);
+            }
+        }
+        if (names.isEmpty()) return null;
+        Exception last = null;
+        for (String n : names) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try { return decodeWith(n, mime, units, format, w, h, maxFrames, attempt == 0); }
+                catch (Exception e) { last = e; }
+            }
+        }
+        throw new Exception("The phone's video decoders couldn't play this video (" + (last == null ? "no decoder" : last.getClass().getSimpleName() + (last.getMessage() == null ? "" : ": " + last.getMessage())) + "). Open it in Insula on a computer, or export it as images.");
+    }
+
+    int[][] decodeWith(String name, String mime, java.util.List<byte[]> units, String format, int w, int h, int maxFrames, boolean flexible) throws Exception {
+        android.media.MediaCodec codec = android.media.MediaCodec.createByCodecName(name);
         java.util.List<int[]> frames = new java.util.ArrayList<>();
         try {
             android.media.MediaFormat mf = android.media.MediaFormat.createVideoFormat(mime, w, h);
-            mf.setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, 0x7F420888);   // COLOR_FormatYUV420Flexible
+            if (flexible) mf.setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, 0x7F420888);   // COLOR_FormatYUV420Flexible
             codec.configure(mf, null, null, 0);
             codec.start();
             android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
@@ -93,17 +115,18 @@ final class AndroidPlatform extends Platform {
                         if (next >= units.size()) { codec.queueInputBuffer(in, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true; }
                         else {
                             byte[] u = units.get(next);
+                            int n = Math.min(u.length, buf.capacity());
                             buf.clear();
-                            buf.put(u, 0, Math.min(u.length, buf.capacity()));
+                            buf.put(u, 0, n);
                             boolean config = VideoUnits.isConfig(u, format);
-                            codec.queueInputBuffer(in, 0, Math.min(u.length, buf.capacity()), next * 40000L, config ? android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG : 0);
+                            codec.queueInputBuffer(in, 0, n, next * 40000L, config ? android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG : 0);
                             next++;
                         }
                     }
                 }
                 int out = codec.dequeueOutputBuffer(info, 10000);
                 if (out >= 0) {
-                    if (info.size > 0 || (info.flags & android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) == 0) {
+                    if (info.size > 0) {
                         android.media.Image img = codec.getOutputImage(out);
                         if (img != null) { frames.add(toArgb(img, w, h)); img.close(); }
                     }
@@ -115,7 +138,7 @@ final class AndroidPlatform extends Platform {
             try { codec.stop(); } catch (Exception ignored) { }
             codec.release();
         }
-        if (frames.isEmpty()) throw new Exception("The phone's video decoder returned no pictures.");
+        if (frames.isEmpty()) throw new Exception(name + " returned no pictures");
         return frames.toArray(new int[0][]);
     }
 

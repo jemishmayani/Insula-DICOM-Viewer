@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.18.1
+- **Phone video:** tries the phone's software video decoder first (it accepts any picture size), then the hardware ones; the first try on Android 16 failed because the hardware decoder refused the setup. Messages now say which decoder failed and why
+
 ## 1.18.0
 - **Faster start-up for large libraries**: Insula keeps a small compressed index of the library (a trimmed copy of each image's header, without private tags or pixels) and loads from it instead of opening every file. Changed or new files are read again; a damaged index is rebuilt. With 200 test images the library loaded 4 to 7 times faster; the gain grows with the library and on slower disks
 - **Phone: DICOM video** (H.264, HEVC, MPEG-2) plays through the phone's own video decoder (Beta; tell us if a video doesn't play)

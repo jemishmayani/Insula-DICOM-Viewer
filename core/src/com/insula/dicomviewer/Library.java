@@ -446,10 +446,15 @@ public final class Library {
     }
 
     /** Reads the library at start-up, several files at a time (header only, unless the header is very long). */
+    /** Where the start-up index lives (next to the library folder). */
+    static File indexFile() { return dir == null ? null : new File(dir.getParentFile(), "library.idx"); }
+
     public static void scan(final Progress p) {
         File[] all = dir.listFiles();
         final File[] fs = all == null ? new File[0] : all;
-        final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger(), done = new java.util.concurrent.atomic.AtomicInteger();
+        final Map<String, LibIndex.Entry> old = LibIndex.load(indexFile());
+        final Map<String, LibIndex.Entry> fresh = new java.util.concurrent.ConcurrentHashMap<>();
+        final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger(), done = new java.util.concurrent.atomic.AtomicInteger(), reread = new java.util.concurrent.atomic.AtomicInteger();
         int threads = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
         if (fs.length < 64) threads = 1;
         Thread[] ts = new Thread[threads];
@@ -462,12 +467,23 @@ public final class Library {
                         if (f.getName().endsWith(".dcm")) {
                             try {
                                 Dicom.DataSet ds = null;
-                                long len = f.length();
-                                try {
-                                    ds = Dicom.parse(readHead(f, 262144));
-                                    if (!ds.has(Dicom.PIXEL_DATA) && len > 262144) ds = null;
-                                } catch (Throwable x) { ds = null; }
-                                if (ds == null) ds = Dicom.parse(readFile(f));
+                                long len = f.length(), mt = f.lastModified();
+                                LibIndex.Entry ie = old.get(f.getName());
+                                if (ie != null && ie.len == len && ie.mtime == mt) {
+                                    try { ds = Dicom.parse(ie.head); } catch (Throwable x) { ds = null; }
+                                    if (ds != null) fresh.put(f.getName(), ie);
+                                }
+                                if (ds == null) {
+                                    reread.incrementAndGet();
+                                    try {
+                                        ds = Dicom.parse(readHead(f, 262144));
+                                        if (!ds.has(Dicom.PIXEL_DATA) && len > 262144) ds = null;
+                                    } catch (Throwable x) { ds = null; }
+                                    if (ds == null) ds = Dicom.parse(readFile(f));
+                                    byte[] head = LibIndex.trim(ds);
+                                    if (head == null && len <= (1 << 20)) head = readFile(f);   // deflated: keep small files whole
+                                    if (head != null) { LibIndex.Entry ne = new LibIndex.Entry(); ne.len = len; ne.mtime = mt; ne.head = head; fresh.put(f.getName(), ne); }
+                                }
                                 add(ImageInfo.from(f, ds));
                             } catch (Throwable ignored) { }
                         }
@@ -479,8 +495,13 @@ public final class Library {
             ts[t].start();
         }
         for (Thread t : ts) { try { t.join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
+        if (reread.get() > 0 || fresh.size() != old.size()) LibIndex.save(indexFile(), fresh);
+        lastScanReread = reread.get();
         scanned = true;
     }
+
+    /** Files read from disk (not from the index) in the last scan; for tests. */
+    static int lastScanReread;
 
     static synchronized boolean add(ImageInfo info) {
         if (!info.sopUid.isEmpty() && bySop.containsKey(info.sopUid)) return false;

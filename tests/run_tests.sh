@@ -92,6 +92,12 @@ step "3D VRT: GPU shader matches CPU renderer" python3 "$T/python/vrt_gpu_check.
 step "3D VRT: states and captures saved in the study" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.VrtStoreTest
 step "DSA: mask, log subtraction, pixel shift, timing" dsa
 step "Parallel import and start-up scan" import_speed
+index() {
+  python3 $T/python/make_mixed_series.py "$WORK/idxsrc" > /dev/null || return 1
+  python3 $T/python/make_format_samples.py "$WORK/idxfmt" > /dev/null || return 1
+  $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.IndexTest "$WORK/idxsrc,$WORK/idxfmt"
+}
+step "Start-up index: same images as reading every file, changed files re-read" index
 step "Study types, presets, measurements, quality" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmartToolsTest
 step "Update checker (version compare, release parsing)" $JAVA -cp "$CP" com.insula.dicomviewer.UpdateCheckTest
 step "PACS: two institutions, password and token" with_server $T/python/mock_two_hospitals.py com.insula.dicomviewer.PacsProfilesTest

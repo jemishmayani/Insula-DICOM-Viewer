@@ -40,6 +40,7 @@ final class DeskPlatform extends Platform {
 
     static String os() { return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT); }
     static boolean isMac() { return os().contains("mac"); }
+    static boolean isLinux() { return os().contains("linux"); }
     static boolean isWindows() { return os().contains("win"); }
 
     static File dataDir() {

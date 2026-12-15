@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.20.1*
+*Insula DICOM Viewer 1.20.2*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -327,6 +327,7 @@ Insula isn't updated automatically. In **About Insula**, tap **Check for updates
 | PACS: "Can't find the server" or timeouts | The server may only be reachable on the hospital network or VPN |
 | MPR: "Slices have different orientations" | The series mixes a localizer with the stack; choose a single stack |
 | MPR: "reconstructed at reduced resolution" | The series was too large for the phone's memory; detail is reduced |
+| Computer (Linux): everything is tiny, or too big, on a high-resolution screen | Insula follows the desktop's scaling (KDE Plasma, GNOME, Hyprland, Xft.dpi, GDK_SCALE). Java on Linux can only scale by whole numbers, so 150% and 175% show at 200% and 125% at 100%. To choose yourself: Settings › Viewer › Interface size (100%, 200%, 300%), then restart. About › This copy shows the size in use and where it came from |
 | An update won't install over the old version | The APK is signed with a different key (for example a test build). Use the APK from Releases, or uninstall first (this deletes the library) |
 | Check for updates: "GitHub is limiting requests" | GitHub allows about 60 checks an hour per network. Try later, or open All releases in About |
 

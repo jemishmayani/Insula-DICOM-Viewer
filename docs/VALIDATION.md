@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.20.1. Last updated 15 December 2026.*
+*Insula DICOM Viewer 1.20.2. Last updated 15 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -258,6 +258,8 @@ Limits: four scans is far too few to know the error rate; the short 11th and 12t
 **DICOM video** (`VideoTest`, H.264 and MPEG-2 made with ffmpeg and wrapped as DICOM): frames 1, 8, and 16 decode with the moving square in the right place (error 0 of 255).
 
 **HTJ2K block decoder.** Besides whole images, every code-block of a signed 16-bit CT slice (58 blocks) was decoded by Insula and by OpenJPH's own C++ block decoder from the same bytes: all identical. Not covered: the optional SigProp and MagRef refinement passes, which OpenJPH's encoder doesn't write (the code is a line-by-line port of OpenJPH's).
+
+**Linux display scaling** (1.20.2): with a test home folder for each desktop, KDE Plasma at 150% (kdeglobals), GNOME at 175% (monitors.xml), and GDK_SCALE=2 all gave Java a 2× interface (checked from Java's own screen transform); QT_SCALE_FACTOR=1.25 and no setting stay at 100%. Found while testing: Java on Linux ignores fractional scales (1.5 runs at 1), so the earlier "1.5× smoke test" on Linux had run at 1×; the smoke test is now documented for whole numbers. Not yet checked on a real KDE, GNOME, or Hyprland screen.
 
 Not yet validated: the Windows link registration and receiver firewall prompts, the Mac app's link handling, and HTJ2K on the phone.
 

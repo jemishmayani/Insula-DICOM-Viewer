@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.2
+- **Computer, Linux: the interface follows the desktop's display scaling.** Insula reads KDE Plasma, GNOME (and other GTK desktops), Hyprland, Xft.dpi, GDK_SCALE and QT_SCALE_FACTOR before its windows open, so it is no longer tiny on high-resolution screens and no environment variables are needed. Java on Linux scales by whole numbers only, so 150% and 175% show at 200%
+- **Settings › Viewer › Interface size** (all computers): automatic, or a size of your choice (on Linux 100%, 200% or 300%). About › This copy shows the size in use and where it came from
+
 ## 1.20.1
 - **Spine labels: a missed vertebra no longer merges two levels into one** (seen on a coronary CTA: six vertebrae labelled as five). The discs are now measured across the spine's own axis, following its curve, so endplates and discs tilted against the slices (kyphosis, lordosis, wedged vertebrae) still show as clear dips. When the discs form a regular chain they set the levels, disc to disc; otherwise the levels found beside the spine (transverse processes, rib necks) lead, a gap of two levels gets the missing one, an unusually tall level is split at the disc inside it, and the discs carry the count on where the side signal stops
 - **Coronary CTA:** a scan that starts at the carina is numbered from it (the tracheal split in its first centimetre counts); only a tube on the midline is taken for the trachea

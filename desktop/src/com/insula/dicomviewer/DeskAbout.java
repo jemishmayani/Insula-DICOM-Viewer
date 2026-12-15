@@ -71,6 +71,8 @@ final class DeskAbout {
                 {"Version", DeskMain.VERSION + " (computer app)"},
                 {"System", System.getProperty("os.name") + " " + System.getProperty("os.version") + ", " + System.getProperty("os.arch")},
                 {"Java", System.getProperty("java.version") + " (" + System.getProperty("java.vendor", "") + ")"},
+                {"Interface size", Math.round(DeskScale.used * 100) + "% (" + DeskScale.source
+                        + (DeskScale.detected > 0 && DeskScale.detected != DeskScale.used ? ", desktop " + Math.round(DeskScale.detected * 100) + "% rounded for Java" : "") + ")"},
                 {"Processor and memory", Runtime.getRuntime().availableProcessors() + " cores, up to " + (Runtime.getRuntime().maxMemory() / (1024 * 1024)) + " MB for Insula"},
                 {"Library", studies + " stud" + (studies == 1 ? "y" : "ies") + ", " + images + " images"},
                 {"Data folder", Library.dir.getParentFile().getAbsolutePath()},

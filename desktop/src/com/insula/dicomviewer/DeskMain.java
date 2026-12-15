@@ -41,6 +41,8 @@ public final class DeskMain {
         if (System.getProperty("os.name", "").toLowerCase().contains("linux") && System.getProperty("sun.java2d.opengl") == null)
             System.setProperty("sun.java2d.xrender", "true");
         DeskPlatform p = new DeskPlatform();
+        // high-DPI screens: the desktop's scaling (Linux) or the size chosen in Settings, before any window opens
+        try { DeskScale.apply(p.prefs("insula")); } catch (Throwable ignored) { }
         Platform.set(p);
         darkTitleBars();
         // Windows: Direct3D drawing misplaces transformed images on some graphics drivers at fractional display scaling

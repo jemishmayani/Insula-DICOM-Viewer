@@ -163,11 +163,25 @@ final class DeskSettings {
                 c.add(toggle(Hanging.PRIOR, true, "Prior study side by side", "When the library has an earlier study of the same patient and modality, it opens next to the current one."));
                 c.add(toggle(Hanging.GRID, true, "MR: four series at once", "MR studies with four or more series open 2 × 2."));
                 c.add(toggle(Hanging.SPINE_MPR, true, "Spine and trauma CT: open MPR", "Recognized spine or trauma CT with a thin stack opens MPR (three planes) as well."));
-                if (DeskPlatform.isWindows()) {
-                    c.add(DeskUi.heading("Display"));
+                c.add(DeskUi.heading("Display"));
+                {
+                    // Java on Linux scales by whole numbers only
+                    final int[] sizes = DeskPlatform.isLinux() ? new int[]{0, 100, 200, 300} : new int[]{0, 100, 125, 150, 175, 200, 250, 300};
+                    String[] names = new String[sizes.length];
+                    for (int i = 0; i < sizes.length; i++)
+                        names[i] = sizes[i] == 0 ? "Automatic (now " + Math.round(DeskScale.used * 100) + "%, from " + DeskScale.source + ")" : sizes[i] + "%";
+                    JComboBox<String> sc = new JComboBox<>(names);
+                    int cur = p().getInt(DeskScale.PREF, 0);
+                    for (int i = 0; i < sizes.length; i++) if (sizes[i] == cur) sc.setSelectedIndex(i);
+                    sc.addActionListener(e -> {
+                        p().edit().putInt(DeskScale.PREF, sizes[sc.getSelectedIndex()]).apply();
+                        DeskUi.toast(d, "Restart Insula to apply the new size");
+                    });
+                    c.add(DeskUi.settingRow("Interface size", "Text, buttons, and windows. Automatic follows the system's display scaling (on Linux: KDE Plasma, GNOME, Hyprland, Xft.dpi, or GDK_SCALE, rounded to a whole size because Java on Linux can't scale by 125% or 150%). Restart Insula after changing.", sc));
+                }
+                if (DeskPlatform.isWindows())
                     c.add(toggle("gpu_drawing", false, "Hardware-accelerated drawing",
                             "Off by default: with some graphics drivers and display scaling (125%, 150%), images were drawn in the wrong place. Restart Insula after changing."));
-                }
                 break;
             }
             case "MPR and 3D": {

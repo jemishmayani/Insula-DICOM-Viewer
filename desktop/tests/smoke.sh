@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 VERSION=${INSULA_VERSION:-$(cat desktop/VERSION)}
 JAR=desktop/out/InsulaDICOMViewer-$VERSION.jar
 [ -f "$JAR" ] || desktop/build.sh
-# INSULA_SMOKE_SCALE=1.5 or 2 runs the same test with the interface scaled (high-DPI screens), on a screen that much
+# INSULA_SMOKE_SCALE=2 (Java on Linux scales by whole numbers only; 1.5 runs at 1) runs the same test with the interface scaled (high-DPI screens), on a screen that much
 # bigger, into desktop/out/smoke-<scale>.
 SCALE=${INSULA_SMOKE_SCALE:-1}
 OUT=desktop/out/smoke

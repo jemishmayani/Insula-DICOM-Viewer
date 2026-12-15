@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.20.0. Last updated 15 December 2026.*
+*Insula DICOM Viewer 1.20.1. Last updated 15 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -204,19 +204,22 @@ Reference-software versions are pinned in `tests/requirements.txt`.
 
 **Sending (STOW-RS) and PACS errors.** `PacsSendTest` against a mock server: 25 images in batches, 2 refused and reported; wrong password, server without STOW-RS, and a stopped send keep every file for Retry; 401, 403, 406, 500, and a silent server give the right messages.
 
-**Spine and rib labels (Beta).** Checked visually on three CT scans (no ground-truth labels are available for them), at the app's working resolution (2.2–2.7 mm voxels), with full-resolution sagittal images for the level boundaries:
+**Spine and rib labels (Beta).** Checked visually on four CT scans (no ground-truth labels are available for them), at the app's working resolution (2.2–2.7 mm voxels), with full-resolution sagittal images for the level boundaries:
 
 | Scan | Vertebrae | Ribs | Numbering |
 |---|---|---|---|
-| Non-contrast chest CT, 2.5 mm slices (thoracic inlet to upper abdomen) | 9 (T1–T9) | 14 traced, the longest 290–310 mm (spine to cartilage) | From the carina (found at the bronchi, checked on the axial images) as the T4/T5 disc; the scan's top lies at the lung apices, at T1, which agrees |
+| Non-contrast chest CT, 2.5 mm slices (thoracic inlet to upper abdomen) | 11 (T1–T11) | 14 traced, the longest 290–310 mm (spine to cartilage) | From the carina (found at the bronchi, checked on the axial images) as the T4/T5 disc; the scan's top lies at the lung apices, at T1, which agrees |
 | Cardiac CTA (neck to upper abdomen) | 13 (T1–L1) | 17 traced; rib-bearing T1–T12, none on L1 | Last rib-bearing vertebra (T12); the carina (checked on the axial images) falls at the T5/T6 disc, which agrees |
 | Abdominal aortic aneurysm CTA | 9 (T9–L5), heights 25–36 mm | 7, on T9–T12 | Last rib-bearing vertebra (T12), unchanged |
+| Coronary CTA (user's anonymized study, 0.49 mm pixels, 0.625 mm slices, 148 mm long) | 6 (T5–T10), one per body on full-resolution sagittal images | Partly traced (small field of view) | From the carina, 8 mm below the top of the scan (the scout confirms the scan starts at the carina). 1.20.0 labelled these six bodies as five |
 
 Level boundaries were compared with the discs on full-resolution sagittal images: the labels sit inside the bodies, front to back and top to bottom (before 1.20 they sat in the upper part of each body, and could be pushed in front of it by a contrast-filled vessel). Rib labels appear only where a rib crosses the image at least 4 cm from the midline.
 
-History: in 1.19.0 the carina detector could take the lung apices beside the trachea for the bronchi (on both chest scans), and with ribs traced only near the spine the chest CT was numbered from a guessed last rib. Before 1.19, the upper chest merged into one 160 mm "vertebra" and the cardiac CTA was numbered two levels too low.
+A heart-only crop of the cardiac CTA (220 mm field of view, 120 mm long, as a coronary CTA) gives the same levels as the full scan over that stretch (5 vertebrae, unnumbered: no rib, carina, or sacrum is inside it).
 
-Limits: three scans is far too few to know the error rate; the short 11th and 12th ribs are sometimes missed; transitional anatomy and extra or missing ribs shift the count; partial spines without ribs, sacrum, or carina are marked "?" or not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
+History: in 1.20.0 a vertebra could be missed on a coronary CTA (two levels labelled as one); 1.20.1 measures the discs along the spine's curve and fills such gaps. In 1.19.0 the carina detector could take the lung apices beside the trachea for the bronchi (on both chest scans), and with ribs traced only near the spine the chest CT was numbered from a guessed last rib. Before 1.19, the upper chest merged into one 160 mm "vertebra" and the cardiac CTA was numbered two levels too low.
+
+Limits: four scans is far too few to know the error rate; the short 11th and 12th ribs are sometimes missed; transitional anatomy and extra or missing ribs shift the count; partial spines without ribs, sacrum, or carina are marked "?" or not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
 
 **MPR in the viewer.** Reformatted planes report patient positions, so reference lines, triangulation, and spine labels work across them (checked on the aneurysm CTA: axial, coronal, and sagittal reference lines meet at the same point).
 

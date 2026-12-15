@@ -44,6 +44,8 @@ final class Spine {
         String method = "discs";
         /** True when no anatomical anchor was found: names carry a "?" and the note says so. */
         boolean uncertain;
+        /** The scan starts just below the carina (both main bronchi in its first slices). */
+        boolean carinaAbove;
         final List<Level> levels = new ArrayList<>();
         final List<Rib> ribs = new ArrayList<>();
         String anchor = "", note = "";
@@ -209,15 +211,25 @@ final class Spine {
         interpolate(depth, k0, k1);
         interpolate(by, k0, k1);
         if (Double.isNaN(by[k0])) throw new Exception("Vertebral bodies weren't found in front of the spinal canal.");
-        // share of bone in a box in the middle of the vertebral body (12 × 20 mm): near 1 in a body, near 0 in a disc
-        int bx = Math.max(1, (int) Math.round(6 / s)), byr = Math.max(1, (int) Math.round(10 / s));
+        // Share of bone in a 12 × 20 mm patch in the middle of the vertebral body, laid across the spine's own axis
+        // rather than flat in the slice: the column curves (kyphosis, lordosis), and a disc tilted against the slice
+        // would otherwise be smeared over the slices above and below. Near 1 in a body, near 0 in a disc.
+        int dk = Math.max(2, (int) Math.round(10 / s));
+        double ra = 6 / s, rb = 10 / s;
         for (int k = k0; k <= k1; k++) {
-            int ic = (int) Math.round(cx[k]), jc = (int) Math.round(by[k]), off = k * sxy;
+            int ka = Math.max(k0, k - dk), kb = Math.min(k1, k + dk);
+            double tx = (cx[kb] - cx[ka]) / Math.max(1, kb - ka), ty = (by[kb] - by[ka]) / Math.max(1, kb - ka), tz = 1;
+            double tl = Math.sqrt(tx * tx + ty * ty + tz * tz);
+            tx /= tl; ty /= tl; tz /= tl;
+            // u: left-right, made square to the axis; w = axis × u: front-back across the axis
+            double ux = 1 - tx * tx, uy = -tx * ty, uz = -tx * tz, ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
+            ux /= ul; uy /= ul; uz /= ul;
+            double wx = ty * uz - tz * uy, wy = tz * ux - tx * uz, wz = tx * uy - ty * ux;
             int hit = 0, n = 0;
-            for (int dj = -byr; dj <= byr; dj++) for (int di = -bx; di <= bx; di++) {
-                int ii = ic + di, jj = jc + dj;
-                if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
-                int x = off + jj * nx + ii, h = H[x];
+            for (int bi = -(int) Math.ceil(rb); bi <= (int) Math.ceil(rb); bi++) for (int ai = -(int) Math.ceil(ra); ai <= (int) Math.ceil(ra); ai++) {
+                int ii = (int) Math.round(cx[k] + ai * ux + bi * wx), jj = (int) Math.round(by[k] + ai * uy + bi * wy), kk = (int) Math.round(k + ai * uz + bi * wz);
+                if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) continue;
+                int x = kk * sxy + jj * nx + ii, h = H[x];
                 if ((L[x] & 0x7F) == Seg.VESSEL || h >= 2200) continue;
                 n++;
                 if (bone(L[x]) || h > 130) hit++;
@@ -269,7 +281,36 @@ final class Spine {
         Result r = new Result();
         r.dbgCx = cx; r.dbgCy = cy; r.dbgBy = by; r.dbgProf = sm; r.dbgDiscs = discs;
         List<int[]> segs = new ArrayList<>();
-        if (lat.size() >= Math.max(4, discs.size())) {
+        // Fill a missed side peak: two levels' worth of gap between peaks gets one in the middle (at the strongest
+        // lateral bone between them would be better, but the gap itself is the evidence).
+        if (lat.size() >= 4) {
+            List<Integer> gs = new ArrayList<>();
+            for (int i = 1; i < lat.size(); i++) gs.add(lat.get(i) - lat.get(i - 1));
+            Collections.sort(gs);
+            double mg = gs.get(gs.size() / 2);
+            for (int i = 1; i < lat.size(); i++) {
+                int gap = lat.get(i) - lat.get(i - 1);
+                int n = (int) Math.round(gap / mg);
+                if (gap >= 1.55 * mg && n >= 2) {
+                    for (int q = 1; q < n; q++) lat.add(i - 1 + q, lat.get(i - 1) + gap * q / n);
+                    i += n - 1;
+                }
+            }
+        }
+        double[] eArr = new double[1];
+        // The disc chain wins when it is regular (its levels within about 15% of each other): it is measured along
+        // the spine's curve and sits on the discs themselves. Otherwise the side peaks lead and the chain fills in.
+        List<Integer> chainFirst = discChain(v, sm, depth, lat, k0, k1, s, eArr);
+        boolean regular = false;
+        if (chainFirst != null && chainFirst.size() >= 4) {
+            double sum = 0, sq = 0;
+            int ng = chainFirst.size() - 1;
+            for (int i = 1; i < chainFirst.size(); i++) { double g = chainFirst.get(i) - chainFirst.get(i - 1); sum += g; sq += g * g; }
+            double mean = sum / ng, sd = Math.sqrt(Math.max(0, sq / ng - mean * mean));
+            regular = sd / mean <= 0.15;
+            if (DEBUG) System.out.println("chain regularity " + Math.round(100 * sd / mean) + "%");
+        }
+        if (!regular && lat.size() >= Math.max(4, discs.size() - 1)) {
             // A peak (transverse processes, rib necks) lies in the upper part of its vertebra, just below the disc
             // above it. The disc between two peaks is where the body's bone profile dips, looked for in the lower
             // two thirds of the gap; without a clear dip it is taken a third of the way up.
@@ -286,17 +327,20 @@ final class Spine {
             disc[0] = Math.max(k0, lat.get(0) - (int) Math.round(0.65 * g0));
             disc[nl] = Math.min(k1, lat.get(nl - 1) + (int) Math.round(0.35 * gN));
             for (int i = nl - 1; i >= 0; i--) segs.add(new int[]{disc[i], Math.max(disc[i] + 1, disc[i + 1])});
+            // where the side peaks run out (or skip a level), the disc chain carries on
+            List<Integer> dl = discChain(v, sm, depth, lat, k0, k1, s, eArr);
+            if (dl != null) mergeChain(segs, dl, sm, s);
             r.method = "side";
         } else {
-            if (discs.size() < 2) throw new Exception("Too few discs were found to separate the vertebrae.");
-            // levels between discs, from the head down (z grows towards the head, so iterate downwards)
-            for (int i = discs.size() - 1; i > 0; i--) segs.add(new int[]{discs.get(i - 1), discs.get(i)});
-            double medianH = 0;
-            { List<Integer> hs = new ArrayList<>(); for (int[] g : segs) hs.add(g[1] - g[0]); Collections.sort(hs); medianH = hs.get(hs.size() / 2); }
-            if (k1 - discs.get(discs.size() - 1) >= 0.6 * medianH) segs.add(0, new int[]{discs.get(discs.size() - 1), k1});
-            if (discs.get(0) - k0 >= 0.6 * medianH) segs.add(new int[]{k0, discs.get(0)});
+            List<Integer> dl = discChain(v, sm, depth, lat, k0, k1, s, eArr);
+            if (dl == null) throw new Exception("Too few discs were found to separate the vertebrae.");
+            double e = eArr[0];
+            for (int i = dl.size() - 1; i > 0; i--) segs.add(new int[]{dl.get(i - 1), dl.get(i)});
+            if ((k1 - dl.get(dl.size() - 1)) * s >= 0.6 * e) segs.add(0, new int[]{dl.get(dl.size() - 1), Math.min(k1, dl.get(dl.size() - 1) + (int) Math.round(e / s))});
+            if ((dl.get(0) - k0) * s >= 0.6 * e) segs.add(new int[]{Math.max(k0, dl.get(0) - (int) Math.round(e / s)), dl.get(0)});
             r.method = "discs";
         }
+        splitTall(segs, sm, s);
         for (int[] g : segs) {
             int kc = (g[0] + g[1]) / 2;
             Level lv = new Level();
@@ -465,6 +509,8 @@ final class Spine {
             double[] nd = norm(new double[]{c[0] - p[0], c[1] - p[1], c[2] - p[2]});
             // the rib bends smoothly; a sudden turn means it jumped to other bone
             if (nd[0] * d[0] + nd[1] * d[1] + nd[2] * d[2] < 0.5) break;
+            // ribs run round the chest, sloping down gently: a steep step means it slid onto the rib below
+            if (len > 60 && Math.abs(nd[2]) > 0.75) break;
             d = norm(new double[]{0.5 * d[0] + 0.5 * nd[0], 0.5 * d[1] + 0.5 * nd[1], 0.5 * d[2] + 0.5 * nd[2]});
             len += dist(c, p) * s;
             p = c;
@@ -761,7 +807,7 @@ final class Spine {
                 int li = (int) Math.max(0, Math.min(n - 1, Math.round(carPos)));
                 // the carina at the T4/T5 disc: the level holding it is T4 if it's in its lower half, else T5
                 name(r, li, carPos - li >= 0 ? ordinal("T4") : ordinal("T5"));
-                r.anchor = "Numbered from the tracheal carina, taken as the T4/T5 disc (usually T4 to T6)" + (pick != null ? ", because the ribs gave a count that doesn't fit it (a rib may have been missed)." : ": the first and last ribs aren't both in the scan.") + " Check against T1 or T12 if the scan shows them.";
+                r.anchor = (r.carinaAbove ? "The scan starts just below the tracheal carina; numbered from it" : "Numbered from the tracheal carina") + ", taken as the T4/T5 disc (usually T4 to T6)" + (pick != null ? ", because the ribs gave a count that doesn't fit it (a rib may have been missed)." : ": the first and last ribs aren't both in the scan.") + " Check against T1 or T12 if the scan shows them.";
             } else { r.uncertain = true; name(r, bot, ordinal("T12")); r.anchor = "Every vertebra in the scan carries ribs and neither the first rib, the last rib, nor the carina is in it, so the numbers are a guess (marked ?)."; }
             int count = 0;
             for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) count++;
@@ -871,11 +917,18 @@ final class Spine {
                 }
                 comps.add(new int[]{id, cnt, ov, mxI - mnI + 1, mxJ - mnJ + 1, (int) (sI / cnt), (int) (sJ / cnt)});
             }
+            if (k >= v.nz - 1 - Math.max(1, (int) Math.round(3 / s)) && splitAtTop(comps, ic, px2, s)) {
+                // the scan starts below the carina: both main bronchi are already there, one each side
+                r.carinaAbove = true;
+                if (DEBUG) System.out.println("carina just above the scan");
+                return v.nz - 1;
+            }
             if (tr == null) {
-                // a trachea to start from: one round tube of 80-600 mm2
+                // a trachea to start from: one round tube of 80-600 mm2 on the midline
                 int[] t = null;
                 for (int[] c : comps) {
                     double area = c[1] * px2, asp = Math.max(c[3], c[4]) / (double) Math.min(c[3], c[4]);
+                    if (Math.abs(c[5] - ic) * s > 15) continue;
                     if (area >= 80 && area <= 600 && asp < 2.2) { if (t != null) { t = null; break; } t = c; }
                 }
                 if (t != null) { tr = mask(lab, t[0], grow, nx, ny); singles = 1; tcx = t[5]; tcy = t[6]; }
@@ -891,7 +944,7 @@ final class Spine {
             }
             if (main == null) { tr = null; splitRun = 0; continue; }       // lost it: look for it again
             boolean split = false;
-            if (on.size() >= 2 && singles * s >= 10) {
+            if (on.size() >= 2 && singles * s >= 4) {
                 // two of them on either side of the trachea's centre line
                 int[] a1 = on.get(0), a2 = on.get(1);
                 split = (a1[5] - tcx) * (a2[5] - tcx) < 0 || Math.abs(a1[5] - a2[5]) * s >= 8;
@@ -914,6 +967,19 @@ final class Spine {
             }
         }
         return -1;
+    }
+
+    /** Two bronchus-sized air tubes, one each side of the midline (5–35 mm out), and nothing tracheal between them. */
+    static boolean splitAtTop(List<int[]> comps, int ic, double px2, double s) {
+        boolean left = false, right = false;
+        for (int[] c : comps) {
+            double area = c[1] * px2, dx = (c[5] - ic) * s;
+            if (area < 30 || area > 400) continue;
+            if (Math.abs(dx) < 5) return false;
+            if (Math.abs(dx) > 35) continue;
+            if (dx > 0) left = true; else right = true;
+        }
+        return left && right;
     }
 
     /** The pixels of one labelled piece, widened by g pixels. */
@@ -956,6 +1022,178 @@ final class Spine {
         Collections.sort(mids);
         return mids.get(mids.size() / 2);
     }
+
+    /**
+     * Discs from both signals in one chain (see detect): returns the disc slices from the feet up, or null; eOut[0]
+     * gets the expected level height in mm.
+     */
+    static List<Integer> discChain(Vol3D v, double[] sm, double[] depth, List<Integer> lat, int k0, int k1, double s, double[] eOut) {
+        // Discs from both signals in one chain. Candidates: dips of the body profile (sampled across the spine's
+        // own axis, so tilted endplates still give sharp dips), and, from the side, the point a third of the way up
+        // between two transverse-process peaks (each peak lies just below the disc above its vertebra). One
+        // dynamic-programming pass picks the chain that best balances strong candidates against an even spacing; a
+        // gap of about two levels is allowed (a disc that showed in neither signal) and filled in afterwards, so a
+        // missed disc no longer merges two vertebrae into one tall level.
+        List<double[]> cs = new ArrayList<>();   // {slice, score}
+        int dipWin = (int) Math.round(6 / s);
+        for (int k = k0 + 1; k < k1; k++) {
+            if (!(sm[k] <= sm[k - 1] && sm[k] <= sm[k + 1])) continue;
+            double lmax = -1e9, rmax = -1e9;
+            for (int t = 1; t <= dipWin * 2; t++) { if (k - t >= k0) lmax = Math.max(lmax, sm[k - t]); if (k + t <= k1) rmax = Math.max(rmax, sm[k + t]); }
+            double prom = Math.min(lmax, rmax) - sm[k];
+            if (prom < 0.05) continue;
+            cs.add(new double[]{k, Math.min(1.2, prom * 4)});
+        }
+        for (int i = 1; i < lat.size(); i++) {
+            int lo = lat.get(i - 1), hi = lat.get(i);
+            cs.add(new double[]{lo + 0.35 * (hi - lo), 0.6});
+        }
+        Collections.sort(cs, new java.util.Comparator<double[]>() { public int compare(double[] x, double[] y) { return Double.compare(x[0], y[0]); } });
+        List<double[]> merged = new ArrayList<>();          // candidates within 5 mm are one
+        for (double[] c : cs) {
+            double[] last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+            if (last != null && (c[0] - last[0]) * s < 5) {
+                // keep the dip position (it is measured), add up the evidence
+                if (c[1] > last[1]) last[0] = c[0];
+                last[1] = Math.min(2, last[1] + c[1]);
+            } else merged.add(c.clone());
+        }
+        // expected level height: the spacing of the side peaks when there are enough, else from the body's depth
+        double e;
+        {
+            List<Double> gaps = new ArrayList<>();
+            for (int i = 1; i < lat.size(); i++) gaps.add((lat.get(i) - lat.get(i - 1)) * s);
+            if (gaps.size() >= 3) { Collections.sort(gaps); e = gaps.get(gaps.size() / 2); }
+            else { List<Double> ds = new ArrayList<>(); for (int k = k0; k <= k1; k++) if (!Double.isNaN(depth[k])) ds.add(depth[k]); Collections.sort(ds); e = ds.isEmpty() ? 25 : Math.max(16, ds.get(ds.size() / 2) * HEIGHT_FACTOR); }
+            e = Math.max(14, Math.min(40, e));
+        }
+        // the level height grows down the column with the body's depth (lumbar vertebrae are taller)
+        double dMed;
+        { List<Double> ds = new ArrayList<>(); for (int k = k0; k <= k1; k++) if (!Double.isNaN(depth[k])) ds.add(depth[k]); Collections.sort(ds); dMed = ds.isEmpty() ? 30 : ds.get(ds.size() / 2); }
+        int nm = merged.size();
+        List<Integer> chain = new ArrayList<>();
+        if (nm >= 2) {
+            double[] bestS = new double[nm];
+            int[] from = new int[nm];
+            for (int bI = 0; bI < nm; bI++) {
+                bestS[bI] = merged.get(bI)[1];
+                from[bI] = -1;
+                for (int aI = 0; aI < bI; aI++) {
+                    double g = (merged.get(bI)[0] - merged.get(aI)[0]) * s;
+                    int mid = (int) Math.round((merged.get(aI)[0] + merged.get(bI)[0]) / 2);
+                    double dl0 = Double.isNaN(depth[mid]) ? dMed : depth[mid];
+                    double el = e * Math.max(0.8, Math.min(1.35, dl0 / dMed));
+                    if (g < 0.6 * el || g > 2.7 * el) continue;
+                    int levels = Math.max(1, (int) Math.round(g / el));
+                    double dev = (g / levels - el) / el, cost = 6 * dev * dev + (levels - 1) * 0.7 + 0.35;
+                    double v2 = bestS[aI] + merged.get(bI)[1] - cost;
+                    if (v2 > bestS[bI]) { bestS[bI] = v2; from[bI] = aI; }
+                }
+            }
+            int endI = 0;
+            for (int bI = 1; bI < nm; bI++) if (bestS[bI] > bestS[endI]) endI = bI;
+            for (int bI = endI; bI >= 0; bI = from[bI]) chain.add(0, (int) Math.round(merged.get(bI)[0]));
+        }
+        if (chain.size() < 2) return null;
+        // fill a gap of two (or more) levels with evenly spaced discs
+        List<Integer> dl = new ArrayList<>();
+        for (int i = 0; i < chain.size(); i++) {
+            if (i > 0) {
+                int a0 = chain.get(i - 1), b0 = chain.get(i);
+                int mid = (a0 + b0) / 2;
+                double el = e * Math.max(0.8, Math.min(1.35, (Double.isNaN(depth[mid]) ? dMed : depth[mid]) / dMed));
+                int levels = Math.max(1, (int) Math.round((b0 - a0) * s / el));
+                for (int q = 1; q < levels; q++) dl.add(a0 + (b0 - a0) * q / levels);
+            }
+            dl.add(chain.get(i));
+        }
+        if (DEBUG) { StringBuilder dd = new StringBuilder("disc chain (e=" + Math.round(e) + " mm):"); for (int k : dl) dd.append(' ').append(Math.round(v.origin[2] + k * s)); System.out.println(dd); }
+        eOut[0] = e;
+        return dl;
+    }
+
+    /**
+     * Side levels (segs, from the head down) refined with the disc chain dl (from the feet up): a level more than
+     * 1.45 times the usual height is split at a chain disc in its middle half, and chain levels beyond the first
+     * or last side level are added (the side peaks stop where the ribs and transverse processes leave the scan or
+     * blur away, the discs may go on).
+     */
+    static void mergeChain(List<int[]> segs, List<Integer> dl, double[] sm, double s) {
+        if (segs.isEmpty()) return;
+        List<Integer> hs = new ArrayList<>();
+        for (int[] g : segs) hs.add(g[1] - g[0]);
+        Collections.sort(hs);
+        double med = hs.get(hs.size() / 2);
+        for (int i = 0; i < segs.size(); i++) {
+            int[] g = segs.get(i);
+            int h = g[1] - g[0];
+            if (h < 1.45 * med) continue;
+            int best = -1;
+            for (int d : dl) if (d > g[0] + h / 4 && d < g[1] - h / 4 && (best < 0 || Math.abs(d - (g[0] + g[1]) / 2) < Math.abs(best - (g[0] + g[1]) / 2))) best = d;
+            if (best < 0) continue;
+            segs.set(i, new int[]{best, g[1]});
+            segs.add(i + 1, new int[]{g[0], best});
+            i++;
+        }
+        // below the lowest side level
+        int bottom = segs.get(segs.size() - 1)[0];
+        for (int i = dl.size() - 1; i > 0; i--) {
+            int hi = dl.get(i), lo = dl.get(i - 1);
+            if (hi > bottom + 0.5 * med) continue;
+            if (Math.abs(hi - bottom) > 0.5 * med) break;
+            if (hi - lo < 0.6 * med || hi - lo > 1.6 * med) break;
+            segs.get(segs.size() - 1)[0] = Math.max(segs.get(segs.size() - 1)[0], hi);
+            segs.add(new int[]{lo, hi});
+            bottom = lo;
+        }
+        // above the highest side level
+        int top = segs.get(0)[1];
+        for (int i = 0; i + 1 < dl.size(); i++) {
+            int lo = dl.get(i), hi = dl.get(i + 1);
+            if (lo < top - 0.5 * med) continue;
+            if (Math.abs(lo - top) > 0.5 * med) break;
+            if (hi - lo < 0.6 * med || hi - lo > 1.6 * med) break;
+            segs.get(0)[1] = Math.min(segs.get(0)[1], lo);
+            segs.add(0, new int[]{lo, hi});
+            top = hi;
+        }
+    }
+
+    /**
+     * A level much taller than its neighbours is two vertebrae whose separating disc was missed (a small field of
+     * view, a vacuum disc, a disc tilted by the spine's curve): it is split at the deepest dip of the body profile in
+     * its middle, or in half when it is twice the usual height without a clear dip.
+     */
+    static void splitTall(List<int[]> segs, double[] sm, double s) {
+        for (int pass = 0; pass < 4; pass++) {
+            if (segs.size() < 2) return;
+            List<Integer> hs = new ArrayList<>();
+            for (int[] g : segs) hs.add(g[1] - g[0]);
+            Collections.sort(hs);
+            double med = hs.get(hs.size() / 2);
+            boolean changed = false;
+            for (int i = 0; i < segs.size(); i++) {
+                int[] g = segs.get(i);
+                int h = g[1] - g[0];
+                if (h < 1.6 * med || h * s < 30) continue;
+                int lo = g[0] + (int) Math.round(0.25 * h), hi = g[1] - (int) Math.round(0.25 * h), cut = -1;
+                double best = 1e9;
+                for (int k = lo; k <= hi; k++) if (sm[k] < best && sm[k] <= sm[k - 1] && sm[k] <= sm[k + 1]) { best = sm[k]; cut = k; }
+                double edge = Math.min(maxIn(sm, g[0], (g[0] + g[1]) / 2), maxIn(sm, (g[0] + g[1]) / 2, g[1]));
+                if (cut < 0 || edge - best < 0.04) {
+                    if (h < 1.85 * med) continue;
+                    cut = (g[0] + g[1]) / 2;
+                }
+                segs.set(i, new int[]{cut, g[1]});
+                segs.add(i + 1, new int[]{g[0], cut});
+                changed = true;
+                i++;
+            }
+            if (!changed) return;
+        }
+    }
+
+    static double maxIn(double[] a, int lo, int hi) { double m = -1e9; for (int k = Math.max(0, lo); k <= Math.min(a.length - 1, hi); k++) m = Math.max(m, a[k]); return m; }
 
     /** Width (mm) of the bone across the body centre row at a level's middle. */
     static double width(Vol3D v, Level lv) {

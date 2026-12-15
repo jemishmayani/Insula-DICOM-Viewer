@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.17.0. Last updated 15 December 2026.*
+*Insula DICOM Viewer 1.18.0. Last updated 15 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -246,3 +246,10 @@ Limits: two scans is far too few to know the error rate; the numbering is wrong 
 **DICOM video** (`VideoTest`, H.264 and MPEG-2 made with ffmpeg and wrapped as DICOM): frames 1, 8, and 16 decode with the moving square in the right place (error 0 of 255).
 
 Not yet validated: the Windows link registration and receiver firewall prompts, the Mac app's link handling, and video and HTJ2K on the phone (not supported there).
+
+
+## 12. Added in 1.18.0
+
+**Start-up index** (`IndexTest`): on 196 images (pydicom's test files plus synthetic mixed series, including enhanced multi-frame, JPEG, JPEG 2000, RLE, deflated, and big-endian files), every field of every image read from the index equals reading the file itself; the second start reads no files; a changed file is read again alone; a damaged index is ignored and rebuilt. Loading took 38 ms from files and 9 ms from the index (215 CT images: 58 ms and 8 ms, warm disk cache).
+
+**Phone video input** (`VideoUnitsTest`): H.264, HEVC, and MPEG-2 streams (24 frames, made with ffmpeg) are cut into parameter sets and exactly 24 pictures, losing no bytes. The decoding itself uses the phone's MediaCodec and isn't tested here (no device).

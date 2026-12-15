@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.17.0*
+*Insula DICOM Viewer 1.18.0*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -229,7 +229,7 @@ If the GPU runs out of memory, Insula drops a level automatically. You can choos
 
 **DSA.** **Magic mask** picks the mask frame for you: a frame before the contrast arrives, the one with the least movement, lined up with the frame shown. **Side by side** shows the native and subtracted runs next to each other, scrolling and playing together.
 
-**DICOM video.** MPEG-2, H.264, and HEVC videos play on a computer with ffmpeg installed (Windows: winget install ffmpeg; Mac: brew install ffmpeg; Linux: the package manager). The phone can't play them yet.
+**DICOM video.** MPEG-2, H.264, and HEVC videos play on a computer with ffmpeg installed (Windows: winget install ffmpeg; Mac: brew install ffmpeg; Linux: the package manager), and on phones through the phone's own video decoder (Beta).
 
 **3D videos.** In 3D, Capture › Video: add this view as a keyframe, turn or zoom, add more, then Save video. With one keyframe, the video turns once around the patient.
 

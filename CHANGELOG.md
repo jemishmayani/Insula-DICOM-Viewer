@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.0
+- **Faster start-up for large libraries**: Insula keeps a small compressed index of the library (a trimmed copy of each image's header, without private tags or pixels) and loads from it instead of opening every file. Changed or new files are read again; a damaged index is rebuilt. With 200 test images the library loaded 4 to 7 times faster; the gain grows with the library and on slower disks
+- **Phone: DICOM video** (H.264, HEVC, MPEG-2) plays through the phone's own video decoder (Beta; tell us if a video doesn't play)
+
 ## 1.17.0
 **Classic PACS (DIMSE)**
 - PACS profiles can now use classic DICOM networking as well as DICOMweb: write the address as dicom://PACS_AE@host:port. Search (C-FIND), download (C-GET, or C-MOVE to this computer), send (C-STORE), and the connection test (C-ECHO) use the same screens as before

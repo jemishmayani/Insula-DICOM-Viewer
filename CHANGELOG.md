@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.22.0
 - **Hospital sign-in (OAuth 2.0 / OpenID Connect) for DICOMweb PACS.** Choose Hospital sign-in in a PACS profile, enter the sign-in server and client ID from the hospital's IT team, and tap Sign in: the hospital's own page opens in the browser (single sign-on and two-factor stay with the hospital), and Insula gets access with PKCE, without ever seeing the password. Access renews on its own with the refresh token, which is kept encrypted; if the hospital ends the sign-in, searches say so and ask you to sign in again. The computer receives the answer on 127.0.0.1, the phone through `com.insula.dicomviewer:/oauth2redirect`
 - **DICOM over TLS (dicoms://) for classic PACS**, with the hospital's own CA certificate and a client certificate (.p12/.pfx) when the PACS asks for one. Search, C-GET, C-MOVE (the PACS sends back over TLS to a secure receiver Insula starts for the download) and sending all work over TLS 1.2 or 1.3, and the PACS's certificate must match the name in the address. Port 2762 is used when none is given
 - **Certificates for DICOMweb too:** the same CA and client certificate settings apply to https:// PACS and sign-in servers

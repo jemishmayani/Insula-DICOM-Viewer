@@ -44,7 +44,7 @@ final class DeskGuide {
             {"grid", "1 cm grid", "More › 1 cm grid, or Tools › Grid: squares of 1 cm over images with pixel spacing."},
             {"sliders", "Window presets", "The strip along the bottom shows presets chosen for the study type (CT only), plus Default and Full range; keys 1 to 9 choose them, 0 returns to the file's window. Presets › or right-click lists all of them. From the file… lists the other windows and contrast curves (VOI LUTs) stored in the image. The setting is remembered for each series."},
             {"movie", "Movie", "Plays the series (Space). Back and Next on either side step one frame (comma and full stop). The arrow next to Movie sets the speed (frames per second, or Recorded: runs that record their timing play as acquired, including variable frame rates) and the mode: Loop starts again after the last frame; Rock plays forwards then backwards, useful for angiography runs."},
-            {"server", "Classic PACS", "PACS servers can use dicom://PACS_AE@host:port: search, download (C-GET or C-MOVE), and send like DICOMweb. Settings › PACS › Receive images lets a PACS or modality send to Insula."},
+            {"server", "Classic PACS", "PACS servers can use dicom://PACS_AE@host:port: search, download (C-GET or C-MOVE), and send like DICOMweb. Use dicoms:// for DICOM over TLS (port 2762 if none is given). Settings › PACS › Receive images lets a PACS or modality send to Insula."},
             {"save", "CD or USB", "Library › study menu › Export to CD or USB: a DICOMDIR file-set other viewers read, with a copy of Insula on Windows."},
             {"layers", "PET/CT fusion", "More › Fusion: PET or SPECT in colour over CT or MR on any plane, with opacity, colours, an SUV window, and the SUV under the probe."},
             {"dsa", "DSA magic mask", "In the DSA bar: Magic mask picks and lines up the best mask frame; Side by side shows native and subtracted runs together."},
@@ -117,7 +117,7 @@ final class DeskGuide {
             {"save", "Sessions", "Saves everything, including cuts, inside the study as \"Insula 3D VRT states\", to continue later, also on the phone app through a study set."},
 
             {"#", "PACS", "From the library's PACS button or Import › DICOM query."},
-            {"server", "Profiles", "One per institution: name, DICOMweb address, and sign-in (username and password, access token, or none). Test connection checks the details and finds the DICOMweb path. Passwords are encrypted with a key kept only on this computer."},
+            {"server", "Profiles", "One per institution: name, DICOMweb address, and sign-in (username and password, access token, hospital sign-in, or none). Hospital sign-in opens the hospital's own sign-in page in your browser. Certificates adds the hospital's CA and a client certificate (.p12) when the PACS asks for one. Test connection checks the details and finds the DICOMweb path. Passwords are encrypted with a key kept only on this computer."},
             {"search", "Search", "By patient name, ID, date or range, and modality; date shortcuts fill in today, yesterday, or the last 7 or 30 days. Search one profile or all at once."},
             {"download", "Download", "Double-click a result. Whole series are fetched together, with progress, size, and speed; you can cancel. The study remembers where it came from."},
 

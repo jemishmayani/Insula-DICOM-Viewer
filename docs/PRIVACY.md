@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Insula DICOM Viewer for Android, Windows, macOS, and Linux. Effective 29 September 2026 (updated for version 1.6.0: optional update check; version 1.10.0: computer app).*
+*Insula DICOM Viewer for Android, Windows, macOS, and Linux. Effective 29 September 2026 (updated for version 1.6.0: optional update check; version 1.10.0: computer app; version 1.22.0: hospital sign-in and certificates).*
 
 Insula is designed so that your images stay on your device. This policy explains what the app does with data and what it does not do. It applies to the phone app and the computer app; the section *On a computer* describes where they differ.
 

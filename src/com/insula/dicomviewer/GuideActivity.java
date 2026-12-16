@@ -44,7 +44,7 @@ public class GuideActivity extends BaseActivity {
             {"lay3v", "MPR in the viewer", "MPR on the bottom bar shows the original beside its other two planes. Its arrow chooses the planes or opens Advanced MPR. The A, C, S buttons on each image switch its plane (the dot marks the acquired plane)."},
             {"lay4", "Layout panel", "Series: different series per viewport. Images: consecutive images of one series side by side, scrolled together. Study: this study beside the patient's other studies. Save as default makes this kind of study open the same way."},
             {"play", "Loop speed", "The up arrow beside Play opens a slider and a box to type any speed (1–60 frames per second), Loop or Rock, and the recorded speed."},
-            {"server", "Classic PACS", "PACS servers can use dicom://PACS_AE@host:port: search, download (C-GET), and send like DICOMweb."},
+            {"server", "Classic PACS", "PACS servers can use dicom://PACS_AE@host:port: search, download (C-GET), and send like DICOMweb. Use dicoms:// for DICOM over TLS (port 2762 if none is given)."},
             {"save", "CD or USB", "Library › study menu › Disc or USB folder: a ZIP with a DICOMDIR file-set that other viewers read once unzipped."},
             {"layers", "PET/CT fusion", "More › Image › Fusion: PET or SPECT in colour over CT or MR on any plane, with opacity, colours, and an SUV window."},
             {"dsa", "DSA magic mask", "In the DSA bar: Magic mask picks and lines up the best mask frame; Side by side shows native and subtracted runs together."},
@@ -167,7 +167,7 @@ public class GuideActivity extends BaseActivity {
 
             {"#", "PACS profiles", "Opened with the server icon on the home screen, or with + then DICOM query."},
             {"server", "Profile card", "Shows the current PACS. Tap to switch profiles, search all profiles at once, add a profile, or manage profiles."},
-            {"settings", "Manage profiles", "Add, edit, or delete a profile: name, institution, DICOMweb address, and sign-in (username and password, access token, or none). Test connection checks the details before saving."},
+            {"settings", "Manage profiles", "Add, edit, or delete a profile: name, institution, DICOMweb address, and sign-in (username and password, access token, hospital sign-in, or none). Hospital sign-in opens the hospital's own sign-in page in the browser. Certificates adds the hospital's CA and a client certificate (.p12) when the PACS asks for one. Test connection checks the details before saving."},
             {"search", "Search", "Finds studies by patient name, ID, date or date range, and modality. The date shortcuts fill in today, yesterday, the last 7 days, or the last 30 days."},
             {"download", "Download", "Tap a result to download the study. Whole series are fetched in single requests, several at once, and progress shows images, size, and speed. The study remembers which institution it came from."},
 

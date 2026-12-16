@@ -6,6 +6,7 @@
 - **Certificates for DICOMweb too:** the same CA and client certificate settings apply to https:// PACS and sign-in servers
 - Plain-language messages for certificate problems: not trusted, expired, for another name, client certificate refused or missing, wrong password, server not speaking TLS on that port
 - Settings files carry the sign-in server, client ID and certificates (the certificate and its password only with a passphrase), but not the sign-in, which each device makes itself
+- **Updates must be signed.** The app now pins the update signing key: Check for updates installs a download only when the release's SHA256SUMS.txt is signed with it (see docs/UPDATE_SIGNING.md)
 - New tests: a mock hospital sign-in server (PKCE, token rotation, expiry, revocation, HTTPS with client certificate), and DICOM over TLS against pynetdicom, with throwaway certificates made by `tests/make_tls_certs.sh`
 
 ## 1.21.0

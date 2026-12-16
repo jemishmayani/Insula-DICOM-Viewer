@@ -114,6 +114,7 @@ final class Updates {
      */
     // update-keys-begin
     static final String[] UPDATE_KEYS = {
+        "3059301306072a8648ce3d020106082a8648ce3d030107034200046208b429a731db0b8c2fe6b9a55180a07f0e6ebcea4c1315d14b76832fea76d7bf4f7a1405d0211480542a7802b834b0ca7088b667200cb097745370c2f78035",
     };
     // update-keys-end
 

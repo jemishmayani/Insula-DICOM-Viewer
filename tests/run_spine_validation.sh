@@ -15,7 +15,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 T=tests; WORK=$T/.work/spine; OUT=$T/.out; CACHE=$T/.cache
 MODE=${1:-phantoms}
-JAVA="timeout 3600 java -Xmx6g -Dinsula.platform=com.insula.dicomviewer.TestPlatform"
+JAVA="timeout 3600 java -Xmx6g -Dinsula.platform=com.insula.dicomviewer.TestPlatform -Dspine.tier=${SPINE_TIER:-2} ${SPINE_DETAILS:+-Dspine.pictures=true}"
 mkdir -p "$WORK" "$CACHE"
 
 if [ ! -f "$OUT/com/insula/dicomviewer/SpineEval.class" ] || [ -n "$(find core/src $T/java -newer "$OUT/com/insula/dicomviewer/SpineEval.class" -name '*.java' | head -1)" ]; then

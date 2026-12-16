@@ -12,6 +12,9 @@ on:
       sets:
         description: "VerSe sets (verse19training, verse19validation, verse19test, verse20training, ...)"
         default: "verse19validation,verse20validation"
+      tier:
+        description: "Volume resolution for the labels (2 = what the app uses; 1 or 0 = finer)"
+        default: "2"
 
 permissions:
   contents: read
@@ -56,6 +59,7 @@ jobs:
       - name: VerSe scans
         env:
           SPINE_DETAILS: "1"
+          SPINE_TIER: ${{ inputs.tier }}
           SCANS: ${{ inputs.scans }}
           SETS: ${{ inputs.sets }}
         run: SPINE_VERSE_SETS="$SETS" tests/run_spine_validation.sh verse "$SCANS"

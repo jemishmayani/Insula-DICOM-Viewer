@@ -26,6 +26,38 @@ import org.json.JSONObject;
  * Usage: SpineEval <output.json> <case base path>... (a case that fails is reported with its error, not skipped)
  */
 public class SpineEval {
+    static Vol3D vol;
+
+    /**
+     * Text pictures of the tissue classes in a failed scan (for a log you can't download images from): the middle
+     * axial slice and the sagittal slice through the middle. ' ' background, '.' soft tissue, 'v' vessel, '#' bone,
+     * 'o' lung or air inside the body.
+     */
+    static void pictures(Vol3D v) {
+        int nx = v.nx, ny = v.ny, nz = v.nz;
+        System.out.println("  size " + nx + "x" + ny + "x" + nz + " voxel " + Math.round(v.sx * 100) / 100.0 + " mm");
+        int step = Math.max(1, Math.max(nx, ny) / 70);
+        int k = nz / 2;
+        System.out.println("  axial, middle slice (front at the top, patient's right on the left):");
+        for (int j = 0; j < ny; j += step) {
+            StringBuilder sb = new StringBuilder("  |");
+            for (int i = 0; i < nx; i += step) sb.append(ch(v, i, j, k));
+            System.out.println(sb);
+        }
+        int zs = Math.max(1, nz / 60);
+        System.out.println("  sagittal, middle (head at the top, front on the left):");
+        for (int kk = nz - 1; kk >= 0; kk -= zs) {
+            StringBuilder sb = new StringBuilder("  |");
+            for (int j = 0; j < ny; j += step) sb.append(ch(v, nx / 2, j, kk));
+            System.out.println(sb);
+        }
+    }
+
+    static char ch(Vol3D v, int i, int j, int k) {
+        int c = v.labels[v.idx(i, j, k)] & 0x7F;
+        return c == Seg.BG ? ' ' : c == Seg.BONE || c == Seg.CALCIUM ? '#' : c == Seg.LUNG ? 'o' : c == Seg.VESSEL ? 'v' : '.';
+    }
+
     public static void main(String[] a) throws Exception {
         JSONArray out = new JSONArray();
         for (int i = 1; i < a.length; i++) {
@@ -34,7 +66,8 @@ public class SpineEval {
             c.put("case", new File(base).getName());
             long t0 = System.nanoTime();
             try {
-                Vol3D v = load(base, 2);
+                Vol3D v = load(base, Integer.getInteger("spine.tier", 2));
+                vol = v;
                 Seg.segment(v, Seg.estimate(v), null);
                 Spine.Result r = Spine.detect(v, null);
                 c.put("voxel", v.sx);
@@ -56,7 +89,9 @@ public class SpineEval {
                 c.put("ribs", r.ribs.size());
             } catch (Exception e) {
                 c.put("error", String.valueOf(e.getMessage()));
+                if (Boolean.getBoolean("spine.pictures") && vol != null) pictures(vol);
             }
+            vol = null;
             c.put("seconds", (System.nanoTime() - t0) / 1e9);
             System.out.println(c.getString("case") + ": " + (c.has("error") ? "error: " + c.getString("error") : c.getJSONArray("levels").length() + " levels, " + c.getString("anchor")));
             out.put(c);

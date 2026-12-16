@@ -791,7 +791,7 @@ final class Spine {
         // rib-free vertebra (a chest scan ending halfway down T11 once gave a "last rib" at T10).
         int edge = Math.max(1, (int) Math.round(3 / v.sx));
         boolean[] free = new boolean[n];
-        for (int i = 0; i < n; i++) free[i] = !r.levels.get(i).ribs && segs.get(i)[1] < v.nz - 1 - edge && segs.get(i)[0] > edge;
+        for (int i = 0; i < n; i++) free[i] = !r.levels.get(i).ribs && segs.get(i)[1] < v.nz - 1 - edge && segs.get(i)[0] > edge && ribsVisible(v, r.levels.get(i));
         // a sacrum (much wider bone at body level) at the bottom: it alone is named S
         if (n > 1) {
             double wLast = width(v, r.levels.get(n - 1)), wPrev = width(v, r.levels.get(n - 2));
@@ -861,6 +861,16 @@ final class Spine {
         if (r.sacrumLevel >= 1) { name(r, r.sacrumLevel - 1, ordinal("L5")); r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5."; return; }
         for (int i = 0; i < n; i++) r.levels.get(i).name = "V" + (i + 1);
         r.anchor = "No ribs or sacrum in the scan, so the vertebrae couldn't be numbered (shown as V1, V2… from the top).";
+    }
+
+    /**
+     * Whether ribs on this level would be inside the scan: the rib search reaches 95 mm to each side of the canal and
+     * from 25 mm in front of it to 35 mm behind. Scans cropped close round the spine (as many reformats are) cut the
+     * ribs off, and a vertebra with its ribs outside the scan was taken for a rib-free one (a neck scan's T2 for L1).
+     */
+    static boolean ribsVisible(Vol3D v, Level lv) {
+        double x0 = v.origin[0], x1 = v.origin[0] + (v.nx - 1) * v.sx, y0 = v.origin[1], y1 = v.origin[1] + (v.ny - 1) * v.sy;
+        return lv.c[0] - 95 >= x0 && lv.c[0] + 95 <= x1 && lv.c[1] - 45 >= y0 && lv.c[1] + 45 <= y1;
     }
 
     /**

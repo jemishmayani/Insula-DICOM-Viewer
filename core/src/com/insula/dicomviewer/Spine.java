@@ -824,7 +824,10 @@ final class Spine {
             double target = ordinal("T4") + 0.5;
             List<Object[]> cands = new ArrayList<>();             // {level, ordinal, text}
             if (t12 >= 0) cands.add(new Object[]{t12, ordinal("T12"), "Last rib-bearing vertebra above ones without ribs: T12."});
-            if (top > 0 && free[top - 1]) cands.add(new Object[]{top, ordinal("T1"), "First rib-bearing vertebra below one without ribs (C7): T1."});
+            // T1 needs T2 below it with ribs too: a single "rib" low in a lumbar scan is an iliac wing (on VerSe it
+            // made a lumbar scan's L5 into T1, 16 levels off)
+            boolean t1ok = top > 0 && free[top - 1] && top + 1 < n && r.levels.get(top + 1).ribs;
+            if (t1ok) cands.add(new Object[]{top, ordinal("T1"), "First rib-bearing vertebra below one without ribs (C7): T1."});
             Object[] pick = null;
             double off = Double.NaN;
             for (Object[] c : cands) {
@@ -856,7 +859,7 @@ final class Spine {
             int count = 0;
             for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) count++;
             List<String> notes = new ArrayList<>();
-            if (t12 >= 0 && top > 0 && free[top - 1] && count != 12)
+            if (t12 >= 0 && t1ok && count != 12)
                 notes.add(count + " rib-bearing vertebrae were found instead of 12 (an extra or missing rib, a transitional vertebra, or a rib that wasn't detected). Check the numbering.");
             lumbarCheck(r, t12, notes);
             StringBuilder sb = new StringBuilder();               // not String.join: the phone app builds against Android 6 (API 23)

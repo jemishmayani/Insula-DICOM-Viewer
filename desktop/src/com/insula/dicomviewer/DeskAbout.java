@@ -266,7 +266,7 @@ final class DeskAbout {
             Store.log(null, "download", "Update " + r.tag, fe == null ? fa.name + ", " + Library.fmtSize(to.length()) + ", checksum verified" : "Failed: " + fe, fe == null);
             DeskActions.ui(() -> {
                 pd.close();
-                if (fe != null) { if (!cancel.stop) DeskUi.info(parent, "Update not downloaded", fe); return; }
+                if (fe != null) { if (!cancel.stop && DeskUi.confirm(parent, "Update not installed", fe, "Open release page")) DeskActions.browse(r.pageUrl); return; }
                 install(parent, to, r.tag);
             });
         });

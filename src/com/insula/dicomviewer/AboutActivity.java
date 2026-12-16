@@ -268,11 +268,16 @@ public class AboutActivity extends BaseActivity {
                     }, cancel);
                 } catch (Exception e) { err = e.getMessage(); }
                 final String fe = err;
-                Store.log(AboutActivity.this, "download", "Update " + r.tag, fe == null ? apk.name + ", " + Library.fmtSize(to.length()) : "Failed: " + fe, fe == null);
+                Store.log(AboutActivity.this, "download", "Update " + r.tag, fe == null ? apk.name + ", " + Library.fmtSize(to.length()) + ", checksum verified" : "Failed: " + fe, fe == null);
                 h.post(new Runnable() {
                     public void run() {
                         pd.dismiss();
-                        if (fe != null) { if (!cancel.stop) Ui.toast(AboutActivity.this, fe); return; }
+                        if (fe != null) {
+                            if (!cancel.stop) new AlertDialog.Builder(AboutActivity.this).setTitle("Update not installed").setMessage(fe)
+                                    .setPositiveButton("Release page", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { open(r.pageUrl); } })
+                                    .setNegativeButton("Close", null).show();
+                            return;
+                        }
                         install(to);
                     }
                 });

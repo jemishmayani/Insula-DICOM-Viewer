@@ -22,6 +22,12 @@ Insula's own code is licensed under the GNU GPL v3 or later (see [LICENSE](LICEN
 - The Android app uses Android's built-in copy instead.
 - License: public domain (see `desktop/lib-src/org/json/LICENSE`, also shown in the desktop app's About window).
 
+## Inter typeface, desktop app
+
+- Source: https://github.com/rsms/inter, release 4.1 (`extras/ttf/Inter-Regular.ttf` and `Inter-Bold.ttf`), included unmodified in `desktop/fonts/`.
+- Copyright (c) 2016 The Inter Project Authors.
+- License: SIL Open Font License 1.1, with no Reserved Font Name (see [licenses/Inter-OFL.txt](licenses/Inter-OFL.txt), also shown in the desktop app's About window). The fonts may be bundled with and sold as part of software; they may not be sold on their own, and the licence must travel with them.
+
 ## OpenJDK runtime, desktop installers
 
 - The Windows, macOS, and Linux installers made by `desktop/package.sh` include a reduced Java runtime from the JDK used to build them (Eclipse Temurin OpenJDK in GitHub Actions), so users don't need to install Java. The plain JAR includes no runtime.

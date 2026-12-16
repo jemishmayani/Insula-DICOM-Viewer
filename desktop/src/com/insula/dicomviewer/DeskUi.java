@@ -39,6 +39,19 @@ final class DeskUi {
     static final int R_SM = 6, R_MD = 10, R_LG = 14, CONTROL_H = 34;
     static String family = Font.SANS_SERIF;
 
+    /** Registers Inter (SIL Open Font License 1.1, bundled in the app with its licence) so every platform shows the same type. */
+    static boolean loadBundledFont() {
+        int ok = 0;
+        GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+        for (String n : new String[]{"Inter-Regular.ttf", "Inter-Bold.ttf"}) {
+            try (java.io.InputStream in = DeskUi.class.getResourceAsStream("/fonts/" + n)) {
+                if (in != null && ge.registerFont(Font.createFont(Font.TRUETYPE_FONT, in))) ok++;
+            } catch (Exception ignored) { }
+        }
+        // registerFont returns false when the same font is already installed on the computer, which is fine too
+        return ok > 0 || java.util.Arrays.asList(ge.getAvailableFontFamilyNames()).contains("Inter") && DeskUi.class.getResource("/fonts/Inter-Regular.ttf") != null;
+    }
+
     /** A token with an alpha (0..255), for overlays drawn over images. */
     static Color alpha(Color c, int a) { return new Color(c.getRed(), c.getGreen(), c.getBlue(), a); }
 
@@ -49,8 +62,11 @@ final class DeskUi {
         if (DeskPlatform.isMac()) System.setProperty("apple.laf.useScreenMenuBar", "true");
         String[] want = DeskPlatform.isWindows() ? new String[]{"Segoe UI Variable Text", "Segoe UI", "Tahoma"} : DeskPlatform.isMac()
                 ? new String[]{"SF Pro Text", "Helvetica Neue", "Helvetica"} : new String[]{"Inter", "Cantarell", "Noto Sans", "Ubuntu", "DejaVu Sans"};
-        java.util.Set<String> have = new java.util.HashSet<>(java.util.Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()));
-        for (String w : want) if (have.contains(w)) { family = w; break; }
+        if (loadBundledFont()) family = "Inter";
+        else {
+            java.util.Set<String> have = new java.util.HashSet<>(java.util.Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()));
+            for (String w : want) if (have.contains(w)) { family = w; break; }
+        }
         try { UIManager.setLookAndFeel("javax.swing.plaf.metal.MetalLookAndFeel"); } catch (Exception ignored) { }
         Font f = font(13.5f, Font.PLAIN), small = font(12.5f, Font.PLAIN);
         javax.swing.border.Border pad = new EmptyBorder(0, 0, 0, 0), popup = new PopupBorder();

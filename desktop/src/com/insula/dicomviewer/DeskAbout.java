@@ -107,6 +107,7 @@ final class DeskAbout {
         c.add(row("info", "JJ2000 JPEG 2000 decoder", "Third-party component, own licence", () -> showText(parent, "JJ2000", "/licenses/license_jj2000.txt")));
         c.add(row("info", "OpenJPH HTJ2K block decoder", "Ported to Java; BSD 2-Clause licence", () -> showText(parent, "OpenJPH", "/licenses/license_openjph.txt")));
         c.add(row("info", "JSON-java (org.json)", "Third-party component, public domain", () -> showText(parent, "JSON-java", "/licenses/license_org_json.txt")));
+        c.add(row("info", "Inter typeface", "By Rasmus Andersson; SIL Open Font License 1.1", () -> showText(parent, "Inter typeface", "/licenses/license_inter_ofl.txt")));
         c.add(row("info", "Java runtime (OpenJDK)", "Included in the installers; GPL v2 with the Classpath Exception",
                 () -> DeskActions.browse("https://openjdk.org/legal/gplv2+ce.html")));
         c.add(DeskUi.heading("Developer"));

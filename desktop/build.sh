@@ -50,6 +50,8 @@ echo "$VERSION" > "$CLS/insula-version.txt"
 mkdir -p "$CLS/licenses"
 cp res/raw/license_gpl3.txt res/raw/notice.txt res/raw/license_jj2000.txt res/raw/license_openjph.txt "$CLS/licenses/"
 cp desktop/lib-src/org/json/LICENSE "$CLS/licenses/license_org_json.txt"
+mkdir -p "$CLS/fonts" && cp desktop/fonts/Inter-Regular.ttf desktop/fonts/Inter-Bold.ttf "$CLS/fonts/"
+cp desktop/fonts/OFL-Inter.txt "$CLS/licenses/license_inter_ofl.txt"
 cp CHANGELOG.md "$CLS/changelog.md"
 
 cat > "$OUT/manifest.txt" <<MF

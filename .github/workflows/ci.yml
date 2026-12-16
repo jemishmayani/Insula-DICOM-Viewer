@@ -216,8 +216,15 @@ jobs:
         run: |
           cd desktop/out/dist
           OS_NAME="${{ matrix.os }}"
+          # Every job builds the same platform-independent .jar; only the Linux job attaches it, so two jobs never
+          # upload the same file at once (that failed with HTTP 422 on v1.20.2).
+          if [ "$OS_NAME" != "ubuntu-22.04" ]; then rm -f InsulaDICOMViewer-*.jar; fi
           sha256sum InsulaDICOMViewer-* > "SHA256SUMS-desktop-$OS_NAME.txt" 2>/dev/null || shasum -a 256 InsulaDICOMViewer-* > "SHA256SUMS-desktop-$OS_NAME.txt"
           cat "SHA256SUMS-desktop-$OS_NAME.txt"
           # The release is created by publish-prebuilt (a few minutes after the tag); wait for it.
           for i in $(seq 1 60); do gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break; sleep 20; done
-          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber InsulaDICOMViewer-* "SHA256SUMS-desktop-$OS_NAME.txt"
+          for attempt in 1 2 3; do
+            gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber InsulaDICOMViewer-* "SHA256SUMS-desktop-$OS_NAME.txt" && exit 0
+            sleep $((attempt * 15))
+          done
+          exit 1

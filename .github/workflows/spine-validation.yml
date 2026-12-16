@@ -40,11 +40,18 @@ jobs:
         if: always()
         run: cp tests/.work/spine/report.md tests/.work/spine/report-phantoms.md || true
 
+      - name: Name the scan cache
+        id: cachekey
+        env:
+          SCANS: ${{ inputs.scans }}
+          SETS: ${{ inputs.sets }}
+        run: echo "key=verse-$(echo "$SETS" | tr -c 'A-Za-z0-9\n' '_')-$SCANS" >> "$GITHUB_OUTPUT"
+
       - name: Reuse VerSe scans downloaded by an earlier run
         uses: actions/cache@v4
         with:
           path: tests/.cache/verse
-          key: verse-${{ inputs.sets }}-${{ inputs.scans }}
+          key: ${{ steps.cachekey.outputs.key }}
 
       - name: VerSe scans
         env:

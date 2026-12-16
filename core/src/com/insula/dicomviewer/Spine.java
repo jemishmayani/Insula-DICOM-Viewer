@@ -808,6 +808,15 @@ final class Spine {
             // Rib tracing can miss the short 11th and 12th ribs, or take a clavicle for a first rib, so each
             // boundary found is checked against the tracheal carina (whose usual level is the T4/T5 disc, T4 to T6).
             double carPos = carinaPos(v, r, cx, by, segs);          // in level units from the top, or NaN
+            if (!Double.isNaN(carPos)) {
+                // The carina lies at T4/T5, among rib-bearing vertebrae. Air found at a level with no ribs on it or
+                // beside it is in the neck (pharynx, larynx) or the abdomen (bowel), not the airway: on public CT
+                // scans with expert labels, such air numbered whole scans 3 to 16 levels off.
+                int li = (int) Math.max(0, Math.min(n - 1, Math.round(carPos)));
+                boolean ribsNear = false;
+                for (int i = Math.max(0, li - 1); i <= Math.min(n - 1, li + 1); i++) ribsNear |= r.levels.get(i).ribs;
+                if (!ribsNear) { carPos = Double.NaN; r.carinaAbove = false; }
+            }
             double target = ordinal("T4") + 0.5;
             List<Object[]> cands = new ArrayList<>();             // {level, ordinal, text}
             if (t12 >= 0) cands.add(new Object[]{t12, ordinal("T12"), "Last rib-bearing vertebra above ones without ribs: T12."});
@@ -818,7 +827,12 @@ final class Spine {
                 double d = Double.isNaN(carPos) ? 0 : Math.abs((Integer) c[1] + carPos - (Integer) c[0] - target);
                 if (pick == null || d < off) { pick = c; off = d; }
             }
-            if (pick != null && (Double.isNaN(carPos) || off <= 1.6)) {
+            if (pick != null && !Double.isNaN(carPos) && off > 3.5) {
+                // The carina varies between T3 and T7; a count from the ribs that puts it further away than that
+                // means the air tubes were not the carina (the ribs can be wrong by a level, not by four).
+                name(r, (Integer) pick[0], (Integer) pick[1]);
+                r.anchor = (String) pick[2] + " Air tubes taken for the carina were too far from where it lies on this count, so they were not used.";
+            } else if (pick != null && (Double.isNaN(carPos) || off <= 1.6)) {
                 name(r, (Integer) pick[0], (Integer) pick[1]);
                 r.anchor = (String) pick[2] + (Double.isNaN(carPos) ? "" : " The tracheal carina agrees.");
             } else if (pick != null && r.carinaAbove) {
@@ -962,6 +976,7 @@ final class Spine {
             }
             if (k >= v.nz - 1 - Math.max(1, (int) Math.round(3 / s)) && splitAtTop(comps, ic, px2, s)) {
                 // the scan starts below the carina: both main bronchi are already there, one each side
+                if (!lungsBeside(v, k, ic)) return -1;
                 r.carinaAbove = true;
                 if (DEBUG) System.out.println("carina just above the scan");
                 return v.nz - 1;
@@ -995,8 +1010,9 @@ final class Spine {
             if (split) {
                 if (splitRun++ == 0) splitTop = k;
                 if (splitRun >= need) {
-                    if (DEBUG) System.out.println("carina at z=" + Math.round(v.origin[2] + splitTop * s));
-                    return splitTop;
+                    boolean lungs = lungsBeside(v, splitTop, ic);
+                    if (DEBUG) System.out.println("carina at z=" + Math.round(v.origin[2] + splitTop * s) + (lungs ? "" : " (no lungs beside it: not used)"));
+                    return lungs ? splitTop : -1;
                 }
                 boolean[] nt = new boolean[sxy];
                 for (int[] c : on) { boolean[] m = mask(lab, c[0], grow, nx, ny); for (int q = 0; q < sxy; q++) if (m[q]) nt[q] = true; }
@@ -1010,6 +1026,30 @@ final class Spine {
             }
         }
         return -1;
+    }
+
+    /**
+     * Lungs on both sides at slice k: at least 1500 mm2 of air 40 to 170 mm either side of the midline. At the carina
+     * each lung is far larger; in the neck and below the diaphragm there is none or only a sliver of lung base.
+     */
+    static boolean lungsBeside(Vol3D v, int k, int ic) {
+        double s = v.sx, px2 = v.sx * v.sy;
+        int nx = v.nx, ny = v.ny, sxy = nx * ny, a = (int) Math.round(40 / s), b = (int) Math.round(170 / s);
+        // air counts only inside the body: tissue on both sides of it along its row and along its column
+        int[] rLo = new int[ny], rHi = new int[ny], cLo = new int[nx], cHi = new int[nx];
+        java.util.Arrays.fill(rLo, nx); java.util.Arrays.fill(rHi, -1); java.util.Arrays.fill(cLo, ny); java.util.Arrays.fill(cHi, -1);
+        for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++)
+                if (v.hu[k * sxy + j * nx + i] > -500) { rLo[j] = Math.min(rLo[j], i); rHi[j] = i; cLo[i] = Math.min(cLo[i], j); cHi[i] = Math.max(cHi[i], j); }
+        long left = 0, right = 0;
+        for (int j = 0; j < ny; j++)
+            for (int i = Math.max(0, ic - b); i <= Math.min(nx - 1, ic + b); i++) {
+                int d = i - ic;
+                if (Math.abs(d) < a || v.hu[k * sxy + j * nx + i] >= -850) continue;
+                if (i <= rLo[j] || i >= rHi[j] || j <= cLo[i] || j >= cHi[i]) continue;
+                if (d > 0) left++; else right++;
+            }
+        return left * px2 >= 1500 && right * px2 >= 1500;
     }
 
     /**

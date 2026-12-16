@@ -204,16 +204,17 @@ def centroids_lps(ctd, aff, shape_ijk):
 
 
 def bone_check(b, sp, origin, gt):
-    """Median CT value in a small cube at each expert centroid; vertebral bodies are well above soft tissue."""
+    """Typical CT value near each expert centroid (upper quartile within 6 mm, median over the vertebrae); bone is
+    well above soft tissue even when osteoporotic, air or fat means the coordinates are wrong."""
     vals = []
     for _, c in gt:
         ix = [int(round((c[n] - origin[n]) / sp[n])) for n in range(3)]
         if not all(0 <= ix[n] < b.shape[2 - n] for n in range(3)):
             vals.append(-1000.0); continue
-        r = [max(1, int(round(3.0 / sp[n]))) for n in range(3)]
+        r = [max(1, int(round(6.0 / sp[n]))) for n in range(3)]
         cube = b[max(0, ix[2] - r[2]):ix[2] + r[2] + 1, max(0, ix[1] - r[1]):ix[1] + r[1] + 1,
                  max(0, ix[0] - r[0]):ix[0] + r[0] + 1]
-        vals.append(float(np.median(cube)))
+        vals.append(float(np.percentile(cube, 75)))   # VerSe centroids are of the whole vertebra, often at the back of the body
     return float(np.median(vals)) if vals else -1000.0
 
 
@@ -292,7 +293,7 @@ def main():
                 b, sp, origin = to_lps(arr, aff)
                 b, sp, origin = shrink(b, sp, origin)
                 hu = bone_check(b, sp, origin, gt)
-                if hu < 90:
+                if hu < 100:
                     skipped.append((case, "CT value at the expert centroids is %.0f, not bone" % hu)); continue
                 base = os.path.join(a.work, case)
                 np.clip(np.rint(b), -1024, 32767).astype("<i2").tofile(base + ".raw")

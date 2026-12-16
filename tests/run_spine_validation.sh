@@ -96,7 +96,7 @@ verse)
   CASES=$(ls "$WORK/verse"/*_gt.json | sed 's/_gt\.json$//')
   $JAVA -cp "$OUT" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1
   python3 $T/python/spine_score.py "$WORK/pred.json" "$WORK/verse" --report "$WORK/report.md" --json "$WORK/scores.json" \
-          --title "Spine labels on VerSe CT scans (expert labels)"
+          --title "Spine labels on VerSe CT scans (expert labels)" ${SPINE_DETAILS:+--details}
   ;;
 *) echo "Usage: $0 phantoms|verse [N]"; exit 2 ;;
 esac

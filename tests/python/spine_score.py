@@ -113,6 +113,7 @@ def main():
     ap.add_argument("--json")
     ap.add_argument("--min-correct", type=float, default=0.0)
     ap.add_argument("--title", default="Spine label accuracy")
+    ap.add_argument("--details", action="store_true", help="print each scan's true and found levels (for debugging)")
     a = ap.parse_args()
     preds = json.load(open(a.pred))
     res = []
@@ -120,6 +121,16 @@ def main():
         gt = json.load(open(os.path.join(a.gt, p["case"] + "_gt.json")))["levels"]
         gt.sort(key=lambda g: -g["c"][2])
         res.append(score_case(p, gt))
+        if a.details:
+            info = json.load(open(os.path.join(a.gt, p["case"] + "_gt.json"))).get("info", {})
+            hdr_path = os.path.join(a.gt, p["case"] + ".json")
+            hdr = json.load(open(hdr_path)) if os.path.exists(hdr_path) else {}
+            print("== %s  %s  size %s  spacing %s  %s" % (p["case"], info, [hdr.get(k) for k in ("nx", "ny", "nz")],
+                  [round(x, 2) for x in hdr.get("sp", [])], p.get("error", "")))
+            print("   true : " + " ".join("%s@%.0f,%.0f,%.0f" % (g["name"], *g["c"]) for g in gt))
+            print("   found: " + " ".join("%s@%.0f,%.0f,%.0f%s" % (l["name"], *l["c"], "r" if l.get("ribs") else "")
+                                       for l in p.get("levels", [])))
+            print("   how  : %s | %s | z %s | voxel %s" % (p.get("anchor", ""), p.get("note", ""), p.get("zRange"), p.get("voxel")))
     N = sum(r["n"] for r in res)
     F = sum(r["found"] for r in res)
     C = sum(r["correct"] for r in res)

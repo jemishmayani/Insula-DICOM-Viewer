@@ -772,8 +772,9 @@ public final class Library {
                 c = peek(s);
                 if (c != null) return c;
                 RawImage r;
+                Dicom.DataSet ds;
                 try {
-                    Dicom.DataSet ds = s.info.frames > 1 ? parsedFile(s.info.file) : Dicom.parse(readFile(s.info.file));
+                    ds = s.info.frames > 1 ? parsedFile(s.info.file) : Dicom.parse(readFile(s.info.file));
                     r = PixelDecoder.decode(ds, s.frame);
                     if (Overlays.has(ds)) { try { r.overlay = Overlays.mask(ds, s.frame, r.w, r.h, null); } catch (Exception ignored) { } }
                 } catch (OutOfMemoryError oom) {
@@ -789,6 +790,7 @@ public final class Library {
                 r.units = "CT".equals(s.info.modality) ? "HU" : g.suv > 0 ? "Bq/ml" : "";
                 r.suv = g.suv;
                 r.computeRange();
+                try { GrayLut.readDisplay(ds, s.frame, r); } catch (Exception ignored) { }   // a damaged LUT falls back to the window
                 synchronized (cache) {
                     cache.put(k, r);
                     cacheBytes += r.bytes();

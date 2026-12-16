@@ -22,6 +22,19 @@ public final class RawImage {
     /** PET: multiply a value (Bq/ml) by this for SUV (body weight); 0 when not available. */
     public double suv;
 
+    // ---- the file's grayscale display settings (DICOM PS3.3 C.11), set by GrayLut.readDisplay ----
+    /** Modality LUT: replaces slope and intercept when present. */
+    public GrayLut modLut;
+    /** VOI LUTs from the file (alternatives to the window), or null. */
+    public GrayLut[] voiLuts;
+    /** Every Window Center / Width pair in the file with its explanation (may be ""), or null. */
+    public double[] wcs, wws;
+    public String[] windowNames;
+    /** VOI LUT Function: GrayLut.LINEAR, LINEAR_EXACT or SIGMOID; applies to any window, the file's or yours. */
+    public int voiFunction = GrayLut.LINEAR;
+    /** Presentation LUT Shape INVERSE: show low values bright, as for MONOCHROME1. */
+    public boolean presInverse;
+
     public void computeRange() {
         if (rgb || pix == null || pix.length == 0) { min = 0; max = 255; return; }
         int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
@@ -29,13 +42,41 @@ public final class RawImage {
         min = lo; max = hi;
     }
 
-    public double modMin() { return Math.min(min * slope + intercept, max * slope + intercept); }
-    public double modMax() { return Math.max(min * slope + intercept, max * slope + intercept); }
+    /** A stored value in modality units: through the Modality LUT when the file has one, else slope and intercept. */
+    public double modality(double stored) { return modLut != null ? modLut.at(stored) : stored * slope + intercept; }
+
+    public double modMin() { return modLut != null ? modLut.range(min, max)[0] : Math.min(min * slope + intercept, max * slope + intercept); }
+    public double modMax() { return modLut != null ? modLut.range(min, max)[1] : Math.max(min * slope + intercept, max * slope + intercept); }
+
+    boolean hasFileWindow() { return !Double.isNaN(wc) && !Double.isNaN(ww) && ww > 0; }
 
     public double[] defaultWindow() {
         if (rgb) return new double[]{127.5, 256};
-        if (!Double.isNaN(wc) && !Double.isNaN(ww) && ww > 0) return new double[]{wc, ww};
+        if (hasFileWindow()) return new double[]{wc, ww};
+        if (voiLuts != null) { GrayLut l = voiLuts[0]; return new double[]{l.first + l.data.length / 2.0, Math.max(1, l.data.length)}; }
         return autoWindow();
+    }
+
+    /**
+     * The file's VOI LUT to show by default (an index into voiLuts), or -1 for the window. The standard leaves the
+     * choice between a window and a VOI LUT to the viewer; the window is used when the file gives one, as most
+     * PACS do, and the VOI LUT when it is the only setting.
+     */
+    public int defaultVoiLut() { return !rgb && voiLuts != null && !hasFileWindow() ? 0 : -1; }
+
+    /** The VOI LUT with this index, or null for none or out of range. */
+    public GrayLut voiLut(int k) { return voiLuts != null && k >= 0 && k < voiLuts.length ? voiLuts[k] : null; }
+
+    /** Name of the file's k-th window (its explanation, or "Window k+1"). */
+    public String windowName(int k) {
+        String n = windowNames != null && k < windowNames.length ? windowNames[k] : "";
+        return n == null || n.isEmpty() ? "Window " + (k + 1) : n;
+    }
+
+    /** Name of the file's k-th VOI LUT (its explanation, or "Curve k+1"). */
+    public String voiLutName(int k) {
+        GrayLut l = voiLut(k);
+        return l == null || l.explanation.isEmpty() ? "Curve " + (k + 1) : l.explanation;
     }
 
     public double[] autoWindow() {
@@ -43,16 +84,23 @@ public final class RawImage {
         return new double[]{(lo + hi) / 2, Math.max(1, hi - lo)};
     }
 
-    public double value(int x, int y) { return pix[y * w + x] * slope + intercept; }
-    public long bytes() { return (long) w * h * 4 + 64; }
+    public double value(int x, int y) { return modality(pix[y * w + x]); }
+    public long bytes() {
+        long b = (long) w * h * 4 + 64;
+        if (modLut != null) b += 4L * modLut.data.length;
+        if (voiLuts != null) for (GrayLut l : voiLuts) b += 4L * l.data.length;
+        return b;
+    }
 
-    public void render(int[] out, double c, double width, boolean invert) { render(out, c, width, invert, 1); }
+    public void render(int[] out, double c, double width, boolean invert) { render(out, c, width, invert, 1, null); }
+    public void render(int[] out, double c, double width, boolean invert, int step) { render(out, c, width, invert, step, null); }
 
     /**
-     * Maps stored values to ARGB through the window. step > 1 renders a (w/step) x (h/step) preview by sampling.
-     * Large images are split across CPU cores.
+     * Maps stored values to ARGB: Modality LUT (or slope and intercept), then the VOI LUT voi when given, else the
+     * window through the file's VOI LUT Function, then the Presentation LUT (MONOCHROME1 or INVERSE shows low values
+     * bright). step > 1 renders a (w/step) x (h/step) preview by sampling. Large images are split across CPU cores.
      */
-    public void render(final int[] out, double c, double width, boolean invert, final int step) {
+    public void render(final int[] out, double c, double width, boolean invert, final int step, final GrayLut voi) {
         final int ow = Math.max(1, w / step), oh = Math.max(1, h / step);
         if (rgb) {
             final boolean inv = invert;
@@ -67,14 +115,14 @@ public final class RawImage {
             if ((long) ow * oh > 250000) Volume.parallelRows(oh, t); else t.rows(0, oh);
             return;
         }
-        final boolean inv = invert ^ mono1;
+        final boolean inv = invert ^ (mono1 || presInverse);
         final double ww2 = Math.max(1, width);
         final double lo = c - 0.5 - (ww2 - 1) / 2, hi = c - 0.5 + (ww2 - 1) / 2, cc = c;
         long range = (long) max - min + 1;
         Volume.RowTask t;
         if (range > 0 && range <= (1 << 20)) {
             final int[] lut = new int[(int) range];
-            for (int i = 0; i < range; i++) lut[i] = gray((min + i) * slope + intercept, c, ww2, lo, hi, inv);
+            for (int i = 0; i < range; i++) lut[i] = shade(modality(min + i), c, ww2, lo, hi, inv, voi);
             final int mn = min;
             t = new Volume.RowTask() {
                 public void rows(int y0, int y1) {
@@ -90,7 +138,7 @@ public final class RawImage {
                 public void rows(int y0, int y1) {
                     for (int y = y0; y < y1; y++) {
                         int so = y * step * w, o = y * ow;
-                        for (int x = 0; x < ow; x++) out[o + x] = gray(pix[so + x * step] * slope + intercept, cc, ww2, lo, hi, inv);
+                        for (int x = 0; x < ow; x++) out[o + x] = shade(modality(pix[so + x * step]), cc, ww2, lo, hi, inv, voi);
                     }
                 }
             };
@@ -98,6 +146,22 @@ public final class RawImage {
         if ((long) ow * oh > 250000) Volume.parallelRows(oh, t); else t.rows(0, oh);
     }
 
+    /** One modality value to a gray ARGB pixel: through voi when given, else the window with this image's VOI LUT Function. */
+    int shade(double v, double c, double w, double lo, double hi, boolean inv, GrayLut voi) {
+        int y;
+        if (voi != null) y = (int) Math.round(voi.at(v) * 255.0 / voi.maxOut());
+        else if (voiFunction == GrayLut.SIGMOID) y = (int) Math.round(255 / (1 + Math.exp(-4 * (v - c) / w)));
+        else if (voiFunction == GrayLut.LINEAR_EXACT) {
+            if (v <= c - w / 2) y = 0;
+            else if (v > c + w / 2) y = 255;
+            else y = (int) (((v - c) / w + 0.5) * 255);
+        } else return gray(v, c, w, lo, hi, inv);
+        if (y < 0) y = 0; if (y > 255) y = 255;
+        if (inv) y = 255 - y;
+        return 0xFF000000 | (y << 16) | (y << 8) | y;
+    }
+
+    /** The standard LINEAR window (PS3.3 C.11.2.1.2.1). */
     static int gray(double v, double c, double w, double lo, double hi, boolean inv) {
         int y;
         if (v <= lo) y = 0;
@@ -111,7 +175,7 @@ public final class RawImage {
     public int[] thumbPixels(int size, int[] wh) {
         double[] d = defaultWindow();
         int[] full = new int[w * h];
-        render(full, d[0], d[1], false);
+        render(full, d[0], d[1], false, 1, voiLut(defaultVoiLut()));
         float s = Math.min(1f, (float) size / Math.max(w, h));
         int tw = Math.max(1, Math.round(w * s)), th = Math.max(1, Math.round(h * s));
         int[] t = new int[tw * th];

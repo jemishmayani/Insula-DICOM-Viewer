@@ -220,14 +220,13 @@ public final class Dsa {
     static float[] domain(RawImage img, boolean log) {
         int n = img.w * img.h;
         float[] d = new float[n];
-        double s = img.slope, b = img.intercept;
         long range = (long) img.max - img.min + 1;
         if (range > 0 && range <= (1 << 20)) {
             float[] lut = new float[(int) range];
-            for (int k = 0; k < range; k++) { double v = (img.min + k) * s + b; lut[k] = (float) (log ? LOG_SCALE * Math.log(Math.max(1, v)) : v); }
+            for (int k = 0; k < range; k++) { double v = img.modality(img.min + k); lut[k] = (float) (log ? LOG_SCALE * Math.log(Math.max(1, v)) : v); }
             int mn = img.min;
             for (int k = 0; k < n; k++) d[k] = lut[img.pix[k] - mn];
-        } else for (int k = 0; k < n; k++) { double v = img.pix[k] * s + b; d[k] = (float) (log ? LOG_SCALE * Math.log(Math.max(1, v)) : v); }
+        } else for (int k = 0; k < n; k++) { double v = img.modality(img.pix[k]); d[k] = (float) (log ? LOG_SCALE * Math.log(Math.max(1, v)) : v); }
         return d;
     }
 

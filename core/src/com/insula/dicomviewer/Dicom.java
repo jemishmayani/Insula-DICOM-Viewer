@@ -387,10 +387,10 @@ public final class Dicom {
             "00280010USRows;00280011USColumns;00280030DSPixel Spacing;00280034ISPixel Aspect Ratio;00280100USBits Allocated;00280101USBits Stored;" +
             "00280102USHigh Bit;00280103USPixel Representation;00280106USSmallest Image Pixel Value;00280107USLargest Image Pixel Value;" +
             "00280120USPixel Padding Value;00280301CSBurned In Annotation;00281050DSWindow Center;00281051DSWindow Width;00281052DSRescale Intercept;" +
-            "00281053DSRescale Slope;00281054LORescale Type;00281055LOWindow Center & Width Explanation;00281101USRed Palette Color LUT Descriptor;" +
+            "00281053DSRescale Slope;00281054LORescale Type;00281055LOWindow Center & Width Explanation;00281056CSVOI LUT Function;20500020CSPresentation LUT Shape;00281101USRed Palette Color LUT Descriptor;" +
             "00281102USGreen Palette Color LUT Descriptor;00281103USBlue Palette Color LUT Descriptor;00281201OWRed Palette Color LUT Data;" +
             "00281202OWGreen Palette Color LUT Data;00281203OWBlue Palette Color LUT Data;00282110CSLossy Image Compression;00282112DSLossy Image Compression Ratio;" +
-            "00283000SQModality LUT Sequence;00283010SQVOI LUT Sequence;00289110SQPixel Measures Sequence;00289132SQFrame VOI LUT Sequence;" +
+            "00283000SQModality LUT Sequence;00283002USLUT Descriptor;00283003LOLUT Explanation;00283004LOModality LUT Type;00283006USLUT Data;00283010SQVOI LUT Sequence;00289110SQPixel Measures Sequence;00289132SQFrame VOI LUT Sequence;" +
             "00289145SQPixel Value Transformation Sequence;00321032PNRequesting Physician;00321060LORequested Procedure Description;" +
             "00400009SHScheduled Procedure Step ID;00400244DAPerformed Procedure Step Start Date;00400253SHPerformed Procedure Step ID;" +
             "00400254LOPerformed Procedure Step Description;00400260SQPerformed Protocol Code Sequence;00400275SQRequest Attributes Sequence;" +

@@ -76,6 +76,8 @@ public class DicomView extends View {
     int[] buf;
     public double wc = 0, ww = 1;
     boolean wlSet;
+    /** The file's VOI LUT in use (index into the image's voiLuts), or -1 for the window wc / ww. */
+    int voiLut = -1;
     public boolean invert, flipH, flipV, overlay = true, hidePhi, active, showBorder, exporting;
     /** A vertical scale bar at the right edge of calibrated images (part of the overlay). */
     public boolean scaleBar = true;
@@ -298,7 +300,7 @@ public class DicomView extends View {
     void apply(RawImage r) {
         img = r;
         error = null;
-        if (img != null && !wlSet) { double[] d = img.defaultWindow(); wc = d[0]; ww = d[1]; wlSet = true; }
+        if (img != null && !wlSet) { double[] d = img.defaultWindow(); wc = d[0]; ww = d[1]; voiLut = img.defaultVoiLut(); wlSet = true; }
         dirty = true;
     }
 
@@ -334,7 +336,7 @@ public class DicomView extends View {
     }
 
     public void setWindow(double c, double w) {
-        wc = c; ww = Math.max(1, w); wlSet = true;
+        wc = c; ww = Math.max(1, w); voiLut = -1; wlSet = true;
         dirty = true;
         postInvalidateOnAnimation();
     }
@@ -349,7 +351,20 @@ public class DicomView extends View {
         if (img == null) return;
         double[] d = img.defaultWindow();
         setWindow(d[0], d[1]);
+        voiLut = img.defaultVoiLut();
     }
+
+    /** Shows the file's k-th VOI LUT (curve) instead of a window. */
+    public void useVoiLut(int k) {
+        if (img == null || img.voiLut(k) == null) return;
+        double[] d = img.defaultWindow();
+        wc = d[0]; ww = d[1]; voiLut = k; wlSet = true;
+        dirty = true;
+        postInvalidateOnAnimation();
+    }
+
+    /** The VOI LUT to render with: the chosen one when this image has it, else none (the window). */
+    GrayLut activeVoiLut(RawImage im) { return im == null ? null : im.voiLut(voiLut); }
 
     public void resetView() {
         zoom = 1; panX = panY = 0; rot = 0; flipH = flipV = false;
@@ -371,7 +386,7 @@ public class DicomView extends View {
             int pw = Math.max(1, img.w / step), ph = Math.max(1, img.h / step);
             if (pbuf == null || pbuf.length != pw * ph) pbuf = new int[pw * ph];
             if (preview == null || preview.getWidth() != pw || preview.getHeight() != ph) preview = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
-            img.render(pbuf, wc, ww, invert, step);
+            img.render(pbuf, wc, ww, invert, step, activeVoiLut(img));
             fuse(pbuf, step);
             preview.setPixels(pbuf, 0, pw, 0, 0, pw, ph);
             return;
@@ -379,7 +394,7 @@ public class DicomView extends View {
         int nn = img.w * img.h;
         if (buf == null || buf.length != nn) buf = new int[nn];
         if (bmp == null || bmp.getWidth() != img.w || bmp.getHeight() != img.h) bmp = Bitmap.createBitmap(img.w, img.h, Bitmap.Config.ARGB_8888);
-        img.render(buf, wc, ww, invert);
+        img.render(buf, wc, ww, invert, 1, activeVoiLut(img));
         fuse(buf, 1);
         bmp.setPixels(buf, 0, img.w, 0, 0, img.w, img.h);
     }
@@ -976,7 +991,8 @@ public class DicomView extends View {
         if (overlay && prov != null) {
             if (label != null) { int oc = text.getColor(); text.setColor(accent); c.drawText(label, pad, topInset + pad + lh, text); text.setColor(oc); }
             float by = H - pad;
-            if (img != null && !img.rgb) {
+            if (img != null && !img.rgb && activeVoiLut(img) != null) segs(c, pad, by, false, "VOI LUT: ", img.voiLutName(voiLut));
+            else if (img != null && !img.rgb) {
                 segs(c, pad, by, false, "WW: ", fmtVal(Math.round(ww)));
                 segs(c, pad, by - lh, false, "WL: ", fmtVal(Math.round(wc)));
             }

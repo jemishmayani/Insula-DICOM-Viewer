@@ -489,6 +489,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         }
         m.addSeparator();
         m.add(DeskLibrary.item("Default, from the file   (0)", (KeyStroke) null, e -> { av().defaultWindow(); markWl(av()); buildPresetRow(); }));
+        addFileVoi(m);
         m.add(DeskLibrary.item("Full range", (KeyStroke) null, e -> { av().autoWindow(); markWl(av()); buildPresetRow(); }));
         JMenu fm = DeskLibrary.menu("Display filter" + (av().filter > 0 ? ": " + Filters.NAMES[av().filter] : ""));
         for (int f = 0; f < Filters.NAMES.length; f++) {
@@ -1624,6 +1625,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             Library.Series os = seriesOf(o);
             if (o == src || os == null || !os.modality.equals(ss.modality)) continue;
             o.setWindow(src.wc, src.ww);
+            if (src.voiLut >= 0) o.useVoiLut(src.voiLut);
         }
     }
 
@@ -1960,6 +1962,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             presetRow.add(b);
         }
         presetRow.add(DeskUi.chip("Default", false, e -> { av().defaultWindow(); markWl(av()); buildPresetRow(); }).tip("The window stored in the file (key 0)"));
+        if (fileVoiCount(v.img) > 0) presetRow.add(DeskUi.chip(v.activeVoiLut(v.img) != null ? "File curve" : "From the file…", v.activeVoiLut(v.img) != null, e -> {
+            JPopupMenu m = new JPopupMenu(); addFileVoi(m); Component src = (Component) e.getSource(); m.show(src, 0, src.getHeight());
+        }).tip("The other windows and contrast curves (VOI LUTs) stored in this image"));
         presetRow.add(DeskUi.chip("Full range", false, e -> { av().autoWindow(); markWl(av()); buildPresetRow(); }).tip("Show every pixel value"));
         if (ct) presetRow.add(DeskUi.chip("More…", false, e -> presetsMenu((Component) e.getSource())));
         presetRow.add(DeskUi.chip("+ Save", false, e -> saveCustomPreset()).tip("Save the current window as your own preset for " + (se == null ? "this modality" : se.modality)));
@@ -1967,8 +1972,32 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         presetRow.repaint();
     }
 
+    /** How many choices the image's file offers beyond its default window: further windows and VOI LUTs (curves). */
+    static int fileVoiCount(RawImage im) {
+        if (im == null || im.rgb) return 0;
+        return (im.wcs != null ? Math.max(0, im.wcs.length - 1) : 0) + (im.voiLuts != null ? im.voiLuts.length : 0);
+    }
+
+    /** Adds the windows and VOI LUTs (contrast curves) stored in the active image's file to a menu. */
+    void addFileVoi(JComponent menu) {
+        DeskView v = av();
+        RawImage im = v.img;
+        if (fileVoiCount(im) == 0) return;
+        if (im.wcs != null && (im.wcs.length > 1 || im.voiLuts != null)) for (int k = 0; k < im.wcs.length; k++) {
+            double c = im.wcs[k], w = im.wws[k];
+            menu.add(DeskLibrary.item("From the file: " + im.windowName(k) + "   W " + Windows.fmt(w) + " / L " + Windows.fmt(c), (KeyStroke) null,
+                    e -> { av().setWindow(c, w); markWl(av()); buildPresetRow(); }));
+        }
+        if (im.voiLuts != null) for (int k = 0; k < im.voiLuts.length; k++) {
+            int kk = k;
+            menu.add(DeskLibrary.item("From the file: " + im.voiLutName(k) + "   (curve)" + (v.voiLut == k ? "  ✓" : ""), (KeyStroke) null,
+                    e -> { av().useVoiLut(kk); buildPresetRow(); }));
+        }
+    }
+
     void fillPresets(JComponent menu) {
         menu.add(DeskLibrary.item("Default (from the file)", (KeyStroke) null, e -> { av().defaultWindow(); markWl(av()); buildPresetRow(); }));
+        addFileVoi(menu);
         menu.add(DeskLibrary.item("Full range", (KeyStroke) null, e -> { av().autoWindow(); markWl(av()); buildPresetRow(); }));
         if (menu instanceof JMenu) ((JMenu) menu).addSeparator(); else ((JPopupMenu) menu).addSeparator();
         for (Windows.Preset p : Windows.ALL)

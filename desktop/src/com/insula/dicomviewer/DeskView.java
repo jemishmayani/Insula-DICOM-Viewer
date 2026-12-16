@@ -69,6 +69,8 @@ class DeskView extends JComponent {
     BufferedImage bmp, preview;
     double wc = 0, ww = 1;
     boolean wlSet;
+    /** The file's VOI LUT in use (index into the image's voiLuts), or -1 for the window wc / ww. */
+    int voiLut = -1;
     boolean invert, flipH, flipV, overlay = true, hidePhi, active, showBorder, exporting, cornerInfo = true;
     /** Rotation in degrees, any angle (the Rotate tool turns freely; menus turn by 90°). */
     double rot, rotFree;
@@ -241,7 +243,7 @@ class DeskView extends JComponent {
     void apply(RawImage r) {
         img = r;
         error = null;
-        if (img != null && !wlSet) { double[] d = img.defaultWindow(); wc = d[0]; ww = d[1]; wlSet = true; }
+        if (img != null && !wlSet) { double[] d = img.defaultWindow(); wc = d[0]; ww = d[1]; voiLut = img.defaultVoiLut(); wlSet = true; }
         dirty = true;
     }
 
@@ -264,9 +266,13 @@ class DeskView extends JComponent {
         if (dirty) doRender();
     }
 
-    void setWindow(double c, double w) { wc = c; ww = Math.max(1, w); wlSet = true; dirty = true; repaint(); }
+    void setWindow(double c, double w) { wc = c; ww = Math.max(1, w); voiLut = -1; wlSet = true; dirty = true; repaint(); }
     void autoWindow() { if (img == null) return; double[] d = img.autoWindow(); setWindow(d[0], d[1]); }
-    void defaultWindow() { if (img == null) return; double[] d = img.defaultWindow(); setWindow(d[0], d[1]); }
+    void defaultWindow() { if (img == null) return; double[] d = img.defaultWindow(); setWindow(d[0], d[1]); voiLut = img.defaultVoiLut(); }
+    /** Shows the file's k-th VOI LUT (curve) instead of a window. */
+    void useVoiLut(int k) { if (img == null || img.voiLut(k) == null) return; double[] d = img.defaultWindow(); wc = d[0]; ww = d[1]; voiLut = k; wlSet = true; dirty = true; repaint(); }
+    /** The VOI LUT to render with: the chosen one when this image has it, else none (the window). */
+    GrayLut activeVoiLut(RawImage im) { return im == null ? null : im.voiLut(voiLut); }
     void resetView() { zoom = 1; panX = panY = 0; rot = 0; flipH = flipV = false; repaint(); }
     void render() { dirty = true; repaint(); }
 
@@ -285,12 +291,12 @@ class DeskView extends JComponent {
         if (step > 1) {
             int pw = Math.max(1, img.w / step), ph = Math.max(1, img.h / step);
             preview = ensure(preview, pw, ph);
-            img.render(((DataBufferInt) preview.getRaster().getDataBuffer()).getData(), wc, ww, invert, step);
+            img.render(((DataBufferInt) preview.getRaster().getDataBuffer()).getData(), wc, ww, invert, step, activeVoiLut(img));
             fuse(((DataBufferInt) preview.getRaster().getDataBuffer()).getData(), step);
             return;
         }
         bmp = ensure(bmp, img.w, img.h);
-        img.render(((DataBufferInt) bmp.getRaster().getDataBuffer()).getData(), wc, ww, invert);
+        img.render(((DataBufferInt) bmp.getRaster().getDataBuffer()).getData(), wc, ww, invert, 1, activeVoiLut(img));
         fuse(((DataBufferInt) bmp.getRaster().getDataBuffer()).getData(), 1);
     }
 
@@ -969,7 +975,8 @@ class DeskView extends JComponent {
             if (planeChips && img != null) drawPlaneChips(c, pad, lh);
             if (scaleBar && img != null && !exporting) drawScaleBar(c, W, H);
             float by = H - pad;
-            if (img != null && !img.rgb) {
+            if (img != null && !img.rgb && activeVoiLut(img) != null) segs(c, pad, by, false, "VOI LUT: ", img.voiLutName(voiLut));
+            else if (img != null && !img.rgb) {
                 segs(c, pad, by, false, "WW: ", Measure.fmtVal(Math.round(ww)));
                 segs(c, pad, by - lh, false, "WL: ", Measure.fmtVal(Math.round(wc)));
             }

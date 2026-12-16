@@ -806,7 +806,13 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     }
 
     public void onWindowChanged(DicomView v) { markWl(v); }
-    public void onImageReady(DicomView v) { updateRefs(); }
+    public void onImageReady(DicomView v) {
+        updateRefs();
+        if (v == views[active] && (fileVoiCount(v.img) > 0) != fileChipShown) buildPresetRow();   // the file's curves arrive with the image
+    }
+
+    /** Whether the preset row shows the "From the file" chip. */
+    boolean fileChipShown;
     public void onLongPressImage(DicomView v) { presets(); }
     public void onInteractionEnd(DicomView v) { if (tool == DicomView.T_WL) updateQuick(); }
 
@@ -909,6 +915,9 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         }
         presetRow.addView(chip("Default", false, new View.OnClickListener() { public void onClick(View x) { views[active].defaultWindow(); markWl(views[active]); buildPresetRow(); } }));
         presetRow.addView(chip("Full range", false, new View.OnClickListener() { public void onClick(View x) { views[active].autoWindow(); markWl(views[active]); buildPresetRow(); } }));
+        fileChipShown = fileVoiCount(v.img) > 0;
+        if (fileChipShown) presetRow.addView(chip(v.activeVoiLut(v.img) != null ? "File curve" : "From the file…", v.activeVoiLut(v.img) != null,
+                new View.OnClickListener() { public void onClick(View x) { fileVoi(); } }));
         if (ct) presetRow.addView(chip("More…", false, new View.OnClickListener() { public void onClick(View x) { presets(); } }));
     }
 
@@ -1899,6 +1908,30 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
 
     void reloadAll() {
         for (int k = 0; k < views.length; k++) { DicomView d = views[k]; if (d == null || d.prov == null) continue; Library.Series se = seriesOf(d); if (se != null) { int idx = d.index; load(k, se); d.setIndex(idx); } }
+    }
+
+    /** How many choices the image's file offers beyond its default window: further windows and VOI LUTs (curves). */
+    static int fileVoiCount(RawImage im) {
+        if (im == null || im.rgb) return 0;
+        return (im.wcs != null ? Math.max(0, im.wcs.length - 1) : 0) + (im.voiLuts != null ? im.voiLuts.length : 0);
+    }
+
+    /** The windows and VOI LUTs (contrast curves) stored in the active image's file. */
+    void fileVoi() {
+        final DicomView v = views[active];
+        final RawImage im = v.img;
+        if (fileVoiCount(im) == 0) return;
+        final int nw = im.wcs != null ? im.wcs.length : 0, nl = im.voiLuts != null ? im.voiLuts.length : 0;
+        String[] names = new String[nw + nl];
+        for (int k = 0; k < nw; k++) names[k] = im.windowName(k) + "   W " + Windows.fmt(im.wws[k]) + " / L " + Windows.fmt(im.wcs[k]);
+        for (int k = 0; k < nl; k++) names[nw + k] = im.voiLutName(k) + "   (curve)" + (v.voiLut == k ? "  ✓" : "");
+        Ui.sheetList(this, "From the file", names, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) {
+                if (w < nw) { v.setWindow(im.wcs[w], im.wws[w]); markWl(v); }
+                else v.useVoiLut(w - nw);
+                buildPresetRow();
+            }
+        });
     }
 
     void presets() {

@@ -1,0 +1,64 @@
+name: Spine label accuracy (VerSe)
+
+# Runs only when started by hand (Actions > Spine label accuracy (VerSe) > Run workflow). It downloads public CT scans
+# with expert vertebra labels from the VerSe challenge (CC BY-SA 4.0), runs the app's spine and rib labels on them and
+# uploads a readable report. The scans stay on the runner; nothing is committed or published.
+on:
+  workflow_dispatch:
+    inputs:
+      scans:
+        description: "Scans per set (0 = all)"
+        default: "20"
+      sets:
+        description: "VerSe sets (verse19training, verse19validation, verse19test, verse20training, ...)"
+        default: "verse19validation,verse20validation"
+
+permissions:
+  contents: read
+
+jobs:
+  verse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Java
+        run: sudo apt-get update && sudo apt-get install -y openjdk-21-jdk-headless
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install -r tests/requirements.txt
+
+      - name: Synthetic scans (known truth)
+        run: tests/run_spine_validation.sh phantoms
+
+      - name: Keep the synthetic report
+        if: always()
+        run: cp tests/.work/spine/report.md tests/.work/spine/report-phantoms.md || true
+
+      - name: VerSe scans
+        env:
+          SCANS: ${{ inputs.scans }}
+          SETS: ${{ inputs.sets }}
+        run: SPINE_VERSE_SETS="$SETS" tests/run_spine_validation.sh verse "$SCANS"
+
+      - name: Show the report
+        if: always()
+        run: |
+          for f in tests/.work/spine/report.md tests/.work/spine/report-phantoms.md; do
+            [ -f "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY" && echo >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spine-label-report
+          path: |
+            tests/.work/spine/*.md
+            tests/.work/spine/*.json
+          if-no-files-found: ignore

@@ -27,4 +27,10 @@ The first run downloads pydicom's test data and the org.json sources, so it need
 | PACS: HTTP 406 | Finds DICOMweb behind a portal and at the dcm4chee path, falls back to plain JSON, retries without optional search parameters after a 400, and explains an unknown host. |
 | PACS: download speed | 180 images at 120 ms latency, old one-by-one approach vs the new downloader. Also tests the per-image fallback and the streaming multipart parser with 1–9 byte reads. |
 
+## Spine label accuracy
+
+`tests/run_spine_validation.sh phantoms` builds 14 synthetic CT scans with known vertebrae (`python/spine_phantom.py`: transitional anatomy, a sideways curve, kyphosis, partial fields of view), runs the app's spine labels on them (`java/.../SpineEval.java`) and scores the result (`python/spine_score.py`). It fails if any vertebra in a clean phantom is misnamed, or if a transitional case carries no warning. About a minute; needs only Java and numpy.
+
+`tests/run_spine_validation.sh verse [N]` does the same on VerSe CT scans with expert labels (`python/spine_verse.py`; N scans per set, default all; `SPINE_VERSE_SETS` picks the sets, `SPINE_VERSE_LOCAL` uses an unpacked copy instead of downloading). Only the scans needed are read from the archives. On GitHub, run it from Actions › *Spine label accuracy (VerSe)*; the report is shown on the run's page and uploaded as `spine-label-report`. Output: `tests/.work/spine/report.md`.
+
 `shim/` holds a desktop stand-in for `android.util.Base64`. `python/` holds the mock servers and comparison scripts.

@@ -88,6 +88,23 @@ step "DICOM writer (saved MPR series)" writer
 step "Backup, annotations, study sets" backup
 step "Anonymized export: no identifiers left (DICOM PS3.15 Annex E)" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.AnonymizerTest
 step "Smooth viewing (windowing, previews, loading)" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmoothViewingTest
+curves() {
+  # pydicom's Modality LUT and VOI LUT samples, then every bundled pydicom file (windows, signed data, MONOCHROME1)
+  python3 - > "$WORK/curves-files.txt" <<'PY' || return 1
+import glob, os, warnings, pydicom
+from pydicom.data import get_testdata_file
+warnings.filterwarnings("ignore")
+need = [get_testdata_file(n) for n in ("mlut_18.dcm", "vlut_04.dcm")]
+if not all(need):
+    raise SystemExit("couldn't download mlut_18.dcm and vlut_04.dcm (pydicom test data)")
+print("\n".join(need + sorted(glob.glob(os.path.join(os.path.dirname(pydicom.data.__file__), "test_files", "*.dcm")))))
+PY
+  $JAVA -cp "$CP" -Dout="$WORK/curves" com.insula.dicomviewer.DisplayCurvesTest $(cat "$WORK/curves-files.txt") > "$WORK/curves.txt"; local rc=$?
+  grep -v '^DUMP \|^SKIP ' "$WORK/curves.txt"
+  [ $rc -eq 0 ] || return 1
+  python3 $T/python/check_display_curves.py "$WORK/curves.txt" "$WORK/curves"
+}
+step "Display curves: Modality LUT, VOI LUT, sigmoid, Presentation LUT (vs pydicom)" curves
 step "Demo study, comparison, parallel MPR build" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.DemoCompareTest
 step "3D VRT: tissue separation, edits, sessions" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.VrtTest
 step "3D VRT: GPU shader matches CPU renderer" python3 "$T/python/vrt_gpu_check.py" "$WORK/vrt" res/raw

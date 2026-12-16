@@ -34,7 +34,7 @@ These connections go directly from your phone to that server; the developer does
 
 ## Sharing and export
 
-Images, PDFs, ZIP archives, study sets, and settings files leave the app only when you choose Share or Save, through Android's standard share sheet and file picker. Where they go next is controlled by you and the app you pick. You can hide patient details in exported images (Settings › Hide patient details in exports), and you can export anonymized copies. Anonymization does not remove text burned into image pixels.
+Images, PDFs, ZIP archives, study sets, and settings files leave the app only when you choose Share or Save, through Android's standard share sheet and file picker. Where they go next is controlled by you and the app you pick. You can hide patient details in exported images (Settings › Hide patient details in exports), and you can export anonymized copies, de-identified with the DICOM PS3.15 Basic Profile (identifiers removed, new UIDs, dates moved). Anonymization does not remove text burned into image pixels, apart from the area outside the scan on uncompressed ultrasound images.
 
 ## Permissions
 

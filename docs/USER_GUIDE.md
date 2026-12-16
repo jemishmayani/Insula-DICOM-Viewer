@@ -271,7 +271,7 @@ Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwis
 
 ### CD and USB
 
-**Export to CD or USB** (study menu in the library) writes a standard DICOM file-set: a DICOMDIR and the images in a DICOM folder, which other viewers and PACS read directly. Its window lists the USB sticks and disc drives that are plugged in (or choose any folder), and lets you pick **Images only** or **Images with Insula viewer** (Windows app: adds a copy of Insula with START.BAT and autorun.inf, so the disc opens on a Windows PC without installing anything). Options: **Remove patient names and IDs** (anonymizes every image; text burned into the pixels stays), the disc name, a README, and opening the folder when done. A bar shows the size against a CD, a DVD, and the free space. Burn the folder's contents to the top level of a disc, or copy them to a USB stick. On the phone, the same file-set comes as a ZIP to unzip onto the stick.
+**Export to CD or USB** (study menu in the library) writes a standard DICOM file-set: a DICOMDIR and the images in a DICOM folder, which other viewers and PACS read directly. Its window lists the USB sticks and disc drives that are plugged in (or choose any folder), and lets you pick **Images only** or **Images with Insula viewer** (Windows app: adds a copy of Insula with START.BAT and autorun.inf, so the disc opens on a Windows PC without installing anything). Options: **Remove patient names and IDs** (de-identifies every image as for an anonymized ZIP; text burned into the pixels stays, except outside the scan area of uncompressed ultrasound), the disc name, a README, and opening the folder when done. A bar shows the size against a CD, a DVD, and the free space. Burn the folder's contents to the top level of a disc, or copy them to a USB stick. On the phone, the same file-set comes as a ZIP to unzip onto the stick.
 
 ## 7. Sharing and privacy
 
@@ -282,7 +282,7 @@ Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwis
 | Anonymized ZIP of a series or study | Viewer › Share, or long-press a study |
 | Study set (studies with measurements, optionally anonymized) | Long-press a study or album, or Settings |
 
-**Anonymization** blanks names, IDs, birth dates, addresses, accession numbers, institution and physician names, and all private tags. It keeps UIDs and dates, and it **does not remove text burned into the pixels**. Check images before sharing.
+**Anonymization** follows the DICOM PS3.15 Basic Application Level Confidentiality Profile. It removes names, IDs, birth dates, addresses, accession numbers, institution and physician names, comments, report text, and private tags; gives each export new UIDs; and moves all dates back by the same random number of days, so the time between scans stays right. Patient sex, age, size, and weight are kept, and descriptions are kept only if they contain no name, ID, or date. On uncompressed ultrasound images it blacks out the area outside the scan. It **does not remove other text burned into the pixels**. Check images before sharing.
 
 **Privacy settings:** app lock (device PIN or biometrics), screenshot blocking, hiding patient details in exports, and Teacher mode. See the [Privacy policy](PRIVACY.md).
 

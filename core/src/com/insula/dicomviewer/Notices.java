@@ -37,22 +37,29 @@ public final class Notices {
                     + "The software comes with no warranty, as the GNU GPL v3 sets out.");
 
     public static final Notice ANONYMIZE = new Notice("anonymize", "Anonymized export",
-            "Names, IDs and other identifiers are removed. Text burned into the images is not.",
-            "What is removed\nPatient name, ID, birth date, address and other patient details; accession number; institution, department, and "
-                    + "physician names; device serial numbers; and all private (vendor) tags.\n\n"
-                    + "What is kept\nStudy, series, and image UIDs, so the images still group correctly; study and acquisition dates and times; and "
-                    + "everything needed to show the images, such as pixel spacing and orientation.\n\n"
-                    + "What is not removed\nText burned into the image pixels, such as names on scanned documents, screen captures, or ultrasound "
-                    + "images. Insula warns you when an image declares burned-in text, but not every device declares it. Always look through the "
-                    + "images before sharing.\n\n"
-                    + "This is not a complete implementation of the DICOM PS3.15 de-identification profiles. For research datasets, use a "
-                    + "validated de-identification tool.");
+            "Names, IDs, dates, UIDs and other identifiers are removed or replaced. Text burned into most images is not.",
+            "How it works\nEach file is de-identified with the DICOM PS3.15 Basic Application Level Confidentiality Profile (Annex E). "
+                    + "Every export gets its own new study, series, and image UIDs, so it can't be matched to the original study by UID, "
+                    + "and the images still group and link correctly.\n\n"
+                    + "What is removed\nPatient name and ID (replaced by ANONYMOUS and ANON, or ANONYMOUS^2 for a second patient), birth date, "
+                    + "address and other patient details; accession number and study ID; institution, department, physician, and operator "
+                    + "names; device serial numbers and station names; free-text comments; structured report content; overlays; and all private "
+                    + "(vendor) tags except Insula's own 3D settings.\n\n"
+                    + "What is changed\nAll dates are moved back by the same random number of days for the whole export, so the time between "
+                    + "scans stays right. Times of day are kept.\n\n"
+                    + "What is kept\nPatient sex, age, size, and weight; study, series, and protocol descriptions, unless they contain a name, "
+                    + "ID, or date; and everything needed to show the images, such as pixel spacing and orientation.\n\n"
+                    + "Text in the pixels\nOn uncompressed ultrasound images, Insula blacks out everything outside the scan area, where "
+                    + "names and dates are usually drawn. Other text burned into the pixels, such as on scanned documents or screen captures, "
+                    + "is not removed. Insula warns you when an image declares burned-in text, but not every device declares it. Always look "
+                    + "through the images before sharing. For research datasets, check the result with your own de-identification review.");
 
     public static final Notice BURNED_IN = new Notice("burned", "Check before sharing",
             "Some images may have text burned into the pixels, which may show patient details.",
             "Some images declare Burned In Annotation (0028,0301) = YES, or are ultrasound, screen captures (including dose screens), documents, or photographs, "
                     + "which usually have text such as a name, ID, or date drawn into the picture itself. Before exporting, Insula offers to leave these out. "
-                    + "Anonymization blanks the DICOM attributes but can't remove text from the pixels.\n\n"
+                    + "Anonymization removes the identifying DICOM attributes and blacks out the area outside the scan on uncompressed ultrasound "
+                    + "images, but it can't find text anywhere else in the pixels.\n\n"
                     + "Open the exported images and check them. If they show identifiers, don't share them, or crop or cover the text first.");
 
     public static final Notice IMAGES = new Notice("images", "Patient details in saved images",

@@ -129,21 +129,27 @@ Saved series are stored in the local library as part of the same study. Insula d
 | Capture | Secondary Capture Image Storage (1.2.840.10008.5.1.4.1.1.7) | "Insula 3D VRT captures", Series Number 9902 | 8-bit RGB, Conversion Type WSD, Image Type DERIVED\\SECONDARY\\VOLUME_RENDERING, Burned In Annotation NO |
 | Rotation series | Secondary Capture Image Storage | "3D VRT rotation (36 views)", Series Number 9903, new UID each time | 36 RGB images 10° apart |
 
-All copy the patient and study attributes of the source series, with Content Date and Time of creation, so they file into the same study. Other viewers ignore the private session data and display the captures normally. Anonymized export keeps the `INSULA_VRT` private block (settings and a tissue map, no patient data) and still blanks all other private elements.
+All copy the patient and study attributes of the source series, with Content Date and Time of creation, so they file into the same study. Other viewers ignore the private session data and display the captures normally. Anonymized export keeps the `INSULA_VRT` private block (settings and a tissue map, no patient data), remaps its series reference, and removes all other private elements.
 
 **Demo study.** The optional demo creates two synthetic CT Image Storage studies (patient ID `INSULA-DEMO`, institution "Insula demo (synthetic data)") with fixed UIDs under `2.25.3301…`, so creating it again adds no duplicates.
 
 ## 5. Anonymized export
 
-Anonymized ZIP export (and anonymized study sets) modifies each file in place.
+Anonymized ZIP export, anonymized study sets, and anonymized CD/USB file-sets (Export to CD or USB › Remove patient names and IDs) apply the DICOM PS3.15 Annex E **Basic Application Level Confidentiality Profile** (Table E.1-1) with the **Retain Longitudinal Temporal Information with Modified Dates** and **Retain Patient Characteristics** options and a limited form of the **Clean Descriptors** option. Each file is re-encoded in its original transfer syntax (Deflated Explicit VR Little Endian becomes Explicit VR Little Endian) with a new File Meta Information group. Pixel data, including encapsulated (compressed) frames, is copied unchanged except as noted for ultrasound.
 
-- **Replaced:** Patient's Name → "ANONYMOUS"; Patient ID → "ANON".
-- **Blanked:** Issuer of Patient ID, Patient's Birth Date and Birth Time, Other Patient IDs and Names, Patient's Address, Mother's Birth Name, Telephone Numbers, Ethnic Group, Additional Patient History, Patient Comments, Accession Number, Institution Name and Address, Referring, Performing, Reading, and Record physicians, Operators' Name, Station Name, Institutional Department, Device Serial Number, Study ID, Requesting Physician, Scheduled and Performed Procedure Step IDs, Image Comments.
-- **Private tags:** every private data element's value is zeroed.
-- **Sequences:** nested items are processed with the same rules.
-- **Retained:** all UIDs, study, series, and content dates and times, patient sex and age, and pixel data, including any burned-in text.
+- **Replaced (D):** Patient's Name → "ANONYMOUS", Patient ID → "ANON". A second patient in the same export becomes "ANONYMOUS^2" / "ANON2", and so on.
+- **UIDs (U):** Study, Series, SOP Instance, Frame of Reference, referenced SOP Instance, and all other instance UIDs are replaced with new `2.25.` UIDs. The mapping is the same for every file in one export, so series group and references (for example Referenced SOP Instance UID in a presentation state or a 3D state) still resolve; a new export gets new UIDs. Class and transfer syntax UIDs, and other DICOM-defined UIDs (`1.2.840.10008.…`), are kept.
+- **Dates (Retain Longitudinal Temporal Information with Modified Dates):** every DA and DT value is moved back by one random offset (1 to 10 years) chosen per export, so intervals between studies stay right. DT values keep their time of day and offset. Times (TM) are kept. Patient's Birth Date is emptied.
+- **Patient characteristics kept:** Patient's Sex, Age, Size, Weight, and body measurements (Patient's Body Mass Index and related values). Ethnic group, smoking, pregnancy, and medical history attributes are removed.
+- **Descriptions:** Study Description, Series Description, and Protocol Name are kept only if they contain none of the patient's name parts, IDs, accession number, institution name, study ID, or anything that looks like a date; otherwise they are removed.
+- **Removed (X) or emptied (Z):** the other attributes of Table E.1-1, including Other Patient IDs and Names, Patient's Address, telephone numbers, Ethnic Group, Additional Patient History, Patient Comments, Accession Number, Study ID, Institution Name, Address and Department, all physician, operator, and observer names, Station Name, Device Serial Number, request and procedure step attributes, Image and Study Comments, Content Sequence (structured report content), Icon Image Sequence, digital signatures, text and graphic annotations, and RT plan and structure set labels.
+- **Generic rules:** any other Person Name (PN) is emptied; any other UI value is remapped; free-text LT, ST, UT, UR, and AE values are removed; curves (50xx), overlays (60xx), and group 4008 are removed; nested sequences, including sequences encoded as UN in Implicit VR files, are processed with the same rules.
+- **Private tags:** all private elements are removed, except Insula's own `INSULA_VRT` block (3D settings and a tissue map, no patient data), whose series reference and time stamp are de-identified like the rest.
+- **Burned In Annotation (0028,0301):** kept. Images that declare YES, and ultrasound, screen capture, document, and photo images, are flagged before export, and the user can leave them out.
+- **Ultrasound:** for uncompressed ultrasound images with Sequence of Ultrasound Regions (0018,6011), every pixel outside the regions is set to black, where devices usually draw names and dates.
+- **Recorded:** Patient Identity Removed (0012,0062) = YES, De-identification Method (0012,0063), De-identification Method Code Sequence (0012,0064) with code 113100 and the options used (113107, 113108), with the description rule spelled out in the method text, and Longitudinal Temporal Information Modified (0028,0303) = MODIFIED.
 
-This is **not** a complete implementation of the DICOM PS3.15 Basic Application Level Confidentiality Profile. Deflated files are skipped.
+Not covered: text burned into the pixels of compressed images, or of any image other than ultrasound with defined regions; identifying features in the image itself (for example a face in a head CT volume). Files that aren't valid DICOM are left out of the export.
 
 ## 6. Security
 

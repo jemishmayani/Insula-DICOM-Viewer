@@ -234,7 +234,7 @@ licenses/                    third-party licence texts
 - Studies are stored in app-private storage, which Android encrypts on modern devices; on computers, in your user account's application data folder (use BitLocker, FileVault, or LUKS). There is no cloud sync, analytics, or tracking.
 - PACS passwords and tokens are encrypted: on Android with a hardware-backed Keystore key, on computers with AES-GCM and a random key stored only in your user account's app folder (readable only by you).
 - Exported settings files include passwords only if you choose to, protected by a passphrase (PBKDF2 and AES-GCM).
-- Anonymized exports blank identifying attributes and private tags. They do not remove text burned into the pixels.
+- Anonymized exports follow the DICOM PS3.15 Basic Profile: identifiers and private tags removed, new UIDs, dates moved back by a random offset. They do not remove text burned into the pixels, apart from the area outside the scan on uncompressed ultrasound images.
 
 Full details: [Privacy policy](docs/PRIVACY.md). Please report security issues privately; see [SECURITY.md](SECURITY.md). **Never attach real patient images to issues.**
 

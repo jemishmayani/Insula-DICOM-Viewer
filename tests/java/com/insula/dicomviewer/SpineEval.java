@@ -33,7 +33,15 @@ public class SpineEval {
      * axial slice and the sagittal slice through the middle. ' ' background, '.' soft tissue, 'v' vessel, '#' bone,
      * 'o' lung or air inside the body.
      */
+    static String params;
     static void pictures(Vol3D v) {
+        System.out.println("  thresholds: " + params);
+        int[] h = new int[3000]; long m = 0;                       // CT values of body voxels, -1000..1999 HU
+        for (int i = 0; i < v.n(); i++) if (v.hu[i] > -500) { h[Math.max(0, Math.min(2999, v.hu[i] + 1000))]++; m++; }
+        StringBuilder q = new StringBuilder("  body CT values (HU) at percentiles 10/50/90/97/99/99.9:");
+        for (double f : new double[]{.1, .5, .9, .97, .99, .999}) { long acc = 0; int b = 0; while (b < 2999 && (acc += h[b]) < f * m) b++; q.append(' ').append(b - 1000); }
+        long bone = 0; for (int i = 0; i < v.n(); i++) if (v.labels[i] == Seg.BONE) bone++;
+        System.out.println(q + "; bone " + Math.round(1000.0 * bone / Math.max(1, m)) / 10.0 + "% of body");
         int nx = v.nx, ny = v.ny, nz = v.nz;
         System.out.println("  size " + nx + "x" + ny + "x" + nz + " voxel " + Math.round(v.sx * 100) / 100.0 + " mm");
         int step = Math.max(1, Math.max(nx, ny) / 70);
@@ -68,7 +76,9 @@ public class SpineEval {
             try {
                 Vol3D v = load(base, Integer.getInteger("spine.tier", 2));
                 vol = v;
-                Seg.segment(v, Seg.estimate(v), null);
+                Seg.Params prm = Seg.estimate(v);
+                params = prm.summary;
+                Seg.segment(v, prm, null);
                 Spine.Result r = Spine.detect(v, null);
                 c.put("voxel", v.sx);
                 c.put("zRange", new JSONArray(new double[]{v.origin[2], v.origin[2] + (v.nz - 1) * v.sz}));
@@ -91,7 +101,7 @@ public class SpineEval {
                 c.put("error", String.valueOf(e.getMessage()));
                 if (Boolean.getBoolean("spine.pictures") && vol != null) pictures(vol);
             }
-            vol = null;
+            vol = null; params = null;
             c.put("seconds", (System.nanoTime() - t0) / 1e9);
             System.out.println(c.getString("case") + ": " + (c.has("error") ? "error: " + c.getString("error") : c.getJSONArray("levels").length() + " levels, " + c.getString("anchor")));
             out.put(c);

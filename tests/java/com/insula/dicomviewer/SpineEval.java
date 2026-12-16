@@ -15,7 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Runs the spine and rib labels (Spine.detect, after the same bone separation the app uses) on CT volumes stored as
+ * Runs the spine and rib labels (Spine.label: the same bone separation and labelling the app uses) on CT volumes stored as
  * raw int16 plus a JSON header, and writes what was found for spine_score.py to compare with the true levels.
  * The volume is resampled the way the app does it for labels (Vol3D quality tier 2, about 2 mm voxels).
  *
@@ -76,10 +76,8 @@ public class SpineEval {
             try {
                 Vol3D v = load(base, Integer.getInteger("spine.tier", 2));
                 vol = v;
-                Seg.Params prm = Seg.estimate(v);
-                params = prm.summary;
-                Seg.segment(v, prm, null);
-                Spine.Result r = Spine.detect(v, null);
+                params = Seg.estimate(v).summary;
+                Spine.Result r = Spine.label(v, null);
                 c.put("voxel", v.sx);
                 c.put("zRange", new JSONArray(new double[]{v.origin[2], v.origin[2] + (v.nz - 1) * v.sz}));
                 c.put("method", r.method);

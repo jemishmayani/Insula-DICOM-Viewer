@@ -1394,11 +1394,43 @@ final class Spine {
         Volume full = Volume.build(se, new Library.Progress() { public void update(int d, int t, String m) { if (p != null) p.update("Reading the series", t > 0 ? d * 30 / t : 0); } });
         Vol3D v = Vol3D.from(full, 2);
         full = null;
-        Seg.Params prm = Seg.estimate(v);
-        Seg.segment(v, prm, new Seg.Progress() { public void update(String m, int pct) { if (p != null) p.update("Finding bone", 30 + pct * 30 / 100); } });
-        Result r = detect(v, new Progress() { public void update(String m, int pct) { if (p != null) p.update(m, 60 + pct * 40 / 100); } });
+        Result r = label(v, p);
         synchronized (CACHE) { CACHE.put(se.uid, r); }
         return r;
+    }
+
+    /**
+     * Bone separation, then the labels, on a volume made for them (30–100% of the progress bar). Without contrast,
+     * bone cores need 500 HU and marrow 300 HU. On thick slices across the spine, or soft bone, the cortex averages out
+     * below that and the marrow too, so almost nothing is bone and the canal isn't found: on public CT scans with
+     * expert labels, 11 of 35 spine scans failed this way. Then the bone is found again with lower thresholds (no
+     * contrast means nothing else in the body is that dense except calcification and oral contrast).
+     */
+    static Result label(Vol3D v, final Progress p) throws Exception {
+        Seg.Params prm = Seg.estimate(v);
+        Seg.segment(v, prm, new Seg.Progress() { public void update(String m, int pct) { if (p != null) p.update("Finding bone", 30 + pct * 30 / 100); } });
+        Progress q = new Progress() { public void update(String m, int pct) { if (p != null) p.update(m, 60 + pct * 40 / 100); } };
+        Result r = null;
+        Exception err = null;
+        try { r = detect(v, q); } catch (Exception e) { err = e; }
+        // also when the vertebrae were found but nothing to number them by (ribs and sacrum too faint to see)
+        if (!prm.ct || prm.contrast || (r != null && !unnumbered(r))) { if (err != null) throw err; return r; }
+        prm.vessel = 180; prm.boneSeed = 300; prm.calcium = 400;
+        Seg.segment(v, prm, null);
+        Result r2 = null;
+        try { r2 = detect(v, q); } catch (Exception e) { /* keep the first answer */ }
+        if (r2 == null || (r != null && unnumbered(r2))) {
+            if (r == null) throw err;
+            Seg.segment(v, Seg.estimate(v), null);               // the labels shown go with the answer given
+            return r;
+        }
+        r2.anchor = r2.anchor + " Bone in this scan is fainter than usual (thick slices or soft bone), so it was found with lower CT thresholds; check the labels.";
+        return r2;
+    }
+
+    static boolean unnumbered(Result r) {
+        for (Level l : r.levels) if (!l.name.startsWith("V")) return false;
+        return true;
     }
 
     static Result cached(String seriesUid) { synchronized (CACHE) { return CACHE.get(seriesUid); } }

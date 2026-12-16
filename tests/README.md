@@ -26,6 +26,8 @@ The first run downloads pydicom's test data and the org.json sources, so it need
 | PACS: two institutions | Password and token sign-in against two mock servers; a wrong password gives a clear 401. |
 | PACS: HTTP 406 | Finds DICOMweb behind a portal and at the dcm4chee path, falls back to plain JSON, retries without optional search parameters after a 400, and explains an unknown host. |
 | PACS: download speed | 180 images at 120 ms latency, old one-by-one approach vs the new downloader. Also tests the per-image fallback and the streaming multipart parser with 1–9 byte reads. |
+| DICOM over TLS | `make_tls_certs.sh` makes a throwaway CA and certificates; `mock_dimse.py` (pynetdicom) runs in TLS mode and requires a client certificate. Checks C-ECHO, C-FIND, C-GET, C-MOVE back over TLS and C-STORE through dicoms:// profiles; the messages for a missing client certificate or CA, a certificate from another CA, a server certificate for another name, and plain/TLS mix-ups; Insula's own TLS receiver; PEM and DER CA files, wrong .p12 passwords, and host name rules (wildcards, IP addresses). |
+| Hospital sign-in | `mock_oauth.py` is a sign-in server with PKCE, refresh token rotation, short-lived tokens and revocation, and a DICOMweb server that needs its tokens. Checks the loopback sign-in, renewal after a 401 and before expiry, the saved rotated token, a restart, the hospital ending the sign-in, a refused sign-in, a wrong state or verifier, settings files, and the same over HTTPS with the test CA and a client certificate (and without them). |
 
 ## Spine label accuracy
 

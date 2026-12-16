@@ -162,6 +162,28 @@ dimse() {
   return $rc
 }
 step "Classic DICOM networking (C-ECHO, C-FIND, C-GET, C-MOVE, C-STORE) against pynetdicom" dimse
+dimse_tls() {
+  rm -rf "$WORK/dimse-tls"; mkdir -p "$WORK/dimse-tls"
+  bash $T/make_tls_certs.sh "$WORK/certs" > /dev/null || return 1
+  python3 $T/python/make_mixed_series.py "$WORK/dimse-tls/src" > /dev/null || return 1
+  python3 $T/python/mock_dimse.py 8821 MOCKPACS "$WORK/dimse-tls/src" "$WORK/dimse-tls/stored" 8822 "$WORK/certs" > "$WORK/dimse-tls/pacs.log" 2>&1 &
+  local pid=$!
+  for i in $(seq 1 30); do grep -q ready "$WORK/dimse-tls/pacs.log" 2>/dev/null && break; sleep 0.5; done
+  $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.TlsTest 8821 8822 "$WORK/dimse-tls/src" "$WORK/dimse-tls/stored" "$WORK/dimse-tls/work" "$WORK/certs"
+  local rc=$?
+  kill $pid 2>/dev/null
+  return $rc
+}
+step "DICOM over TLS (dicoms://): hospital CA, client certificate, C-MOVE back over TLS" dimse_tls
+oauth() {
+  [ -f "$WORK/certs/ca.pem" ] || bash $T/make_tls_certs.sh "$WORK/certs" > /dev/null || return 1
+  python3 $T/python/mock_oauth.py "$WORK/certs" > "$WORK/oauth.log" 2>&1 & local pid=$!
+  for _ in $(seq 1 60); do grep -q '^up' "$WORK/oauth.log" 2>/dev/null && break; sleep 0.5; done
+  $JAVA -cp "$CP" -Dwork="$WORK" -Dcerts="$WORK/certs" com.insula.dicomviewer.OAuthTest; local rc=$?
+  kill $pid 2>/dev/null; wait $pid 2>/dev/null
+  return $rc
+}
+step "Hospital sign-in (OAuth 2.0 with PKCE): loopback sign-in, renewal, refusals, HTTPS with client certificate" oauth
 dicomdir() {
   rm -rf "$WORK/disc"
   python3 $T/python/make_mixed_series.py "$WORK/discsrc" > /dev/null || return 1

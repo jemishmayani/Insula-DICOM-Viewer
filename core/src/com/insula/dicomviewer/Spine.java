@@ -797,8 +797,12 @@ final class Spine {
             double wLast = width(v, r.levels.get(n - 1)), wPrev = width(v, r.levels.get(n - 2));
             if (wLast > 90 && wLast > 1.4 * wPrev) r.sacrumLevel = n - 1;
         }
+        // Ribs are found by bone reaching 80 mm or more out from the spine. In a scan cropped closer than that round
+        // the spine (as many spine reformats are) they can't be counted, so they can't number the vertebrae either.
+        boolean ribsInView = false;
+        for (int i = 0; i < n; i++) ribsInView |= ribsVisible(v, r.levels.get(i));
         int top = -1;
-        for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) { top = i; break; }
+        for (int i = 0; i < n && ribsInView; i++) if (r.levels.get(i).ribs) { top = i; break; }
         if (top >= 0) {
             // the uppermost change from ribs to no ribs is T12/L1 (iliac wings low down can look like ribs)
             int t12 = -1;
@@ -845,6 +849,9 @@ final class Spine {
                 // the carina at the T4/T5 disc: the level holding it is T4 if it's in its lower half, else T5
                 name(r, li, carPos - li >= 0 ? ordinal("T4") : ordinal("T5"));
                 r.anchor = (r.carinaAbove ? "The scan starts just below the tracheal carina; numbered from it" : "Numbered from the tracheal carina") + ", taken as the T4/T5 disc (usually T4 to T6)" + (pick != null ? ", because the ribs gave a count that doesn't fit it (a rib may have been missed)." : ": the first and last ribs aren't both in the scan.") + " Check against T1 or T12 if the scan shows them.";
+            } else if (r.sacrumLevel >= 1) {
+                name(r, r.sacrumLevel - 1, ordinal("L5"));
+                r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5 (neither the first rib, the last rib, nor the carina is in the scan).";
             } else { r.uncertain = true; name(r, bot, ordinal("T12")); r.anchor = "Every vertebra in the scan carries ribs and neither the first rib, the last rib, nor the carina is in it, so the numbers are a guess (marked ?)."; }
             int count = 0;
             for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) count++;
@@ -860,7 +867,8 @@ final class Spine {
         // no ribs: a sacrum at the bottom makes the one above L5
         if (r.sacrumLevel >= 1) { name(r, r.sacrumLevel - 1, ordinal("L5")); r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5."; return; }
         for (int i = 0; i < n; i++) r.levels.get(i).name = "V" + (i + 1);
-        r.anchor = "No ribs or sacrum in the scan, so the vertebrae couldn't be numbered (shown as V1, V2… from the top).";
+        r.anchor = ribsInView ? "No ribs or sacrum in the scan, so the vertebrae couldn't be numbered (shown as V1, V2… from the top)."
+                : "The scan is cropped too close round the spine to show the ribs, and has no sacrum, so the vertebrae couldn't be numbered (shown as V1, V2… from the top).";
     }
 
     /**

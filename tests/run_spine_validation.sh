@@ -45,6 +45,7 @@ six_lumbar|--lumbar 6
 scoliosis|--scoliosis 25
 strong_kyphosis|--kyphosis 30
 narrow_field|--width 150
+cropped_lumbar|--fov T10:S --width 140
 chest_only|--fov T2:T11
 thoracolumbar|--fov T8:L3
 thoracolumbar_sacrum|--fov T9:S

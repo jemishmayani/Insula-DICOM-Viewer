@@ -221,7 +221,7 @@ History: in 1.20.0 a vertebra could be missed on a coronary CTA (two levels labe
 
 Limits: four scans is far too few to know the error rate; the short 11th and 12th ribs are sometimes missed; transitional anatomy and extra or missing ribs shift the count; partial spines without ribs, sacrum, or carina are marked "?" or not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
 
-**Spine labels against known truth** (`tests/run_spine_validation.sh`). Fourteen synthetic trunk CT scans with known vertebrae (cortex, marrow, discs, canal, arches, ribs, sacrum, iliac wings, lungs, trachea and carina, noise): a whole spine; 13 and 11 rib-bearing vertebrae; six lumbar vertebrae (with and without the sacrum); a 25 mm sideways curve; strong kyphosis; a narrow field of view; a chest-only scan cut through T2 and T11; T8–L3; T9 to the sacrum; L1 to the sacrum with and without iliac wings. Before these fixes, 7 of the 16 checks passed; now all 16 do:
+**Spine labels against known truth** (`tests/run_spine_validation.sh`). Fifteen synthetic trunk CT scans with known vertebrae (cortex, marrow, discs, canal, arches, ribs, sacrum, iliac wings, lungs, trachea and carina, noise): a whole spine; 13 and 11 rib-bearing vertebrae; six lumbar vertebrae (with and without the sacrum); a 25 mm sideways curve; strong kyphosis; a narrow field of view; a lumbar scan cropped to 140 mm across (too narrow to show the ribs); a chest-only scan cut through T2 and T11; T8–L3; T9 to the sacrum; L1 to the sacrum with and without iliac wings. Before these fixes, 7 of the 16 checks passed; now all 16 do (17 with the cropped lumbar scan, added later):
 
 | Case | Before | Now |
 |---|---|---|
@@ -235,6 +235,18 @@ Limits: four scans is far too few to know the error rate; the short 11th and 12t
 When a scan reaches neither T1, the carina, nor a lumbar vertebra other than L5 above the sacrum, 11 or 13 pairs of ribs cannot be told from 12: the lumbar names are right (counted up from the sacrum), the thoracic names above them are one level off. This is a limit of the scan, not something the app can detect.
 
 The same script runs on VerSe (public CT scans with expert vertebra labels, CC BY-SA 4.0; Sekuboyina et al. 2021) through the manual GitHub job *Spine label accuracy (VerSe)*, and reports accuracy per level and per case type (transitional anatomy, sideways curve, partial field of view). The scans are downloaded on the job's runner and never stored in the repository.
+
+**Spine labels on VerSe.** 35 scans from the VerSe 2019 and 2020 validation sets (20 per set requested; 5 left out because the CT value at the expert centroids is not bone), 406 labelled vertebrae, at the app's working resolution. A vertebra counts as found when a label lies on its body, and as right when the name matches:
+
+| | Right name | Wrong name | Found, not numbered | Not found | Scans that failed |
+|---|---|---|---|---|---|
+| Before (1.20.2 code) | 49 (12%) | 131 | 12 | 214 | 11 |
+| Now | 55 (14%) | 72 | 98 | 181 | 4 |
+| Lumbar levels only (128), before / now | 15 / 20 | 29 / 19 | 7 / 26 | | |
+
+What changed: air in the neck or bowel taken for the carina numbered whole scans 3 to 16 levels off; the carina is now used only with lungs on both sides and ribs beside it, and is overruled when it puts T4/T5 more than 3.5 levels from the rib count. Most VerSe 2019 scans are cropped about 140 mm across the spine, too narrow to show the ribs (which are found 80 mm or more out); the few "ribs" found there numbered scans from a guess, and these scans are now numbered from the sacrum or shown as V1, V2… with a note. On scans with thick slices across the spine or soft bone, the cortex averaged out below the bone threshold and the canal wasn't found (11 scans); when labelling fails on a plain CT the bone is now found again with lower thresholds, and such scans are numbered only from the sacrum. A single iliac wing low in a lumbar scan is no longer taken for the first rib (one scan was 16 levels off).
+
+Still wrong or missing: cervical vertebrae are almost never found (0 of 78 right); neck-and-chest scans are not numbered right (0 of 10 scans); about half of all vertebrae are not found at the app's working resolution (3–4 mm voxels on long scans). Finer voxels found more (63 to 68 right at one or two tiers finer) but helped some scans and hurt others, and need two to four times the memory, so the working resolution is unchanged. These results support keeping the labels marked Beta and checking each level against the images.
 
 **MPR in the viewer.** Reformatted planes report patient positions, so reference lines, triangulation, and spine labels work across them (checked on the aneurysm CTA: axial, coronal, and sagittal reference lines meet at the same point).
 

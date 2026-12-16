@@ -7,6 +7,8 @@
 #   tests/run_spine_validation.sh phantoms        synthetic scans with known levels (no download, about a minute)
 #   tests/run_spine_validation.sh verse [N]       VerSe public CT scans with expert labels (downloads them; N scans per set)
 #     SPINE_VERSE_SETS=verse20test,...  which VerSe sets;  SPINE_VERSE_LOCAL=/path  an unpacked VerSe folder (no download)
+#     SPINE_VERSE_MINUTES=60  stop downloading after that long;  SPINE_TIER=0..3  voxel size (2, as in the app);
+#     SPINE_DETAILS=1  per-scan levels, and text pictures of scans that fail
 #
 # Results go to tests/.work/spine/: report.md (readable), scores.json, pred.json. VerSe scans are cached in
 # tests/.cache/verse and never committed. Exits non-zero if a phantom is labelled wrongly (phantoms are clean, so

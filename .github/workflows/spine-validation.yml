@@ -51,10 +51,11 @@ jobs:
         run: echo "key=verse-$(echo "$SETS" | tr -c 'A-Za-z0-9\n' '_')-$SCANS" >> "$GITHUB_OUTPUT"
 
       - name: Reuse VerSe scans downloaded by an earlier run
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: tests/.cache/verse
           key: ${{ steps.cachekey.outputs.key }}
+          restore-keys: ${{ steps.cachekey.outputs.key }}-
 
       - name: VerSe scans
         env:
@@ -63,6 +64,13 @@ jobs:
           SCANS: ${{ inputs.scans }}
           SETS: ${{ inputs.sets }}
         run: SPINE_VERSE_SETS="$SETS" tests/run_spine_validation.sh verse "$SCANS"
+
+      - name: Keep the downloaded scans for the next run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: tests/.cache/verse
+          key: ${{ steps.cachekey.outputs.key }}-${{ github.run_id }}
 
       - name: Show the report
         if: always()

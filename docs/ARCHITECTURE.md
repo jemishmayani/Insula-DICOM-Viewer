@@ -58,6 +58,8 @@ Desktop data lives in `%APPDATA%\Insula`, `~/Library/Application Support/Insula`
    Vault               Android Keystore AES-GCM for PACS secrets
    Backup              settings files, study sets;  Anonymizer  de-identification
    Downloader          WADO-RS retrieval;  ShareProvider  file sharing
+   OAuth               hospital sign-in: OIDC discovery, PKCE, loopback/app redirect, token renewal
+   Tls                 hospital CA and client certificates, DICOM over TLS, server name check
 ```
 
 ## Key design decisions

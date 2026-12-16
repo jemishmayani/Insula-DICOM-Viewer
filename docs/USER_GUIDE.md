@@ -253,10 +253,23 @@ Add one profile per institution with the gear icon on the PACS screen:
 
 - **Name and institution**, for example "City Hospital".
 - **DICOMweb address**, for example `https://pacs.example.org/dicom-web` or, for Orthanc, `http://host:8042/dicom-web`.
-- **Sign-in:** username and password, access token, or none. Passwords and tokens are encrypted on the phone.
+- **Sign-in:** username and password, access token, **hospital sign-in (OAuth)**, or none. Passwords, tokens and sign-ins are encrypted on the phone and the computer.
+- **Certificates** (optional): the hospital's **CA certificate**, if its servers use certificates from its own certificate authority, and a **client certificate** (a .p12 or .pfx file with its password), if the server asks the app to identify itself. Ask the IT team for both.
 - **Test connection** checks the details. If the address isn't a DICOMweb root, it tries common paths and fills in the one that works.
 
 Tap the profile card to switch servers or choose **All profiles** to search every server at once.
+
+### Hospital sign-in (OAuth)
+
+Choose **Hospital sign-in (OAuth)** when the hospital signs you in on its own page (single sign-on, often with a code on your phone). Ask the IT team for:
+
+- the **sign-in server (issuer)** address, for example `https://login.hospital.org/realms/pacs`;
+- the **client ID** they registered for Insula, as a public client with PKCE (no client secret);
+- the **scope**, if they want one other than `openid profile offline_access`.
+
+Tap **Sign in**. Your browser opens the hospital's sign-in page; sign in there, and you come back to Insula, which shows the account you signed in with. Insula never sees your password. It keeps the hospital's refresh token encrypted and renews access on its own; when the hospital ends the sign-in, searches ask you to sign in again. **Sign out** forgets it. A settings file carries the sign-in server and client ID but not the sign-in itself: each phone or computer signs in on its own.
+
+The IT team registers these return addresses for the client: `com.insula.dicomviewer:/oauth2redirect` (phone), and `http://127.0.0.1/callback` with any port (computer, RFC 8252 loopback; some sign-in servers write it as `http://127.0.0.1:*/callback`).
 
 ### Searching and downloading
 
@@ -267,7 +280,9 @@ Search by patient name (a trailing `*` is added automatically), patient ID, date
 
 Many hospital PACS speak classic DICOM rather than DICOMweb. Add a PACS server with the address **dicom://PACS_AE@host:port**, for example dicom://PACS@10.1.2.3:104 (ask your PACS administrator for the AE title and port). Insula's AE title is INSULA; change it with ?calling=MYAE. The administrator must usually add Insula's AE title on the PACS.
 
-Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwise add **&retrieve=move&rxport=11112** and register this computer on the PACS (its AE title, address, and that port). On the computer, **Settings › PACS › Receive images** keeps a receiver running, so the PACS or a modality can also send studies to Insula at any time. Classic DICOM isn't encrypted: use it only on the hospital network.
+Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwise add **&retrieve=move&rxport=11112** and register this computer on the PACS (its AE title, address, and that port). On the computer, **Settings › PACS › Receive images** keeps a receiver running, so the PACS or a modality can also send studies to Insula at any time. Plain classic DICOM isn't encrypted: use it only on the hospital network.
+
+**DICOM over TLS:** write the address with **dicoms://**, for example dicoms://PACS@pacs.hospital.org:2762 (2762 is used when no port is given). Add the hospital's CA certificate, and a client certificate if the PACS requires one, in the profile's Certificates section. Insula checks that the PACS's certificate is valid and is for the name in the address, and uses TLS 1.2 or 1.3. With C-MOVE over TLS, the PACS sends the images back over TLS too, to a receiver that Insula starts for the download with the client certificate as its own; it can't share a port with the plain receiver in Settings.
 
 ### CD and USB
 
@@ -323,7 +338,10 @@ Insula isn't updated automatically. In **About Insula**, tap **Check for updates
 |---|---|
 | "This object has no image" | It's a report or other non-image object. Open DICOM tags to read it |
 | PACS: HTTP 406 or "returned a web page" | The address is probably the PACS website. Use Test connection, or ask IT for the DICOMweb URL |
-| PACS: HTTP 401 or 403 | Check the username and password or token |
+| PACS: HTTP 401 or 403 | Check the username and password or token. With hospital sign-in, open the profile and tap Sign in again |
+| PACS: "certificate isn't trusted" | The hospital uses its own certificate authority: add its CA certificate to the profile |
+| PACS: "refused this app's certificate" or "closed the secure connection" | The server wants a client certificate it trusts: add the .p12 or .pfx file from IT, with its password |
+| PACS: "certificate is for … which doesn't match" | Use the server name printed on the certificate in the profile's address |
 | PACS: "Can't find the server" or timeouts | The server may only be reachable on the hospital network or VPN |
 | MPR: "Slices have different orientations" | The series mixes a localizer with the stack; choose a single stack |
 | MPR: "reconstructed at reduced resolution" | The series was too large for the phone's memory; detail is reduced |

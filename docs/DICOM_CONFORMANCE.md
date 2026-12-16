@@ -11,7 +11,7 @@ This statement follows the spirit of DICOM PS3.2. It describes which DICOM objec
 | Read DICOM files (PS3.10) from storage, folders, ZIP archives, and links | Yes |
 | Retrieve from PACS over DICOMweb (QIDO-RS search, WADO-RS retrieve) | Yes, as a client |
 | Create DICOM objects | Yes: derived MPR image series |
-| Traditional DICOM networking (DIMSE: C-ECHO, C-FIND, C-MOVE, C-GET, C-STORE) | No |
+| Traditional DICOM networking (DIMSE: C-ECHO, C-FIND, C-MOVE, C-GET, C-STORE) | Yes, plain or over TLS (section 6.1) |
 | DICOMweb STOW-RS (store to PACS), UPS-RS | No |
 | DICOMDIR | Not read; the referenced files are imported by scanning the folder |
 
@@ -80,7 +80,11 @@ Objects without pixel data (structured reports, presentation states, RT objects,
 
 Insula connects to user-configured servers ("PACS profiles") over HTTPS, or plain HTTP with a warning.
 
-**Authentication:** HTTP Basic (username and password), Bearer token, or none. Credentials are encrypted with the Android Keystore.
+**Authentication:** HTTP Basic (username and password), Bearer token, OAuth 2.0 / OpenID Connect (below), or none. Credentials are encrypted with the Android Keystore on the phone and AES-GCM with a per-user key on the computer.
+
+**OAuth 2.0 / OpenID Connect** (native app, RFC 8252): authorization code flow with PKCE S256 (RFC 7636) as a public client, no client secret. Endpoints come from `{issuer}/.well-known/openid-configuration`, or RFC 8414 metadata. The sign-in page opens in the system browser; the redirect is `http://127.0.0.1:{port}/callback` on the computer (any free port) and `com.insula.dicomviewer:/oauth2redirect` on Android. The state parameter is checked. The access token is sent as `Authorization: Bearer`; it is renewed with the refresh token 30 seconds before it expires, and once after an HTTP 401. Rotated refresh tokens replace the stored one; `invalid_grant` ends the sign-in. Default scope `openid profile offline_access`. The ID token is read only to show the account name, not verified or used for any decision.
+
+**TLS:** the platform's TLS (system trust store), plus per profile an extra CA certificate list (PEM or DER) trusted in addition to the system's, and a client certificate (PKCS#12) for mutual TLS. These apply to DICOMweb and to the sign-in server.
 
 ### 3.1 QIDO-RS (search)
 
@@ -159,4 +163,17 @@ Not covered: text burned into the pixels of compressed images, or of any image o
 - Studies are stored in app-private storage (encrypted by Android on modern devices), with Android cloud backup disabled.
 - App lock uses the device credential (PIN, pattern, password, or biometrics).
 - Screenshots and screen recording can be blocked.
-- No audit trail (ATNA) or node authentication (TLS client certificates) is provided.
+- No audit trail (ATNA) is provided.
+
+### 6.1 DICOM over TLS (PS3.15 Annex B, The Basic TLS Secure Transport Connection Profile)
+
+| Item | Support |
+|---|---|
+| Address | `dicoms://AE@host:port`; port 2762 when none is given |
+| Protocol | TLS 1.2 and 1.3 only; cipher suites are the platform's defaults |
+| Server authentication | Certificate chain to the system trust store or to the profile's CA certificates, and host name check against the subject alternative names (DNS and IP; a wildcard covers only the left-most label; the common name only when there are no alternative names) |
+| Client authentication | Optional PKCS#12 client certificate per profile |
+| As SCU | C-ECHO, C-FIND, C-GET, C-MOVE, C-STORE over TLS |
+| As SCP (C-MOVE destination) | A TLS listener started for the retrieve on the profile's receive port, using the client certificate as its server certificate and requiring the PACS's client certificate (checked against the same trust) |
+
+The always-on receiver in the computer's settings accepts plain connections only.

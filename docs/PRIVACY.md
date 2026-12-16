@@ -18,6 +18,8 @@ Insula is designed so that your images stay on your device. This policy explains
 | Measurements, annotations, key-image marks, albums, transfer history | App-private storage | Only inside a study set or settings file you export |
 | PACS profiles (server address, username) | App-private storage | Only inside a settings file you export |
 | PACS passwords and access tokens | Encrypted with a key held in the Android Keystore | Only if you export settings *and* choose to include them, protected by a passphrase you set |
+| Hospital sign-in (refresh token from the hospital's sign-in server) | Encrypted with a key held in the Android Keystore | Never: each device signs in itself |
+| Client certificates and their passwords | Encrypted with a key held in the Android Keystore | Only in a settings file with a passphrase you set |
 | Preferences (lock, teacher mode, loop speed) | App-private storage | Only inside a settings file you export |
 
 App-private storage is inaccessible to other apps and is encrypted by Android on modern devices. The app opts out of Android cloud backup (`allowBackup="false"`), so its data is not copied to your Google account. Uninstalling the app deletes all of it.
@@ -69,7 +71,7 @@ The computer app follows the same rules: no accounts, analytics, advertising, or
 | Data | Where it is kept |
 |---|---|
 | Studies, measurements, annotations, key images, preferences, albums, transfer log | Your user account's application data folder: `%APPDATA%\Insula` (Windows), `~/Library/Application Support/Insula` (macOS), or `~/.local/share/insula` (Linux) |
-| PACS passwords and access tokens | In the same folder, encrypted with AES-GCM using a random key in `secret.key`, which only your user account can read |
+| PACS passwords and access tokens, hospital sign-ins, client certificates | In the same folder, encrypted with AES-GCM using a random key in `secret.key`, which only your user account can read |
 | Exports | Only where you choose to save them in the save dialog, or the clipboard when you choose Copy |
 
 Other people who can sign in to your computer account, and administrators, can read this folder, so protect it with your computer's disk encryption (BitLocker, FileVault, or LUKS) and a screen lock. Uninstalling the app does not delete this folder; delete it yourself (Settings › Storage shows where it is) or use Settings › Delete all studies first. Files are opened only when you choose them in an open dialog, drop them onto the window, or open them with Insula from your file manager.

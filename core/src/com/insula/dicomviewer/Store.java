@@ -155,6 +155,11 @@ final class Store {
     // ---- PACS profiles ----
     static final class Profile {
         String id = UUID.randomUUID().toString(), name = "", institution = "", url = "", user = "", secret = "", auth = "basic";
+        /** Hospital sign-in (auth "oauth"): sign-in server, the app's client ID there, and the scopes asked for. The
+         *  refresh token is kept in secret (encrypted) and the signed-in account's name in user. */
+        String oauthIssuer = "", oauthClient = "", oauthScope = "";
+        /** Hospital certificates (Tls): CA certificates as PEM; client certificate as base64 PKCS#12 and its password. */
+        String tlsCa = "", tlsKey = "", tlsPass = "";
 
         String base() {
             String u = url.trim();
@@ -167,6 +172,8 @@ final class Store {
         Profile copy() {
             Profile p = new Profile();
             p.id = id; p.name = name; p.institution = institution; p.url = url; p.user = user; p.secret = secret; p.auth = auth;
+            p.oauthIssuer = oauthIssuer; p.oauthClient = oauthClient; p.oauthScope = oauthScope;
+            p.tlsCa = tlsCa; p.tlsKey = tlsKey; p.tlsPass = tlsPass;
             return p;
         }
     }
@@ -187,6 +194,12 @@ final class Store {
                 p.url = o.optString("url"); p.user = o.optString("user"); p.auth = o.optString("auth", "basic");
                 p.secret = Platform.get().decrypt(o.optString("secret"));
                 if (p.secret.isEmpty() && sessionSecrets.containsKey(p.id)) p.secret = sessionSecrets.get(p.id);
+                p.oauthIssuer = o.optString("oIss"); p.oauthClient = o.optString("oCli"); p.oauthScope = o.optString("oScope");
+                p.tlsCa = o.optString("tlsCa");
+                p.tlsKey = Platform.get().decrypt(o.optString("tlsKey"));
+                if (p.tlsKey.isEmpty() && sessionSecrets.containsKey(p.id + "/key")) p.tlsKey = sessionSecrets.get(p.id + "/key");
+                p.tlsPass = Platform.get().decrypt(o.optString("tlsPass"));
+                if (p.tlsPass.isEmpty() && sessionSecrets.containsKey(p.id + "/pass")) p.tlsPass = sessionSecrets.get(p.id + "/pass");
                 l.add(p);
             }
         } catch (Exception ignored) { }
@@ -204,11 +217,24 @@ final class Store {
                 JSONObject o = new JSONObject();
                 o.put("id", p.id); o.put("name", p.name); o.put("inst", p.institution); o.put("url", p.url);
                 o.put("user", p.user); o.put("auth", p.auth); o.put("secret", enc);
+                if (!p.oauthIssuer.isEmpty()) { o.put("oIss", p.oauthIssuer); o.put("oCli", p.oauthClient); o.put("oScope", p.oauthScope); }
+                if (!p.tlsCa.isEmpty()) o.put("tlsCa", p.tlsCa);
+                if (!p.tlsKey.isEmpty()) {
+                    String k = Platform.get().encrypt(p.tlsKey), pw = Platform.get().encrypt(p.tlsPass);
+                    if (k == null || pw == null) { ok = false; sessionSecrets.put(p.id + "/key", p.tlsKey); sessionSecrets.put(p.id + "/pass", p.tlsPass); }
+                    else { o.put("tlsKey", k); o.put("tlsPass", pw); }
+                }
                 a.put(o);
             }
             sp(c).edit().putString("pacs_profiles", a.toString()).apply();
         } catch (Exception e) { ok = false; }
         return ok;
+    }
+
+    /** Saves one profile's changes (a new refresh token after sign-in, for example), keeping the others as they are. */
+    static synchronized void updateProfile(Object c, Profile p) {
+        List<Profile> l = profiles(c);
+        for (int i = 0; i < l.size(); i++) if (l.get(i).id.equals(p.id)) { l.set(i, p); saveProfiles(c, l); return; }
     }
 
     static Profile profile(Object c, String id) {

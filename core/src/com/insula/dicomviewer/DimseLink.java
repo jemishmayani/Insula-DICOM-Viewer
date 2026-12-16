@@ -16,26 +16,37 @@ import java.util.TreeMap;
  * Lets a PACS profile use classic DICOM networking instead of DICOMweb. Its address is written as
  *   dicom://PACS_AE@host:port                (C-GET retrieve, our AE title INSULA)
  *   dicom://PACS_AE@host:port?calling=MYAE&retrieve=move&rxport=11112
+ *   dicoms://PACS_AE@host:port               (the same over TLS; port 2762 if none is given)
  * so search, download, send, and connection tests use the same screens for both kinds of PACS.
  */
 final class DimseLink {
     private DimseLink() { }
 
-    static boolean is(Store.Profile p) { return p != null && p.url != null && p.url.trim().toLowerCase(java.util.Locale.ROOT).startsWith("dicom://"); }
+    static boolean is(Store.Profile p) { return p != null && isAddress(p.url); }
 
-    static final class Cfg { Dimse.Node node; boolean move; int rxPort = 11112; String calling = "INSULA"; }
+    /** A classic DICOM address: dicom://… (plain) or dicoms://… (TLS). */
+    static boolean isAddress(String url) {
+        String u = url == null ? "" : url.trim().toLowerCase(java.util.Locale.ROOT);
+        return u.startsWith("dicom://") || u.startsWith("dicoms://");
+    }
+
+    static boolean isTls(Store.Profile p) { return p != null && p.url != null && p.url.trim().toLowerCase(java.util.Locale.ROOT).startsWith("dicoms://"); }
+
+    static final class Cfg { Dimse.Node node; boolean move, tls; int rxPort = 11112; String calling = "INSULA"; }
 
     static Cfg cfg(Store.Profile p) throws Dimse.DimseException {
-        String u = p.url.trim().substring(8);
+        boolean tls = isTls(p);
+        String u = p.url.trim().substring(tls ? 9 : 8);
         String query = "";
         int q = u.indexOf('?');
         if (q >= 0) { query = u.substring(q + 1); u = u.substring(0, q); }
         while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
         int at = u.indexOf('@');
-        if (at <= 0) throw new Dimse.DimseException("Write the address as dicom://PACS_AE@host:port, for example dicom://ORTHANC@192.168.1.10:4242.");
+        if (at <= 0) throw new Dimse.DimseException("Write the address as dicom://PACS_AE@host:port (or dicoms:// for TLS), for example dicom://ORTHANC@192.168.1.10:4242.");
         String ae = u.substring(0, at), hp = u.substring(at + 1);
         int colon = hp.lastIndexOf(':');
-        int port = 104;
+        if (hp.startsWith("[") && hp.indexOf(']') > colon) colon = -1;   // [IPv6] without a port
+        int port = tls ? Tls.DICOM_TLS_PORT : 104;
         String host = hp;
         if (colon > 0) { host = hp.substring(0, colon); try { port = Integer.parseInt(hp.substring(colon + 1)); } catch (NumberFormatException e) { throw new Dimse.DimseException("The port in " + p.url + " isn't a number."); } }
         Cfg c = new Cfg();
@@ -48,7 +59,13 @@ final class DimseLink {
             else if (k.equals("rxport")) { try { c.rxPort = Integer.parseInt(v); } catch (NumberFormatException ignored) { } }
         }
         if (ae.length() > 16 || c.calling.length() > 16) throw new Dimse.DimseException("AE titles are at most 16 characters.");
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
         c.node = new Dimse.Node(host, port, ae, c.calling);
+        c.tls = tls;
+        if (tls) {
+            try { c.node.tls = Tls.socketFactory(p); }
+            catch (Exception e) { throw new Dimse.DimseException("The profile's certificates can't be used: " + e.getMessage()); }
+        }
         return c;
     }
 
@@ -60,7 +77,7 @@ final class DimseLink {
             String extra = "";
             try { Dimse.findStudies(c.node, null, 1, null); extra = " Study search works."; }
             catch (Exception e) { extra = " Study search failed: " + e.getMessage(); }
-            return new String[]{p.url.trim(), "Connected (C-ECHO in " + ms + " ms)." + extra + (c.move ? " Retrieve by C-MOVE to " + c.calling + " on port " + c.rxPort + ": add this computer on the PACS with that AE title and port." : " Retrieve by C-GET.")};
+            return new String[]{p.url.trim(), "Connected" + (c.tls ? " securely over TLS" : "") + " (C-ECHO in " + ms + " ms)." + extra + (c.move ? " Retrieve by C-MOVE to " + c.calling + " on port " + c.rxPort + ": add this computer on the PACS with that AE title and port." : " Retrieve by C-GET.")};
         } catch (Exception e) { return new String[]{null, e.getMessage()}; }
     }
 
@@ -118,9 +135,18 @@ final class DimseLink {
             Dimse.Retrieve r;
             try {
                 if (c.move) {
-                    Dimse.Scp own = Receiver.running();
+                    // Over TLS the PACS connects back securely, so the always-on (plain) receiver can't take the images.
+                    Dimse.Scp own = c.tls ? null : Receiver.running();
                     Dimse.Scp scp = own;
-                    if (scp == null) { scp = new Dimse.Scp(c.calling, c.rxPort, tmp, sink, null); scp.start(); }
+                    if (scp == null) {
+                        scp = new Dimse.Scp(c.calling, c.rxPort, tmp, sink, null);
+                        if (c.tls) scp.tls = Tls.serverFactory(p);
+                        try { scp.start(); }
+                        catch (java.io.IOException e) {
+                            if (c.tls && Receiver.running() != null) throw new Dimse.DimseException("The receiver in Settings is using port " + c.rxPort + ". For C-MOVE over TLS, give this profile another rxport, or stop the receiver.");
+                            throw e;
+                        }
+                    }
                     else Receiver.divert(sink);
                     try { r = Dimse.move(c.node, studyUid, c.calling, prog, ctl); Thread.sleep(500); }
                     finally { if (own == null) scp.stop(); else Receiver.divert(null); }
@@ -128,7 +154,7 @@ final class DimseLink {
             } finally { watch.interrupt(); }
             l.progress(got[0], Math.max(got[0], r.completed + r.failed), bytes[0]);
             if (dl.cancel) return "Stopped.";
-            if (got[0] == 0) return "The PACS sent no images (" + r.message + ")" + (c.move ? ". Check that this computer is registered on the PACS as " + c.calling + " (port " + c.rxPort + ")." : ".");
+            if (got[0] == 0) return "The PACS sent no images (" + r.message + ")" + (c.move ? ". Check that this computer is registered on the PACS as " + c.calling + " (port " + c.rxPort + (c.tls ? ", TLS" : "") + ")." : ".");
             return r.failed > 0 ? r.failed + " images failed (" + r.message + ")." : null;
         } catch (Exception e) { return e.getMessage(); }
     }

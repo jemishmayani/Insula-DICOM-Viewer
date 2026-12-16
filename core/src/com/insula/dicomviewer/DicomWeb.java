@@ -43,29 +43,80 @@ public final class DicomWeb {
 
     static byte[] http(Store.Profile p, String url, String accept, String[] ctOut) throws Exception { return http(p, url, accept, ctOut, 15000); }
 
+    /**
+     * Prepares a request for the profile: its hospital certificates (Tls) and its sign-in (password, token, or the
+     * hospital sign-in's current access token, renewed when it has expired).
+     */
+    static void sign(HttpURLConnection c, Store.Profile p) throws Exception {
+        Tls.apply(c, p);
+        if ("basic".equals(p.auth) && !p.user.isEmpty()) {
+            String tok = B64.encode((p.user + ":" + p.secret).getBytes("UTF-8"));
+            c.setRequestProperty("Authorization", "Basic " + tok);
+        } else if ("bearer".equals(p.auth) && !p.secret.isEmpty()) {
+            c.setRequestProperty("Authorization", "Bearer " + p.secret.trim());
+        } else if ("oauth".equals(p.auth)) {
+            c.setRequestProperty("Authorization", "Bearer " + OAuth.accessToken(p));
+        }
+    }
+
+    static final String OAUTH_REFUSED = ": the server refused the hospital sign-in. Open the profile and tap Sign in again, or ask IT whether your account may use this server.";
+
+    /** Message for a refused request, worded for the profile's kind of sign-in. */
+    static String explain(int code, Store.Profile p) {
+        if ((code == 401 || code == 403) && OAuth.isOAuth(p)) return "HTTP " + code + OAUTH_REFUSED;
+        return explain(code);
+    }
+
+    /** Plain-language message for a failed secure connection to a DICOMweb server. */
+    static String sslMessage(javax.net.ssl.SSLException e, String host, Store.Profile p) {
+        String m = Tls.explain(e, host);
+        if (m.startsWith("The secure connection to")) m = "Secure connection failed (" + e.getMessage() + "). The server's certificate may be self-signed or expired: if the hospital uses its own certificate authority, add its CA certificate to the profile.";
+        return m;
+    }
+
+    /**
+     * A failed https request whose cause is the secure connection, in plain words; null if it isn't one. With TLS 1.3
+     * a server that refuses the client certificate often just closes the connection after the set-up, so the error
+     * arrives as a write or read failure rather than an SSLException.
+     */
+    static String secureFailure(java.io.IOException e, String url, Store.Profile p) {
+        String host;
+        try { URL u = new URL(url); if (!"https".equalsIgnoreCase(u.getProtocol())) return null; host = u.getHost(); }
+        catch (Exception x) { return null; }
+        for (Throwable t = e; t != null; t = t.getCause()) if (t instanceof javax.net.ssl.SSLException) return sslMessage((javax.net.ssl.SSLException) t, host, p);
+        if (e instanceof java.net.SocketException || e instanceof java.io.EOFException || String.valueOf(e.getMessage()).startsWith("Error writing request body"))
+            return "The server closed the secure connection. It may need a client certificate that it trusts: add the one the hospital's IT team gave you to the profile.";
+        return null;
+    }
+
     static byte[] http(Store.Profile p, String url, String accept, String[] ctOut, int timeout) throws Exception {
+        try { return http1(p, url, accept, ctOut, timeout); }
+        catch (HttpErr e) {
+            if (e.code != 401 || !OAuth.isOAuth(p)) throw e;
+            OAuth.invalidate(p);   // the access token may have been revoked early: renew it once and try again
+            return http1(p, url, accept, ctOut, timeout);
+        }
+    }
+
+    static byte[] http1(Store.Profile p, String url, String accept, String[] ctOut, int timeout) throws Exception {
         HttpURLConnection c;
         try { c = (HttpURLConnection) new URL(url).openConnection(); }
         catch (java.net.MalformedURLException e) { throw new Exception("The address isn't a valid URL."); }
         c.setConnectTimeout(timeout);
         c.setReadTimeout(Math.max(timeout, READ_MIN));
         c.setRequestProperty("Accept", accept);
-        if ("basic".equals(p.auth) && !p.user.isEmpty()) {
-            String tok = B64.encode((p.user + ":" + p.secret).getBytes("UTF-8"));
-            c.setRequestProperty("Authorization", "Basic " + tok);
-        } else if ("bearer".equals(p.auth) && !p.secret.isEmpty()) {
-            c.setRequestProperty("Authorization", "Bearer " + p.secret.trim());
-        }
+        sign(c, p);
         int code;
         try { code = c.getResponseCode(); }
         catch (java.net.UnknownHostException e) { throw new Exception("Can't find the server " + new URL(url).getHost() + ". Check the address and your internet connection. Hospital PACS servers are often reachable only on the hospital network or VPN."); }
         catch (java.net.SocketTimeoutException e) { throw new Exception("The server didn't answer in time. It may be reachable only on the hospital network or VPN."); }
-        catch (javax.net.ssl.SSLException e) { throw new Exception("Secure connection failed (" + e.getMessage() + "). The server's certificate may be self-signed or expired."); }
+        catch (javax.net.ssl.SSLException e) { throw new Exception(sslMessage(e, new URL(url).getHost(), p)); }
         catch (java.net.ConnectException e) { throw new Exception("Connection refused. Check the address and port."); }
+        catch (java.io.IOException e) { String m = secureFailure(e, url, p); if (m == null) throw e; throw new Exception(m); }
         if (code == 204) return new byte[0];
         if (code >= 400) {
             try { InputStream es = c.getErrorStream(); if (es != null) { Library.readAll(es); es.close(); } } catch (Exception ignored) { }
-            throw new HttpErr(code, explain(code));
+            throw new HttpErr(code, explain(code, p));
         }
         if (ctOut != null) ctOut[0] = c.getContentType();
         InputStream in = c.getInputStream();
@@ -112,7 +163,9 @@ public final class DicomWeb {
             first = e.getMessage();
         } catch (Exception e) {
             first = e.getMessage();
-            if (first != null && (first.startsWith("Can't find") || first.startsWith("Connection refused") || first.startsWith("The server didn't") || first.startsWith("Secure connection") || first.startsWith("The address isn't")))
+            if (first != null && (first.startsWith("Can't find") || first.startsWith("Connection refused") || first.startsWith("The server didn't") || first.startsWith("Secure connection")
+                    || first.startsWith("The server's certificate") || first.startsWith("The server refused this app") || first.startsWith("The address isn't")
+                    || first.startsWith("Not signed in") || first.startsWith("The sign-in") || first.startsWith("Couldn't read the sign-in") || first.startsWith("Enter the")))
                 return new String[]{null, first};
         }
         java.util.LinkedHashSet<String> cands = new java.util.LinkedHashSet<>();

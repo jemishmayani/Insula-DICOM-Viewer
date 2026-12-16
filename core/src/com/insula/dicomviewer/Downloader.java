@@ -52,22 +52,24 @@ final class Downloader {
     interface Sink { void part(byte[] data) throws IOException; }
 
     /** Opens a GET and throws DicomWeb.HttpErr for error statuses. Caller must close the stream (not disconnect) to keep the connection alive. */
-    static HttpURLConnection open(Store.Profile p, String url, String accept, int timeout) throws Exception {
+    static HttpURLConnection open(Store.Profile p, String url, String accept, int timeout) throws Exception { return open(p, url, accept, timeout, false); }
+
+    static HttpURLConnection open(Store.Profile p, String url, String accept, int timeout, boolean retried) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(timeout);
         c.setReadTimeout(Math.max(timeout, 90000));
         c.setRequestProperty("Accept", accept);
         c.setRequestProperty("Accept-Encoding", "identity");
-        if ("basic".equals(p.auth) && !p.user.isEmpty()) {
-            String tok = B64.encode((p.user + ":" + p.secret).getBytes("UTF-8"));
-            c.setRequestProperty("Authorization", "Basic " + tok);
-        } else if ("bearer".equals(p.auth) && !p.secret.isEmpty()) {
-            c.setRequestProperty("Authorization", "Bearer " + p.secret.trim());
-        }
-        int code = c.getResponseCode();
+        DicomWeb.sign(c, p);
+        int code;
+        try { code = c.getResponseCode(); }
+        catch (javax.net.ssl.SSLException e) { throw new Exception(DicomWeb.sslMessage(e, c.getURL().getHost(), p)); }
+        catch (java.net.SocketTimeoutException e) { throw e; }
+        catch (IOException e) { String m = DicomWeb.secureFailure(e, url, p); if (m == null) throw e; throw new Exception(m); }
         if (code >= 400) {
             try { InputStream e = c.getErrorStream(); if (e != null) { Library.readAll(e); e.close(); } } catch (Exception ignored) { }
-            throw new DicomWeb.HttpErr(code, DicomWeb.explain(code));
+            if (code == 401 && OAuth.isOAuth(p) && !retried) { OAuth.invalidate(p); return open(p, url, accept, timeout, true); }
+            throw new DicomWeb.HttpErr(code, DicomWeb.explain(code, p));
         }
         return c;
     }

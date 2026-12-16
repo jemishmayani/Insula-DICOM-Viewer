@@ -90,7 +90,11 @@ final class Backup {
             JSONObject j = new JSONObject();
             j.put("id", pr.id); j.put("name", pr.name); j.put("inst", pr.institution); j.put("url", pr.url);
             j.put("user", pr.user); j.put("auth", pr.auth);
-            if (key != null && !pr.secret.isEmpty()) j.put("secret", seal(pr.secret, key));
+            // A hospital sign-in is not copied: the refresh token belongs to this device, and the other one signs in itself.
+            if (key != null && !pr.secret.isEmpty() && !OAuth.isOAuth(pr)) j.put("secret", seal(pr.secret, key));
+            if (!pr.oauthIssuer.isEmpty()) { j.put("oIss", pr.oauthIssuer); j.put("oCli", pr.oauthClient); j.put("oScope", pr.oauthScope); }
+            if (!pr.tlsCa.isEmpty()) j.put("tlsCa", pr.tlsCa);
+            if (key != null && !pr.tlsKey.isEmpty()) { j.put("tlsKey", seal(pr.tlsKey, key)); j.put("tlsPass", seal(pr.tlsPass, key)); }
             pacs.put(j);
         }
         o.put("pacs", pacs);
@@ -152,6 +156,9 @@ final class Backup {
                 p.name = j.optString("name"); p.institution = j.optString("inst"); p.url = j.optString("url");
                 p.user = j.optString("user"); p.auth = j.optString("auth", "basic");
                 if (key != null && j.has("secret")) { p.secret = open(j.getString("secret"), key); secrets++; }
+                p.oauthIssuer = j.optString("oIss"); p.oauthClient = j.optString("oCli"); p.oauthScope = j.optString("oScope");
+                p.tlsCa = j.optString("tlsCa");
+                if (key != null && j.has("tlsKey")) { p.tlsKey = open(j.getString("tlsKey"), key); p.tlsPass = open(j.getString("tlsPass"), key); secrets++; }
                 np++;
             }
             Store.saveProfiles(c, mine);

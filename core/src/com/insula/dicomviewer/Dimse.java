@@ -28,7 +28,8 @@ import java.util.TreeMap;
  * Classic DICOM networking (PS3.7 DIMSE over the PS3.8 upper layer), for PACS that don't offer DICOMweb:
  * C-ECHO (verify), C-FIND (study search), C-MOVE (retrieve to an AE, usually this one), C-GET (retrieve over the same
  * connection, no firewall opening needed), C-STORE (send), and a Storage SCP that receives images (from C-MOVE or
- * from a modality). Plain TCP; no TLS. Everything here is blocking and meant to run off the UI thread.
+ * from a modality). Plain TCP, or TLS 1.2/1.3 when the node has a TLS socket factory (DICOM over TLS, PS3.15 Annex B;
+ * see Tls). Everything here is blocking and meant to run off the UI thread.
  */
 public final class Dimse {
     private Dimse() { }
@@ -59,8 +60,10 @@ public final class Dimse {
     public static final class Node {
         public String host, calledAe, callingAe = "INSULA";
         public int port = 104, timeoutMs = 20000;
+        /** TLS for this connection (dicoms://), or null for plain TCP. */
+        public javax.net.ssl.SSLSocketFactory tls;
         public Node(String host, int port, String calledAe, String callingAe) { this.host = host; this.port = port; this.calledAe = calledAe; if (callingAe != null && !callingAe.isEmpty()) this.callingAe = callingAe; }
-        public String toString() { return calledAe + "@" + host + ":" + port; }
+        public String toString() { return calledAe + "@" + host + ":" + port + (tls != null ? " (TLS)" : ""); }
     }
 
     public interface Progress { void update(int done, int total, String msg); }
@@ -109,9 +112,18 @@ public final class Dimse {
             }
             s.setSoTimeout(n.timeoutMs);
             s.setTcpNoDelay(true);
+            if (n.tls != null) s = Tls.wrap(s, n.host, n.port, n.tls);
             Assoc a = new Assoc(s);
             a.pcs.addAll(want);
-            a.request(n);
+            try { a.request(n); }
+            catch (DimseException e) { throw e; }
+            catch (IOException e) {
+                a.close();
+                // Over TLS 1.3 a server that refuses this app's certificate closes the connection only after the set-up.
+                if (n.tls != null) throw new DimseException(Tls.explainAfter(e, n.host));
+                if (e instanceof java.net.SocketTimeoutException) throw e;
+                throw new DimseException("The PACS closed the connection without answering (" + e.getMessage() + "). If it expects DICOM over TLS, write the address with dicoms://.");
+            }
             return a;
         }
 
@@ -774,10 +786,18 @@ public final class Dimse {
         volatile boolean running;
         public volatile int received;
 
+        /** Receive over TLS (and require the sender's certificate) when set before start(). */
+        javax.net.ssl.SSLServerSocketFactory tls;
+
         public Scp(String aeTitle, int port, File tmpDir, Sink sink, ScpListener l) { this.aeTitle = aeTitle; this.port = port; this.tmpDir = tmpDir; this.sink = sink; this.listener = l; }
 
         public void start() throws IOException {
-            server = new ServerSocket();
+            if (tls != null) {
+                javax.net.ssl.SSLServerSocket ss = (javax.net.ssl.SSLServerSocket) tls.createServerSocket();
+                ss.setNeedClientAuth(true);
+                Tls.protocols(ss);
+                server = ss;
+            } else server = new ServerSocket();
             server.setReuseAddress(true);
             try { server.bind(new InetSocketAddress(port)); }
             catch (IOException e) { throw new DimseException("Can't receive on port " + port + " (" + e.getMessage() + "). Another program may be using it; ports below 1024 need administrator rights on Mac and Linux."); }

@@ -110,8 +110,7 @@ final class Stow {
         c.setFixedLengthStreamingMode(total);
         c.setRequestProperty("Content-Type", "multipart/related; type=\"application/dicom\"; boundary=" + boundary);
         c.setRequestProperty("Accept", "application/dicom+json");
-        if ("basic".equals(p.auth) && !p.user.isEmpty()) c.setRequestProperty("Authorization", "Basic " + B64.encode((p.user + ":" + p.secret).getBytes("UTF-8")));
-        else if ("bearer".equals(p.auth) && !p.secret.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + p.secret.trim());
+        DicomWeb.sign(c, p);
         try {
             OutputStream out = c.getOutputStream();
             byte[] buf = new byte[1 << 16];
@@ -123,16 +122,21 @@ final class Stow {
             }
             out.write(end);
             out.close();
-        } catch (java.net.UnknownHostException e) { throw new Exception("Can't find the server " + new URL(p.base()).getHost() + ". Check the address and your connection; hospital PACS servers are often reachable only on the hospital network or VPN."); }
+        } catch (javax.net.ssl.SSLException e) { throw new Exception(DicomWeb.sslMessage(e, new URL(p.base()).getHost(), p)); }
+        catch (java.net.UnknownHostException e) { throw new Exception("Can't find the server " + new URL(p.base()).getHost() + ". Check the address and your connection; hospital PACS servers are often reachable only on the hospital network or VPN."); }
         catch (java.net.ConnectException e) { throw new Exception("Connection refused. Check the address and port."); }
         catch (java.net.SocketTimeoutException e) { throw new Exception("The server didn't answer in time."); }
-        int code = c.getResponseCode();
+        catch (java.io.IOException e) { String m = DicomWeb.secureFailure(e, p.base(), p); if (m == null) throw e; throw new Exception(m); }
+        int code;
+        try { code = c.getResponseCode(); }
+        catch (java.net.SocketTimeoutException e) { throw new Exception("The server didn't answer in time."); }
+        catch (java.io.IOException e) { String m = DicomWeb.secureFailure(e, p.base(), p); if (m == null) throw e; throw new Exception(m); }
         byte[] body;
         InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
         body = in == null ? new byte[0] : Library.readAll(in);
         if (in != null) in.close();
         int[] counts = parse(body, batch.size(), code);
-        if (code >= 400 && code != 409) throw new DicomWeb.HttpErr(code, code == 400 ? "HTTP 400: the server rejected the images." : DicomWeb.explain(code));
+        if (code >= 400 && code != 409) { if (code == 401) OAuth.invalidate(p); throw new DicomWeb.HttpErr(code, code == 400 ? "HTTP 400: the server rejected the images." : DicomWeb.explain(code, p)); }
         return counts;
     }
 

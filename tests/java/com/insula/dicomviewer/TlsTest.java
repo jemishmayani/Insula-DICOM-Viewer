@@ -96,7 +96,7 @@ public class TlsTest {
         File rx = new File(work, "tls-rx"); rx.mkdirs();
         Dimse.Scp scp = new Dimse.Scp("INSULA", myPort, rx, new Dimse.Sink() { public boolean store(File f) { got.add(f); return true; } }, null);
         scp.tls = Tls.serverFactory(serverSide);
-        scp.start();
+        startWhenFree(scp);
         try {
             Store.Profile me = profile("dicoms://INSULA@localhost:" + myPort, "client", true);
             check(DimseLink.probe(me)[1].contains("securely over TLS"), "this app's TLS receiver answers C-ECHO from a trusted client");
@@ -113,14 +113,14 @@ public class TlsTest {
         Store.Profile wrongSide = profile("dicoms://INSULA@127.0.0.1:" + myPort, "other", true);
         Dimse.Scp named = new Dimse.Scp("INSULA", myPort, rx, new Dimse.Sink() { public boolean store(File f) { return true; } }, null);
         named.tls = Tls.serverFactory(wrongSide);   // certificate for pacs.example.org, reached as 127.0.0.1
-        named.start();
+        startWhenFree(named);
         try {
             m = probeMsg(profile("dicoms://INSULA@127.0.0.1:" + myPort, "client", true));
             check(m.contains("pacs.example.org") && m.contains("doesn't match"), "a server certificate for another name: " + m);
         } finally { named.stop(); }
 
         Dimse.Scp plainScp = new Dimse.Scp("INSULA", myPort, rx, new Dimse.Sink() { public boolean store(File f) { return true; } }, null);
-        plainScp.start();
+        startWhenFree(plainScp);
         try {
             m = probeMsg(profile("dicoms://INSULA@127.0.0.1:" + myPort, "client", true));
             check(!m.startsWith("Connected") && (m.contains("TLS") || m.contains("secure")), "dicoms:// to a plain DICOM port: " + m);
@@ -147,6 +147,15 @@ public class TlsTest {
     }
 
     static boolean nameOk(String host, X509Certificate c) { try { Tls.checkHost(host, c); return true; } catch (Exception e) { return false; } }
+
+    /** Java closes a listening socket only once its accept thread wakes, so the port a receiver just stopped on
+     *  can stay taken for a moment. Retry for up to 3 s before calling the port busy. */
+    static void startWhenFree(Dimse.Scp scp) throws Exception {
+        for (int i = 0; ; i++) {
+            try { scp.start(); return; }
+            catch (Dimse.DimseException e) { if (i >= 30) throw e; Thread.sleep(100); }
+        }
+    }
 
     static String probeMsg(Store.Profile p) { String[] r = DimseLink.probe(p); return String.valueOf(r[1]); }
 }

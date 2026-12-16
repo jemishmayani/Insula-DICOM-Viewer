@@ -221,6 +221,21 @@ History: in 1.20.0 a vertebra could be missed on a coronary CTA (two levels labe
 
 Limits: four scans is far too few to know the error rate; the short 11th and 12th ribs are sometimes missed; transitional anatomy and extra or missing ribs shift the count; partial spines without ribs, sacrum, or carina are marked "?" or not numbered. Labels are assistive, marked Beta, and can be moved up or down a level.
 
+**Spine labels against known truth** (`tests/run_spine_validation.sh`). Fourteen synthetic trunk CT scans with known vertebrae (cortex, marrow, discs, canal, arches, ribs, sacrum, iliac wings, lungs, trachea and carina, noise): a whole spine; 13 and 11 rib-bearing vertebrae; six lumbar vertebrae (with and without the sacrum); a 25 mm sideways curve; strong kyphosis; a narrow field of view; a chest-only scan cut through T2 and T11; T8–L3; T9 to the sacrum; L1 to the sacrum with and without iliac wings. Before these fixes, 7 of the 16 checks passed; now all 16 do:
+
+| Case | Before | Now |
+|---|---|---|
+| T8–L3, and T9 to the sacrum | Numbered 3 to 5 levels too high: two lung edges cut by the search window were taken for the main bronchi just below the carina | Every level right, from the last rib (T12) |
+| L1 to the sacrum, with iliac wings | Not numbered (V1–V5): the iliac wings were measured as part of the width of L5 and the sacrum, so the sacrum did not stand out | Every level right, from the sacrum (width now measured on the bone joined to the body only) |
+| Six lumbar vertebrae | Two levels named S (L6 taken for the sacrum), no warning | L1–L6 then S, with a note that the vertebra above the sacrum is L6 |
+| 11 rib-bearing vertebrae | No warning (a note was given only for more than 12) | Note that 11 rib-bearing vertebrae were found |
+| Chest-only scan ending mid-T11 | A partial last level without visible ribs was taken for L1 | Partial levels at the edges of the scan are not used as rib-free; numbered from the carina, every level right |
+| Whole spine, curve, kyphosis, narrow field, 13 ribs | Right | Right (the top vertebra, cut by the edge of the scan, is not labelled) |
+
+When a scan reaches neither T1, the carina, nor a lumbar vertebra other than L5 above the sacrum, 11 or 13 pairs of ribs cannot be told from 12: the lumbar names are right (counted up from the sacrum), the thoracic names above them are one level off. This is a limit of the scan, not something the app can detect.
+
+The same script runs on VerSe (public CT scans with expert vertebra labels, CC BY-SA 4.0; Sekuboyina et al. 2021) through the manual GitHub job *Spine label accuracy (VerSe)*, and reports accuracy per level and per case type (transitional anatomy, sideways curve, partial field of view). The scans are downloaded on the job's runner and never stored in the repository.
+
 **MPR in the viewer.** Reformatted planes report patient positions, so reference lines, triangulation, and spine labels work across them (checked on the aneurysm CTA: axial, coronal, and sagittal reference lines meet at the same point).
 
 

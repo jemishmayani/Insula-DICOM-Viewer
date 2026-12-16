@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **Spine labels: fixes found by a new test with synthetic scans of known anatomy.** A scan from the lower chest down (for example T8 to L3, or T9 to the sacrum) was numbered 3 to 5 levels too high, because two lung edges at the top of the scan were taken for the main bronchi; edges cut by the search window are no longer used, and the last rib wins when the two disagree, with a note to check the count. A lumbar scan with iliac wings beside the sacrum is now numbered from the sacrum. With six lumbar vertebrae, L6 is no longer named S, and a note says the vertebra above the sacrum is L6. A note now also appears when 11 rib-bearing vertebrae are found (it appeared only for more than 12). A partial level cut by the top or bottom of the scan is no longer taken for the first rib-free vertebra
+- New test `tests/run_spine_validation.sh`, and a manual GitHub job that measures the labels on VerSe public CT scans with expert labels
+
 ## 1.20.2
 - **Computer, Linux: the interface follows the desktop's display scaling.** Insula reads KDE Plasma, GNOME (and other GTK desktops), Hyprland, Xft.dpi, GDK_SCALE and QT_SCALE_FACTOR before its windows open, so it is no longer tiny on high-resolution screens and no environment variables are needed. Java on Linux scales by whole numbers only, so 150% and 175% show at 200%
 - **Settings › Viewer › Interface size** (all computers): automatic, or a size of your choice (on Linux 100%, 200% or 300%). About › This copy shows the size in use and where it came from

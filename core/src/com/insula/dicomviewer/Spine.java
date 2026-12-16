@@ -54,6 +54,8 @@ final class Spine {
         List<Integer> dbgDiscs;
         /** Moves every name by whole levels (the viewer's "up one / down one"). */
         int shift, anchorLevel = -1, anchorOrd;
+        /** The level found to be the sacrum (much wider than the vertebra above it), or -1. Only it is named S. */
+        int sacrumLevel = -1;
     }
 
     interface Progress { void update(String msg, int pct); }
@@ -81,9 +83,15 @@ final class Spine {
     /** Names every level from an anchor: level index li gets ORDER[oi], the rest follow. */
     static void name(Result r, int li, int oi) {
         r.anchorLevel = li; r.anchorOrd = oi;
+        int sIdx = ORDER.length - 1;
         for (int i = 0; i < r.levels.size(); i++) {
             int o = oi + (i - li) + r.shift;
-            r.levels.get(i).name = (o < 0 ? "C?" : o >= ORDER.length ? "S" : ORDER[o]) + (r.uncertain ? "?" : "");
+            String n;
+            if (i == r.sacrumLevel) n = "S";                          // found as the sacrum by its shape, whatever the count
+            else if (o < 0) n = "C?";
+            else if (o >= sIdx && r.sacrumLevel >= 0) n = "L" + (o - ordinal("L1") + 1);   // a sixth lumbar vertebra above the sacrum, not "S"
+            else n = o >= sIdx ? "S" : ORDER[o];
+            r.levels.get(i).name = n + (r.uncertain ? "?" : "");
         }
         for (Rib b : r.ribs) {
             String vn = r.levels.get(b.level).name;
@@ -779,12 +787,22 @@ final class Spine {
         // vertebra may belong to the one above (that would push T12 down a level).
         for (int i = 1; i + 1 < n; i++)
             if (!r.levels.get(i).ribs && r.levels.get(i - 1).ribs && r.levels.get(i + 1).ribs && farRibs(v, segs.get(i), cx, by)) r.levels.get(i).ribs = true;
+        // A level cut by the top or bottom of the scan may have its ribs outside it, so it is no evidence of a
+        // rib-free vertebra (a chest scan ending halfway down T11 once gave a "last rib" at T10).
+        int edge = Math.max(1, (int) Math.round(3 / v.sx));
+        boolean[] free = new boolean[n];
+        for (int i = 0; i < n; i++) free[i] = !r.levels.get(i).ribs && segs.get(i)[1] < v.nz - 1 - edge && segs.get(i)[0] > edge;
+        // a sacrum (much wider bone at body level) at the bottom: it alone is named S
+        if (n > 1) {
+            double wLast = width(v, r.levels.get(n - 1)), wPrev = width(v, r.levels.get(n - 2));
+            if (wLast > 90 && wLast > 1.4 * wPrev) r.sacrumLevel = n - 1;
+        }
         int top = -1;
         for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) { top = i; break; }
         if (top >= 0) {
             // the uppermost change from ribs to no ribs is T12/L1 (iliac wings low down can look like ribs)
             int t12 = -1;
-            for (int i = top; i + 1 < n; i++) if (r.levels.get(i).ribs && !r.levels.get(i + 1).ribs && (i + 2 >= n || !r.levels.get(i + 2).ribs)) { t12 = i; break; }
+            for (int i = top; i + 1 < n; i++) if (r.levels.get(i).ribs && free[i + 1] && (i + 2 >= n || !r.levels.get(i + 2).ribs)) { t12 = i; break; }
             int bot = -1;
             for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) bot = i;
             // Rib tracing can miss the short 11th and 12th ribs, or take a clavicle for a first rib, so each
@@ -793,7 +811,7 @@ final class Spine {
             double target = ordinal("T4") + 0.5;
             List<Object[]> cands = new ArrayList<>();             // {level, ordinal, text}
             if (t12 >= 0) cands.add(new Object[]{t12, ordinal("T12"), "Last rib-bearing vertebra above ones without ribs: T12."});
-            if (top > 0) cands.add(new Object[]{top, ordinal("T1"), "First rib-bearing vertebra below one without ribs (C7): T1."});
+            if (top > 0 && free[top - 1]) cands.add(new Object[]{top, ordinal("T1"), "First rib-bearing vertebra below one without ribs (C7): T1."});
             Object[] pick = null;
             double off = Double.NaN;
             for (Object[] c : cands) {
@@ -803,6 +821,11 @@ final class Spine {
             if (pick != null && (Double.isNaN(carPos) || off <= 1.6)) {
                 name(r, (Integer) pick[0], (Integer) pick[1]);
                 r.anchor = (String) pick[2] + (Double.isNaN(carPos) ? "" : " The tracheal carina agrees.");
+            } else if (pick != null && r.carinaAbove) {
+                // Air tubes in the first slices are weaker evidence than a change from ribs to none: the carina
+                // above the scan is only seen as two tubes at its edge, so here it checks the ribs but doesn't overrule them.
+                name(r, (Integer) pick[0], (Integer) pick[1]);
+                r.anchor = (String) pick[2] + " Two air tubes at the top of the scan looked like the main bronchi just below the carina, but they don't fit this count, so they were not used. Check the count.";
             } else if (!Double.isNaN(carPos)) {
                 int li = (int) Math.max(0, Math.min(n - 1, Math.round(carPos)));
                 // the carina at the T4/T5 disc: the level holding it is T4 if it's in its lower half, else T5
@@ -811,16 +834,33 @@ final class Spine {
             } else { r.uncertain = true; name(r, bot, ordinal("T12")); r.anchor = "Every vertebra in the scan carries ribs and neither the first rib, the last rib, nor the carina is in it, so the numbers are a guess (marked ?)."; }
             int count = 0;
             for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) count++;
-            if (t12 >= 0 && top > 0 && count > 12)
-                r.note = count + " rib-bearing vertebrae were found instead of 12 (an extra or missing rib, a transitional vertebra, or a rib that wasn't detected). Check the numbering.";
+            List<String> notes = new ArrayList<>();
+            if (t12 >= 0 && top > 0 && free[top - 1] && count != 12)
+                notes.add(count + " rib-bearing vertebrae were found instead of 12 (an extra or missing rib, a transitional vertebra, or a rib that wasn't detected). Check the numbering.");
+            lumbarCheck(r, t12, notes);
+            r.note = String.join(" ", notes);
             return;
         }
-        // no ribs: a sacrum (much wider bone at body level) at the bottom makes the one above L5
-        int last = n - 1;
-        double wLast = width(v, r.levels.get(last)), wPrev = n > 1 ? width(v, r.levels.get(last - 1)) : 0;
-        if (n > 1 && wLast > 90 && wLast > 1.4 * wPrev) { name(r, last - 1, ordinal("L5")); r.levels.get(last).name = "S"; r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5."; return; }
+        // no ribs: a sacrum at the bottom makes the one above L5
+        if (r.sacrumLevel >= 1) { name(r, r.sacrumLevel - 1, ordinal("L5")); r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5."; return; }
         for (int i = 0; i < n; i++) r.levels.get(i).name = "V" + (i + 1);
         r.anchor = "No ribs or sacrum in the scan, so the vertebrae couldn't be numbered (shown as V1, V2… from the top).";
+    }
+
+    /**
+     * With the sacrum in the scan, the vertebra just above it is normally L5. When the numbering from the ribs or the
+     * carina gives it another name, or there aren't 5 rib-free vertebrae between the last rib and the sacrum, the
+     * lumbar count is in doubt (a sixth lumbar vertebra, a sacralized L5, 11 or 13 pairs of ribs, or a missed short
+     * rib). Lumbar levels are where a wrong count matters most for surgery, so the note says so plainly.
+     */
+    static void lumbarCheck(Result r, int t12, List<String> notes) {
+        int sl = r.sacrumLevel;
+        if (sl < 1) return;
+        String above = r.levels.get(sl - 1).name.replace("?", "");
+        int free = t12 >= 0 ? sl - t12 - 1 : -1;
+        if (!above.equals("L5") || (free >= 0 && free != 5))
+            notes.add("The vertebra above the sacrum is labelled " + above + ", not L5" + (free >= 0 && free != 5 ? ", and " + free + " vertebrae without ribs lie between the last rib-bearing one and the sacrum instead of 5" : "")
+                    + " (a transitional vertebra, 11 or 13 pairs of ribs, or a rib that wasn't detected). Counting up from the sacrum would name the lumbar levels differently: check the count before naming a lumbar level.");
     }
 
     /**
@@ -915,7 +955,8 @@ final class Spine {
                     int[] nb = {yy - 1, yy + 1, yy - nx, yy + nx};
                     for (int z : nb) if (z >= 0 && z < sxy && lab[z] == -1 && Math.abs(z % nx - yi) <= 1) { lab[z] = id; stack[sp++] = z; }
                 }
-                comps.add(new int[]{id, cnt, ov, mxI - mnI + 1, mxJ - mnJ + 1, (int) (sI / cnt), (int) (sJ / cnt)});
+                boolean cut = mnI == i0 || mxI == i1 || mnJ == j0 || mxJ == j1;   // runs out of the search window: lung, not a bronchus
+                comps.add(new int[]{id, cnt, ov, mxI - mnI + 1, mxJ - mnJ + 1, (int) (sI / cnt), (int) (sJ / cnt), cut ? 1 : 0});
             }
             if (k >= v.nz - 1 - Math.max(1, (int) Math.round(3 / s)) && splitAtTop(comps, ic, px2, s)) {
                 // the scan starts below the carina: both main bronchi are already there, one each side
@@ -969,12 +1010,18 @@ final class Spine {
         return -1;
     }
 
-    /** Two bronchus-sized air tubes, one each side of the midline (5–35 mm out), and nothing tracheal between them. */
+    /**
+     * Two bronchus-sized air tubes, one each side of the midline (5–35 mm out), and nothing tracheal between them.
+     * A tube lies wholly inside the search window and is roundish (an oblique bronchus is at most about 3 times as
+     * long as it is wide): lung reaching into the window from the side is cut by its edge, and in the lower chest
+     * those cut pieces once passed for the two main bronchi, so a scan starting at T9 was numbered from a carina.
+     */
     static boolean splitAtTop(List<int[]> comps, int ic, double px2, double s) {
         boolean left = false, right = false;
         for (int[] c : comps) {
             double area = c[1] * px2, dx = (c[5] - ic) * s;
-            if (area < 30 || area > 400) continue;
+            if (area < 30 || area > 400 || c[7] != 0) continue;
+            if (Math.max(c[3], c[4]) > 3.0 * Math.min(c[3], c[4])) continue;
             if (Math.abs(dx) < 5) return false;
             if (Math.abs(dx) > 35) continue;
             if (dx > 0) left = true; else right = true;
@@ -1195,17 +1242,34 @@ final class Spine {
 
     static double maxIn(double[] a, int lo, int hi) { double m = -1e9; for (int k = Math.max(0, lo); k <= Math.min(a.length - 1, hi); k++) m = Math.max(m, a[k]); return m; }
 
-    /** Width (mm) of the bone across the body centre row at a level's middle. */
+    /**
+     * Width (mm) of the bone at a level's middle, along rows through the body centre: the run of bone that the body
+     * belongs to, gaps of up to 2 mm bridged. The sacrum's alae carry on from its body; beside L5 the iliac wings are
+     * separate bones (across the sacroiliac joints and soft tissue), so they don't make L5 look as wide as a sacrum.
+     */
     static double width(Vol3D v, Level lv) {
         int i0 = (int) Math.round((lv.c[0] - v.origin[0]) / v.sx), j0 = (int) Math.round((lv.c[1] - v.origin[1]) / v.sy), k = (int) Math.round((lv.c[2] - v.origin[2]) / v.sz);
-        if (k < 0 || k >= v.nz || j0 < 0 || j0 >= v.ny) return 0;
-        int lo = i0, hi = i0;
+        if (k < 0 || k >= v.nz || j0 < 0 || j0 >= v.ny || i0 < 0 || i0 >= v.nx) return 0;
+        int gap = Math.max(1, (int) Math.round(2 / v.sx));
+        double best = 0;
         for (int dj = -3; dj <= 3; dj++) {
             int j = j0 + dj;
             if (j < 0 || j >= v.ny) continue;
-            for (int i = 0; i < v.nx; i++) if (bone(v.labels[v.idx(i, j, k)])) { lo = Math.min(lo, i); hi = Math.max(hi, i); }
+            int lo = -1, hi = -1;
+            for (int dir = -1; dir <= 1; dir += 2) {
+                int last = -1, miss = 0;
+                for (int t = 0; t < v.nx; t++) {
+                    int i = i0 + dir * t;
+                    if (i < 0 || i >= v.nx) break;
+                    if (bone(v.labels[v.idx(i, j, k)])) { last = i; miss = 0; }
+                    else if (last >= 0 && ++miss > gap) break;
+                    else if (last < 0 && t * v.sx > 25) break;   // the row must meet bone within the body (marrow can be below bone level)
+                }
+                if (dir < 0) lo = last; else hi = last;
+            }
+            if (lo >= 0 && hi >= 0) best = Math.max(best, (hi - lo + 1) * v.sx);
         }
-        return (hi - lo) * v.sx;
+        return best;
     }
 
     // ---------------- track helpers ----------------

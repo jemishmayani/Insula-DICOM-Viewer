@@ -29,16 +29,20 @@ public class DicomDirTest {
         for (File f : written) {
             Dicom.DataSet ds = Dicom.parse(Library.readFile(f));
             String pn = ds.str(0x00100010);
-            if (!pn.isEmpty() && !pn.equals("ANONYMOUS")) named++;
+            if (!pn.isEmpty() && !pn.startsWith("ANONYMOUS")) named++;   // one pseudonym per patient: ANONYMOUS, ANONYMOUS^2 ...
         }
         byte[] dir = Library.readFile(new File(anon, "DICOMDIR"));
         boolean dirClean = true;
         for (File f : files) {
-            String pn = Dicom.parse(Library.readFile(f)).str(0x00100010);
-            if (pn.length() >= 4 && new String(dir, "ISO-8859-1").contains(pn)) dirClean = false;
+            Dicom.DataSet src = Dicom.parse(Library.readFile(f));
+            String pn = src.str(0x00100010);
+            String d = new String(dir, "ISO-8859-1");
+            if (pn.length() >= 4 && d.contains(pn)) dirClean = false;
+            String study = src.str(0x0020000D).trim();   // study UIDs are replaced too (DICOM PS3.15 Annex E)
+            if (study.length() > 8 && d.contains(study)) dirClean = false;
         }
         boolean ok = na == n && written.size() == n && named == 0 && dirClean;
-        System.out.println("   " + (ok ? "PASS" : "FAIL") + " anonymized file-set: " + na + " files, " + named + " still named, DICOMDIR " + (dirClean ? "without" : "WITH") + " patient names");
+        System.out.println("   " + (ok ? "PASS" : "FAIL") + " anonymized file-set: " + na + " files, " + named + " still named, DICOMDIR " + (dirClean ? "without" : "WITH") + " patient names or original study UIDs");
         if (!ok) System.exit(1);
     }
 

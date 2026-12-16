@@ -40,7 +40,7 @@ public final class DicomDir {
     /** Copies files (one study set) into dir and writes dir/DICOMDIR. Returns the number of images written. */
     public static int write(List<File> files, File dir, String fileSetId, Progress prog) throws Exception { return write(files, dir, fileSetId, prog, false); }
 
-    /** As write; with anonymize, every image has names, IDs, dates of birth and other identifiers removed first (as the anonymized ZIP). */
+    /** As write; with anonymize, every image is de-identified first, as for the anonymized ZIP (one session, so UIDs stay consistent). */
     public static int write(List<File> files, File dir, String fileSetId, Progress prog, boolean anonymize) throws Exception {
         File root = new File(dir, "DICOM");
         root.mkdirs();
@@ -48,13 +48,16 @@ public final class DicomDir {
         Map<String, String> patDir = new LinkedHashMap<>(), stuDir = new LinkedHashMap<>(), serDir = new LinkedHashMap<>();
         Map<String, Integer> imgCount = new LinkedHashMap<>();
         int n = 0, i = 0;
+        Anonymizer.Session anon = anonymize ? new Anonymizer.Session() : null;
         for (File f : files) {
             i++;
             byte[] data = Library.readFile(f);
             Dicom.DataSet ds;
-            try { ds = Dicom.parse(data); } catch (Exception e) { continue; }
+            try {
+                if (anon != null) data = anon.apply(data);
+                ds = Dicom.parse(data);
+            } catch (Exception e) { continue; }
             if (ds.deflated) continue;
-            if (anonymize) { Anonymizer.scrub(ds); ds = Dicom.parse(data); }
             String pid = ds.str(0x00100020), pname = ds.str(0x00100010), stu = ds.str(0x0020000D), ser = ds.str(0x0020000E);
             String sop = ds.str(0x00080018), cls = ds.str(0x00080016);
             if (stu.isEmpty() || ser.isEmpty() || sop.isEmpty()) continue;

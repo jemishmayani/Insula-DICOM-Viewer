@@ -58,9 +58,7 @@ public class VrtStoreTest {
         check("a state opens at a different quality tier", Seg.classCount(low, Seg.ORGAN) > 1000, low.nx + "x" + low.ny + "x" + low.nz);
 
         // Anonymized copy keeps the state block but scrubs the name
-        Dicom.DataSet ad = Dicom.parse(Library.readFile(saved.get(0).info.file));
-        Anonymizer.scrub(ad);
-        ad = Dicom.parse(ad.buf);
+        Dicom.DataSet ad = Dicom.parse(new Anonymizer.Session().apply(Library.readFile(saved.get(0).info.file)));
         byte[] js = VrtStore.element(ad, VrtStore.T_JSON);
         check("anonymized copy keeps the 3D state", js != null && new String(js, "UTF-8").contains("Skull hidden") && VrtStore.CREATOR.equals(ad.str(VrtStore.T_CREATOR).trim()), "");
         check("anonymized copy has no patient name", !ad.str(0x00100010).contains("DEMO"), ad.str(0x00100010));

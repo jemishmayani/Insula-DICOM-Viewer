@@ -38,21 +38,24 @@ public class BackupTest { static int fails=0; static void check(String n, boolea
   byte[] dcm=Library.readFile(new File(T+"CT_small.dcm"));
   Dicom.DataSet ds=Dicom.parse(dcm.clone()); String sop=ds.getString(0x00080018);
   // anonymize as the exporter does
-  byte[] anon=dcm.clone(); Dicom.DataSet ad=Dicom.parse(anon); Anonymizer.scrub(ad);
+  Anonymizer.Session sess=new Anonymizer.Session();
+  byte[] anon=sess.apply(dcm.clone());
   ByteArrayOutputStream bo=new ByteArrayOutputStream(); ZipOutputStream z=new ZipOutputStream(bo);
   z.putNextEntry(new ZipEntry("dicom/study1/00001.dcm")); z.write(anon); z.closeEntry();
   JSONObject man=new JSONObject(); man.put("type","insula-studyset"); man.put("name","Teaching set");
   JSONObject an=new JSONObject(); JSONArray arrj=new JSONArray(); JSONObject m1=new JSONObject(); m1.put("t",4); m1.put("p",new JSONArray(new double[]{1,2,3,4})); arrj.put(m1); an.put(sop+"#0",arrj); man.put("annotations",an);
+  Backup.remapManifest(man, sess);
   z.putNextEntry(new ZipEntry(Backup.SET_MANIFEST)); z.write(man.toString().getBytes("UTF-8")); z.closeEntry(); z.close();
   int[] st=new int[3]; List<byte[]> mf=new ArrayList<>();
   Library.importStream(new ByteArrayInputStream(bo.toByteArray()),st,null,mf);
   check("study set import: DICOM imported", st[0]==1, "imported="+st[0]+" skipped="+st[1]);
   check("study set import: manifest found", mf.size()==1 && new JSONObject(new String(mf.get(0),"UTF-8")).optString("name").equals("Teaching set"), "");
-  Library.ImageInfo got=Library.bySop.get(sop);
-  check("anonymized copy keeps SOP UID (marks still match)", got!=null, "sop="+sop);
+  String nsop=sess.uid(sop);
+  Library.ImageInfo got=Library.bySop.get(nsop);
+  check("anonymized copy gets a new SOP UID", got!=null && !nsop.equals(sop) && Library.bySop.get(sop)==null, "sop="+nsop);
   check("anonymized copy has no patient name", got!=null && got.patientName.equals("ANONYMOUS"), got==null?"":got.patientName);
   AnnStore.merge(new JSONObject(new String(mf.get(0),"UTF-8")),false);
-  check("manifest measurements attach to the imported image", AnnStore.list(sop+"#0").size()==1, "");
+  check("manifest measurements attach to the imported image (keys follow the new UID)", AnnStore.list(nsop+"#0").size()==1, "");
   System.out.println(fails==0?"ALL PASSED":fails+" FAILED");
   if (fails > 0) System.exit(1);
  }}

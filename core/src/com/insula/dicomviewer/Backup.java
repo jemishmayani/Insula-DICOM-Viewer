@@ -176,26 +176,32 @@ final class Backup {
         JSONArray list = new JSONArray();
         int n = 0, total = 0;
         for (Library.Study s : studies) total += s.imageCount();
+        Anonymizer.Session sess = anon ? new Anonymizer.Session() : null;
         try {
             int si = 0;
             for (Library.Study s : studies) {
                 si++;
                 uids.add(s.uid);
                 JSONObject js = new JSONObject();
-                js.put("uid", s.uid);
-                js.put("date", s.date);
-                js.put("description", s.desc);
                 js.put("modalities", s.modalities());
-                if (!anon) { js.put("patient", s.patientName); js.put("source", Store.source(c, s.uid)); }
+                if (anon) {
+                    // The manifest is de-identified like the files: new UIDs, shifted date, no description.
+                    js.put("uid", sess.uid(s.uid));
+                    String d = s.date == null ? "" : sess.shiftDate(s.date);
+                    if (!d.isEmpty()) js.put("date", d);
+                } else {
+                    js.put("uid", s.uid);
+                    js.put("date", s.date);
+                    js.put("description", s.desc);
+                    js.put("patient", s.patientName);
+                    js.put("source", Store.source(c, s.uid));
+                }
                 list.put(js);
                 for (Library.Series se : s.series) {
                     for (Library.ImageInfo im : se.images) {
                         byte[] d = Library.readFile(im.file);
                         if (anon) {
-                            Dicom.DataSet ds;
-                            try { ds = Dicom.parse(d); } catch (Exception e) { continue; }
-                            if (ds.deflated) continue;
-                            Anonymizer.scrub(ds);
+                            try { d = sess.apply(d); } catch (Exception e) { continue; }
                         }
                         z.putNextEntry(new ZipEntry("dicom/study" + si + "/" + String.format(java.util.Locale.ROOT, "%05d", ++n) + ".dcm"));
                         z.write(d);
@@ -206,6 +212,7 @@ final class Backup {
                 }
             }
             JSONObject m = AnnStore.toJson(sops);
+            if (anon) remapManifest(m, sess);
             m.put("type", "insula-studyset");
             m.put("version", 1);
             m.put("name", name);
@@ -215,7 +222,7 @@ final class Backup {
             JSONObject albums = new JSONObject();
             for (Map.Entry<String, List<String>> e : Store.albums(c).entrySet()) {
                 JSONArray a = new JSONArray();
-                for (String u : e.getValue()) if (uids.contains(u)) a.put(u);
+                for (String u : e.getValue()) if (uids.contains(u)) a.put(anon ? sess.uid(u) : u);
                 if (a.length() > 0) albums.put(e.getKey(), a);
             }
             m.put("albums", albums);
@@ -224,6 +231,28 @@ final class Backup {
             z.closeEntry();
         } finally { z.close(); }
         return n;
+    }
+
+    /** Measurements and key images are keyed "SOP Instance UID#frame": rewrite the keys with the de-identified UIDs. */
+    static void remapManifest(JSONObject m, Anonymizer.Session sess) throws Exception {
+        JSONObject a = m.optJSONObject("annotations");
+        if (a != null) {
+            JSONObject b = new JSONObject();
+            Iterator<String> it = a.keys();
+            while (it.hasNext()) { String k = it.next(); b.put(remapKey(k, sess), a.get(k)); }
+            m.put("annotations", b);
+        }
+        JSONArray k = m.optJSONArray("keys");
+        if (k != null) {
+            JSONArray b = new JSONArray();
+            for (int i = 0; i < k.length(); i++) b.put(remapKey(k.getString(i), sess));
+            m.put("keys", b);
+        }
+    }
+
+    static String remapKey(String key, Anonymizer.Session sess) {
+        int i = key.lastIndexOf('#');
+        return i < 0 ? sess.uid(key) : sess.uid(key.substring(0, i)) + key.substring(i);
     }
 
     /** Applies a study-set manifest after its DICOM files were imported. Returns a summary. */

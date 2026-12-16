@@ -838,7 +838,9 @@ final class Spine {
             if (t12 >= 0 && top > 0 && free[top - 1] && count != 12)
                 notes.add(count + " rib-bearing vertebrae were found instead of 12 (an extra or missing rib, a transitional vertebra, or a rib that wasn't detected). Check the numbering.");
             lumbarCheck(r, t12, notes);
-            r.note = String.join(" ", notes);
+            StringBuilder sb = new StringBuilder();               // not String.join: the phone app builds against Android 6 (API 23)
+            for (String t : notes) sb.append(sb.length() > 0 ? " " : "").append(t);
+            r.note = sb.toString();
             return;
         }
         // no ribs: a sacrum at the bottom makes the one above L5

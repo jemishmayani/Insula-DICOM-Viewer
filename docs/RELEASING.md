@@ -30,7 +30,7 @@ There are two ways. Both run the full test suite before anything is published, a
 2. Commit the APK to the `release-binaries` branch as `InsulaDICOMViewer-v<version>.apk`, with optional release notes in `notes/v<version>.md`.
 3. Push the tag, for example `git tag v1.6.0 && git push origin v1.6.0`.
 
-The `publish-prebuilt` job checks that the APK is signed with the certificate in `.github/release-signing-cert.sha256` and that its version matches the tag. It then creates the release with the notes and the APK's SHA-256 checksum.
+The `publish-prebuilt` job checks that the APK is signed with the certificate in `.github/release-signing-cert.sha256` and that its version matches the tag. It then creates the release with the notes and the APK's SHA-256 checksum. It also attaches `SHA256SUMS-android.txt`, which the in-app updater requires (see [UPDATE_SIGNING.md](UPDATE_SIGNING.md); the `sign-checksums` job adds a signed `SHA256SUMS.txt` once the update-signing key is set up).
 
 ### B. Signed by GitHub Actions
 

@@ -75,12 +75,19 @@ jobs:
           if-no-files-found: ignore
           include-hidden-files: true   # tests/.work is a hidden folder, which upload-artifact v4 skips by default
 
+      - name: Write APK checksum
+        # The in-app updater installs nothing without a checksum for it.
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEY == 'true'
+        run: cd out && sha256sum InsulaDICOMViewer-v*.apk > SHA256SUMS-android.txt && cat SHA256SUMS-android.txt
+
       - name: Attach APK to release
         # Only publish releases signed with your own key, so users can install updates over them.
         if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEY == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          files: out/InsulaDICOMViewer-v*.apk
+          files: |
+            out/InsulaDICOMViewer-v*.apk
+            out/SHA256SUMS-android.txt
           generate_release_notes: true
 
   # Publishes a release APK that was built and signed outside CI (kept on the release-binaries branch),
@@ -116,6 +123,7 @@ jobs:
           GOT=$(aapt dump badging "$APK" | grep -o "versionName='[^']*'" | cut -d"'" -f2)
           [ "$GOT" = "$V" ] || { echo "APK version $GOT doesn't match tag $V"; exit 1; }
           SUM=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "$SUM  InsulaDICOMViewer-v$V.apk" > SHA256SUMS-android.txt   # the in-app updater installs nothing without it
           { [ -f "rb/notes/v$V.md" ] && cat "rb/notes/v$V.md"; echo; echo "**SHA-256** of \`InsulaDICOMViewer-v$V.apk\`: \`$SUM\`"; } > release-body.md
           echo "APK=$APK" >> "$GITHUB_ENV"
           echo "Verified $APK: version $GOT, certificate $CERT"
@@ -126,7 +134,9 @@ jobs:
         with:
           name: Insula DICOM Viewer ${{ github.ref_name }}
           body_path: release-body.md
-          files: ${{ env.APK }}
+          files: |
+            ${{ env.APK }}
+            SHA256SUMS-android.txt
           make_latest: true
 
   # Desktop app (Windows, macOS, Linux): built on each system, smoke-tested on Linux, and packaged with jpackage,
@@ -225,6 +235,73 @@ jobs:
           for i in $(seq 1 60); do gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break; sleep 20; done
           for attempt in 1 2 3; do
             gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber InsulaDICOMViewer-* "SHA256SUMS-desktop-$OS_NAME.txt" && exit 0
+            sleep $((attempt * 15))
+          done
+          exit 1
+
+  # Signs one combined checksum list, SHA256SUMS.txt, with the update-signing key (a free key of your own, no
+  # certificate authority), so the in-app updater can tell the files came from this workflow. The hashes come from
+  # the build artifacts, not from the release, so a file swapped on the release later fails the app's check. The key
+  # lives in one secret that only this job reads. Until INSULA_UPDATE_SIGNING_KEY is set this job only checks that the
+  # app doesn't expect a signature yet. See docs/UPDATE_SIGNING.md.
+  sign-checksums:
+    needs: [build, publish-prebuilt, desktop]
+    if: always() && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.INSULA_UPDATE_SIGNING_KEY != '' }}
+      HAS_RELEASE_KEY: ${{ secrets.INSULA_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the key setup
+        if: env.HAS_SIGNING_KEY != 'true'
+        run: .github/sign-checksums.sh --check-unpinned
+
+      - name: Fetch prebuilt APK
+        if: env.HAS_SIGNING_KEY == 'true' && env.HAS_RELEASE_KEY != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: release-binaries
+          path: rb
+
+      - name: Fetch APK built in CI
+        if: env.HAS_SIGNING_KEY == 'true' && env.HAS_RELEASE_KEY == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: InsulaDICOMViewer-apk
+          path: art/apk
+
+      - name: Fetch desktop installers
+        if: env.HAS_SIGNING_KEY == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: art
+
+      - name: Sign checksums and attach them
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.INSULA_UPDATE_SIGNING_KEY }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          mkdir files
+          if [ -d rb ]; then cp "rb/InsulaDICOMViewer-v$V.apk" files/; else cp art/apk/InsulaDICOMViewer-v*.apk files/; fi
+          # Same files as the desktop jobs attach: the platform-independent .jar comes from the Linux job only.
+          for d in art/desktop-*; do
+            for f in "$d"/InsulaDICOMViewer-*; do
+              [ -f "$f" ] || continue
+              case "$f" in *.jar) [ "$d" = art/desktop-ubuntu-22.04 ] || continue ;; esac
+              cp "$f" files/
+            done
+          done
+          (cd files && sha256sum InsulaDICOMViewer-*) > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          .github/sign-checksums.sh SHA256SUMS.txt
+          for attempt in 1 2 3; do
+            gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber SHA256SUMS.txt SHA256SUMS.txt.sig && exit 0
             sleep $((attempt * 15))
           done
           exit 1

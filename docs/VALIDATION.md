@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.20.2. Last updated 15 December 2026.*
+*Insula DICOM Viewer 1.21.0. Last updated 16 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -67,7 +67,7 @@ A saved oblique MIP reformat is re-read by Insula's parser (pixel-identical) and
 | Import restores measurements, labels, and key-image marks without duplicates on re-import | Pass |
 | Deleting a series removes its annotations | Pass |
 | Study-set ZIP: DICOM imported and manifest detected | Pass |
-| Anonymized copies keep SOP UIDs (so measurements re-attach) and have no patient name | Pass |
+| Anonymized copies get new SOP UIDs, their measurements move to the new UIDs, and they have no patient name | Pass |
 
 **Result: pass (14/14).**
 

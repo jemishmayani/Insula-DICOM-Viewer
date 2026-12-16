@@ -1,6 +1,6 @@
 # Architecture
 
-*Insula DICOM Viewer 1.20.2*
+*Insula DICOM Viewer 1.21.0*
 
 Insula is written in plain Java with no Gradle and no third-party UI libraries. Its only bundled dependency is the JJ2000 JPEG 2000 decoder, extended with an HTJ2K block decoder ported from OpenJPH (the desktop app adds JSON-java). All UI is built in code.
 
@@ -47,6 +47,7 @@ Desktop data lives in `%APPDATA%\Insula`, `~/Library/Application Support/Insula`
    PixelDecoder        uncompressed, RLE, JPEG Lossless, JPEG (Android), palette, YBR
    J2k  →  ucar.jpeg.jj2000.*    JPEG 2000 and HTJ2K frames (HT code-blocks: entropy.decoder.HtBlock, ported from OpenJPH)
    RawImage            decoded frame + calibration; windowing to ARGB
+   GrayLut             Modality LUT, VOI LUT, sigmoid and Presentation LUT curves
    Volume              patient-space volume: resampling, slabs, curved, ray casting
    Seg                 3D tissue separation, table removal, heart isolation, manual edits
    DicomWriter         Explicit VR LE writer for derived series
@@ -63,7 +64,7 @@ Desktop data lives in `%APPDATA%\Insula`, `~/Library/Application Support/Insula`
 
 - **Plain Java, no Gradle.** The app builds with Ubuntu's packaged tools (`aapt`, `javac`, `dalvik-exchange`, `apksigner`). This keeps the build small and reproducible, but limits the compile API to Android 6 (API 23). Moving to API 36 for Google Play requires Google's SDK; see [RELEASING.md](RELEASING.md).
 - **Patient-space geometry.** Slices are ordered along the image-plane normal. MPR builds a voxel-to-patient affine from Image Position and Orientation, so any acquisition direction and gantry tilt reconstructs correctly.
-- **Stable identifiers.** Annotations and key images are keyed by `SOPInstanceUID#frame`, so they survive re-import, study-set transfer, and anonymization (which keeps UIDs).
+- **Stable identifiers.** Annotations and key images are keyed by `SOPInstanceUID#frame`, so they survive re-import and study-set transfer. Anonymization gives new UIDs and moves the keys of an anonymized study set to match.
 - **Local-first privacy.** Everything lives in app-private storage with cloud backup disabled. Network access happens only for PACS profiles and user-supplied links.
 - **Daemon background threads.** All executors use daemon threads (`Library.daemon`) so background work never keeps a process alive.
 

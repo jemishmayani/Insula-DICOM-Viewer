@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.20.2*
+*Insula DICOM Viewer 1.21.0*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -93,7 +93,7 @@ Slices load in the background, so scrolling never pauses for a slow image: the p
 
 **Remembered window settings.** When you change brightness or contrast (Window tool or a preset), the setting is saved for that series and used the next time you open it. **Reset** forgets it. Turn this off in Settings › Viewer.
 
-**Window presets:** Brain (W 80 / L 40), Subdural (215/75), Stroke (40/40), Temporal bone (2800/600), Lung (1500/−600), Mediastinum (350/50), Abdomen (400/40), Liver (150/60), Bone (1800/400), Angio (600/300), plus the file's default and full range.
+**Window presets:** Brain (W 80 / L 40), Subdural (215/75), Stroke (40/40), Temporal bone (2800/600), Lung (1500/−600), Mediastinum (350/50), Abdomen (400/40), Liver (150/60), Bone (1800/400), Angio (600/300), plus the file's default and full range. When the image file stores more than one window, or a contrast curve (VOI LUT, common on X-ray, angiography and mammography), **From the file** beside the presets lists them; the corner shows the curve in use.
 
 ### DSA: subtraction angiography
 
@@ -315,7 +315,7 @@ Open **Settings › About Insula**. It shows the version and has **Check for upd
 
 ### Updating the app
 
-Insula isn't updated automatically. In **About Insula**, tap **Check for updates**; the app contacts GitHub only then. If a newer version exists, tap **Download**, open the downloaded file, and install it over the current version. Your studies, measurements, and settings are kept, because releases are signed with the same key. You can also download any version from [Releases](https://github.com/jemishmayani/Insula-DICOM-Viewer/releases).
+Insula isn't updated automatically. In **About Insula**, tap **Check for updates**; the app contacts GitHub only then. If a newer version exists, tap **Download and install**. Insula installs the download only if its SHA-256 checksum, published with the release, matches; otherwise it says why and offers the release page. Install it over the current version. Your studies, measurements, and settings are kept, because releases are signed with the same key. You can also download any version from [Releases](https://github.com/jemishmayani/Insula-DICOM-Viewer/releases).
 
 ## 9. Troubleshooting
 

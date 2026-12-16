@@ -42,7 +42,7 @@ git tag v1.6.0
 git push origin v1.6.0
 ```
 
-GitHub Actions builds, tests, signs, and attaches the APK to a GitHub Release. Without the secrets, the APK is only available as a workflow artifact, signed with a temporary debug key.
+GitHub Actions builds, tests, signs, and attaches the APK and `SHA256SUMS-android.txt` to a GitHub Release. The release notes come from `notes/v<version>.md` on the `release-binaries` branch if it exists, otherwise from the version's section in `CHANGELOG.md`. On every push, the build checks that the APK is signed with the certificate in `.github/release-signing-cert.sha256` (and, for a tag, that its version matches), so a wrong key in the secrets fails on `main` before a release is made. No APK is needed on `release-binaries`. Without the secrets, the APK is only available as a workflow artifact, signed with a temporary debug key.
 
 ## Desktop installers
 

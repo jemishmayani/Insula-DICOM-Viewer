@@ -1,6 +1,6 @@
 # DICOM conformance statement
 
-*Insula DICOM Viewer 1.9.2 for Android. Last updated 29 September 2026.*
+*Insula DICOM Viewer 1.21.0. Last updated 16 December 2026.*
 
 This statement follows the spirit of DICOM PS3.2. It describes which DICOM objects, encodings, and services Insula supports.
 
@@ -57,8 +57,11 @@ Insula reads files with or without a PS3.10 preamble and File Meta Information. 
 | Multi-frame | Yes, including frames without a Basic Offset Table |
 | Enhanced multi-frame (functional groups) | Per-frame and shared: Plane Position, Plane Orientation, Pixel Measures, Pixel Value Transformation, Frame VOI LUT |
 | Rescale Slope / Intercept | Applied; values shown in HU for CT |
-| Window Center / Width | First value pair used as the default; linear VOI function |
-| Modality LUT Sequence, VOI LUT Sequence | Not applied |
+| Window Center / Width | First value pair used as the default; every pair is offered with its explanation (From the file) |
+| VOI LUT Function | LINEAR, LINEAR_EXACT, SIGMOID |
+| Modality LUT Sequence | Applied in place of Rescale Slope / Intercept, for display, values, measurements and DSA |
+| VOI LUT Sequence (also per frame) | Applied; shown by default when the file has no window, and selectable from From the file |
+| Presentation LUT Shape | IDENTITY and INVERSE (inverts once, also with MONOCHROME1) |
 | Overlay planes (60xx), presentation states | Not applied |
 | Mask Subtraction Sequence (0028,6100) | Read for DSA: Mask Operation AVG_SUB (Mask Frame Numbers, averaged) and TID / REV_TID (TID Offset), Mask Sub-pixel Shift. Applicable Frame Range and Contrast Frame Averaging are not applied |
 | Pixel Intensity Relationship (0028,1040) | LIN: DSA subtracts logarithms; LOG, DISP or absent: plain subtraction (the user can switch) |

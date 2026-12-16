@@ -53,6 +53,23 @@ jobs:
           fi
           ./build.sh
 
+      - name: Check the release signature
+        # A release must be signed with the same key as earlier ones, or phones can't install it over them. Runs on every
+        # push, so a wrong key in the secrets shows on main before a tag is pushed.
+        if: env.HAS_RELEASE_KEY == 'true'
+        run: |
+          APK=$(ls out/InsulaDICOMViewer-v*.apk)
+          apksigner verify "$APK"
+          CERT=$(apksigner verify --print-certs "$APK" | grep "SHA-256 digest" | head -1 | awk '{print $NF}')
+          WANT=$(tr -d '[:space:]' < .github/release-signing-cert.sha256)
+          [ "$CERT" = "$WANT" ] || { echo "Signing certificate $CERT doesn't match the release key $WANT (.github/release-signing-cert.sha256)"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"
+            GOT=$(aapt dump badging "$APK" | grep -o "versionName='[^']*'" | cut -d"'" -f2)
+            [ "$GOT" = "$V" ] || { echo "APK version $GOT doesn't match tag $V"; exit 1; }
+          fi
+          echo "Signed with the release key ($CERT)"
+
       - name: Run tests
         run: tests/run_tests.sh
 
@@ -75,20 +92,34 @@ jobs:
           if-no-files-found: ignore
           include-hidden-files: true   # tests/.work is a hidden folder, which upload-artifact v4 skips by default
 
-      - name: Write APK checksum
-        # The in-app updater installs nothing without a checksum for it.
+      - name: Write APK checksum and release notes
+        # The in-app updater installs nothing without a checksum for it. The notes come from notes/vX.Y.Z.md on the
+        # release-binaries branch, as for prebuilt releases, or else from this version's CHANGELOG section.
         if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEY == 'true'
-        run: cd out && sha256sum InsulaDICOMViewer-v*.apk > SHA256SUMS-android.txt && cat SHA256SUMS-android.txt
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          (cd out && sha256sum "InsulaDICOMViewer-v$V.apk" > SHA256SUMS-android.txt && cat SHA256SUMS-android.txt)
+          SUM=$(cut -d' ' -f1 out/SHA256SUMS-android.txt)
+          if git fetch --depth=1 origin release-binaries 2>/dev/null && git show "FETCH_HEAD:notes/v$V.md" > notes.md 2>/dev/null; then
+            echo "Release notes from release-binaries/notes/v$V.md"
+          else
+            awk -v h="## $V" '$0==h {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+            echo "Release notes from CHANGELOG.md"
+          fi
+          { cat notes.md; echo; echo "**SHA-256** of \`InsulaDICOMViewer-v$V.apk\`: \`$SUM\`"; } > release-body.md
+          cat release-body.md
 
       - name: Attach APK to release
         # Only publish releases signed with your own key, so users can install updates over them.
         if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEY == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          name: Insula DICOM Viewer ${{ github.ref_name }}
+          body_path: release-body.md
           files: |
             out/InsulaDICOMViewer-v*.apk
             out/SHA256SUMS-android.txt
-          generate_release_notes: true
+          make_latest: true
 
   # Publishes a release APK that was built and signed outside CI (kept on the release-binaries branch),
   # for when the signing key isn't stored in repository secrets. Runs only for version tags, after tests pass.
@@ -231,7 +262,8 @@ jobs:
           if [ "$OS_NAME" != "ubuntu-22.04" ]; then rm -f InsulaDICOMViewer-*.jar; fi
           sha256sum InsulaDICOMViewer-* > "SHA256SUMS-desktop-$OS_NAME.txt" 2>/dev/null || shasum -a 256 InsulaDICOMViewer-* > "SHA256SUMS-desktop-$OS_NAME.txt"
           cat "SHA256SUMS-desktop-$OS_NAME.txt"
-          # The release is created by publish-prebuilt (a few minutes after the tag); wait for it.
+          # The release is created by publish-prebuilt, or by the build job when it signs the APK (a few minutes
+          # after the tag); wait for it.
           for i in $(seq 1 60); do gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break; sleep 20; done
           for attempt in 1 2 3; do
             gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber InsulaDICOMViewer-* "SHA256SUMS-desktop-$OS_NAME.txt" && exit 0

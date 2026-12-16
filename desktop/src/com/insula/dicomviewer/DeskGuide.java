@@ -42,7 +42,7 @@ final class DeskGuide {
             {"sync", "Sync", "Scroll viewports together (on by default). Its menu has Align linked viewports here and Same window in every viewport."},
             {"rotate", "Rotate", "Rotates 90° clockwise (Shift+R). Its menu rotates left or 180°, flips horizontally or vertically, or returns to the original orientation."},
             {"grid", "1 cm grid", "More › 1 cm grid, or Tools › Grid: squares of 1 cm over images with pixel spacing."},
-            {"sliders", "Window presets", "The strip along the bottom shows presets chosen for the study type (CT only), plus Default and Full range; keys 1 to 9 choose them, 0 returns to the file's window. Presets › or right-click lists all of them. The setting is remembered for each series."},
+            {"sliders", "Window presets", "The strip along the bottom shows presets chosen for the study type (CT only), plus Default and Full range; keys 1 to 9 choose them, 0 returns to the file's window. Presets › or right-click lists all of them. From the file… lists the other windows and contrast curves (VOI LUTs) stored in the image. The setting is remembered for each series."},
             {"movie", "Movie", "Plays the series (Space). Back and Next on either side step one frame (comma and full stop). The arrow next to Movie sets the speed (frames per second, or Recorded: runs that record their timing play as acquired, including variable frame rates) and the mode: Loop starts again after the last frame; Rock plays forwards then backwards, useful for angiography runs."},
             {"server", "Classic PACS", "PACS servers can use dicom://PACS_AE@host:port: search, download (C-GET or C-MOVE), and send like DICOMweb. Settings › PACS › Receive images lets a PACS or modality send to Insula."},
             {"save", "CD or USB", "Library › study menu › Export to CD or USB: a DICOMDIR file-set other viewers read, with a copy of Insula on Windows."},
@@ -127,7 +127,7 @@ final class DeskGuide {
             {"eye", "Hide patient details in exports", "Leaves names and IDs out of saved, copied, and PDF images."},
             {"export", "Backup and transfer", "Export or import settings (PACS passwords only with a passphrase), and study sets. Files are interchangeable with the phone app."},
             {"trash", "Delete all studies", "Removes every study and its measurements from this computer."},
-            {"info", "About", "Version, Check for updates (contacts GitHub only when you click it), links, licences, and contact."},
+            {"info", "About", "Version, Check for updates (contacts GitHub only when you click it, and installs an update only if its published checksum matches), links, licences, and contact."},
     };
 
     static JDialog dialog;

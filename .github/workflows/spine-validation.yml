@@ -60,6 +60,7 @@ jobs:
       - name: VerSe scans
         env:
           SPINE_DETAILS: "1"
+          SPINE_VERSE_MINUTES: "60"
           SPINE_TIER: ${{ inputs.tier }}
           SCANS: ${{ inputs.scans }}
           SETS: ${{ inputs.sets }}

@@ -91,7 +91,7 @@ sys.exit(1 if fails else 0)
 PY
   ;;
 verse)
-  python3 $T/python/spine_verse.py "$CACHE/verse" "$WORK/verse" ${2:+--limit $2} \
+  python3 -u $T/python/spine_verse.py "$CACHE/verse" "$WORK/verse" ${2:+--limit $2} ${SPINE_VERSE_MINUTES:+--minutes $SPINE_VERSE_MINUTES} \
           ${SPINE_VERSE_SETS:+--sets "$SPINE_VERSE_SETS"} ${SPINE_VERSE_LOCAL:+--local "$SPINE_VERSE_LOCAL"} || exit 1
   CASES=$(ls "$WORK/verse"/*_gt.json | sed 's/_gt\.json$//')
   $JAVA -cp "$OUT" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1

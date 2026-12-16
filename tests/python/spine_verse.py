@@ -15,7 +15,7 @@ Each case is checked: the CT values at the expert centroids must look like bone,
 coordinate convention before any scoring. Cases that fail the check are left out and listed; if most cases fail, the
 script stops with an error because the conversion itself must be wrong.
 """
-import argparse, gzip, io, json, os, re, struct, sys, urllib.request, zipfile
+import argparse, gzip, io, json, os, re, struct, sys, time, urllib.request, zipfile
 
 import numpy as np
 
@@ -27,7 +27,7 @@ MIN_SP = 1.0                                                           # scans a
 
 class RangeFile(io.RawIOBase):
     """A read-only, seekable view of a file on a web server that honours Range requests (enough for zipfile)."""
-    CHUNK = 8 << 20
+    CHUNK = 32 << 20
 
     def __init__(self, url):
         self.url, self.pos, self.buf, self.buf_at = url, 0, b"", 0
@@ -239,7 +239,7 @@ def pair_members(names):
     return {s: (ct[s], ctd[s]) for s in sorted(ct) if s in ctd}
 
 
-def cases_from_zip(set_name, cache, limit):
+def cases_from_zip(set_name, cache, limit, deadline=None):
     path = os.path.join(cache, set_name + ".zip")
     src = path if os.path.exists(path) else RangeFile(BASE % set_name)
     z = zipfile.ZipFile(src)
@@ -250,9 +250,14 @@ def cases_from_zip(set_name, cache, limit):
         keep = os.path.join(cache, set_name, os.path.basename(ct))
         if os.path.exists(keep):
             data = open(keep, "rb").read()
+        elif deadline and time.time() > deadline:
+            print("  time limit reached, %s not downloaded" % s)
+            continue
         else:
-            print("  downloading %s (%.0f MB)" % (s, z.getinfo(ct).file_size / 1e6))
+            mb, t0 = z.getinfo(ct).compress_size / 1e6, time.time()
+            print("  downloading %s (%.0f MB)" % (s, mb), end="", flush=True)
             data = z.read(ct)
+            print(", %.0f s" % (time.time() - t0), flush=True)
             os.makedirs(os.path.dirname(keep), exist_ok=True)
             open(keep, "wb").write(data)
         yield set_name + "_" + s, data, json.loads(z.read(ctd))
@@ -274,13 +279,15 @@ def main():
     ap.add_argument("--sets", default="verse19validation,verse20validation",
                     help="comma-separated: verse19training, verse19validation, verse19test, verse20training, ...")
     ap.add_argument("--local", help="an unpacked VerSe folder to use instead of downloading")
+    ap.add_argument("--minutes", type=float, default=0,
+                    help="stop starting new downloads after this many minutes and score what is ready (0 = no limit)")
     a = ap.parse_args()
     os.makedirs(a.cache, exist_ok=True); os.makedirs(a.work, exist_ok=True)
     for f in os.listdir(a.work):
         if f.endswith((".raw", ".json")):
             os.remove(os.path.join(a.work, f))
     sources = [cases_from_folder(a.local, a.limit)] if a.local else \
-        [cases_from_zip(s.strip(), a.cache, a.limit) for s in a.sets.split(",") if s.strip()]
+        [cases_from_zip(s.strip(), a.cache, a.limit, time.time() + 60 * a.minutes if a.minutes else None) for s in a.sets.split(",") if s.strip()]
     done, skipped = 0, []
     for src in sources:
         for case, data, ctd in src:
@@ -310,6 +317,8 @@ def main():
     for c, why in skipped:
         print("  left out %s: %s" % (c, why))
     print("%d scans ready, %d left out" % (done, len(skipped)))
+    if done == 0 and not skipped:
+        sys.exit("No scans were downloaded in the time allowed, so nothing was scored.")
     if done == 0 or len(skipped) > done:
         sys.exit("Most scans failed the checks, so the conversion is probably wrong. Nothing was scored.")
 

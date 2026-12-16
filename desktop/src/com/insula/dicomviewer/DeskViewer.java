@@ -169,7 +169,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         root.setBackground(DeskUi.BG);
         JPanel north = DeskUi.col();
         north.add(topBar());
-        hintBar.setBackground(new Color(0x2E3A4A));
+        hintBar.setBackground(DeskUi.SELECT);
         hintBar.setBorder(new EmptyBorder(6, 16, 6, 8));
         hintBar.add(hintText, BorderLayout.CENTER);
         hintBar.add(DeskUi.ghost("close", "Hide", e -> endShortcut()), BorderLayout.EAST);
@@ -308,10 +308,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             protected void paintComponent(Graphics g0) {
                 Graphics2D g = (Graphics2D) g0.create();
                 DeskUi.aa(g);
-                java.awt.geom.RoundRectangle2D r = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, 16, 16);
-                g.setColor(new Color(0x1C1C1F));
+                java.awt.geom.RoundRectangle2D r = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, DeskUi.R_LG, DeskUi.R_LG);
+                g.setColor(DeskUi.BG);
                 g.fill(r);
-                g.setColor(new Color(0x46464C));
+                g.setColor(DeskUi.LINE);
                 g.draw(r);
                 g.dispose();
             }
@@ -343,7 +343,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
      */
     static final class Split extends DeskUi.Btn {
         static final int ARROW = 16;
-        static final Color EDGE = new Color(0x4A4A50), FILL = new Color(0x2E2E32);
+        static final Color EDGE = DeskUi.TOOL_EDGE, FILL = DeskUi.TOOL_FILL;
         final java.util.function.Function<Component, JPopupMenu> menu;
         final boolean hasMain;
         java.util.function.Supplier<String> value;
@@ -378,9 +378,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             Shape old = c.getClip();
             c.clip(box);
             boolean hm = hover && hasMain && !overArrow(), ha = hover && (overArrow() || !hasMain);
-            if (on) { c.setColor(down && !overArrow() ? DeskUi.BTN_ON.darker() : DeskUi.BTN_ON); c.fillRect(0, 0, hasMain ? ax : w, h); }
-            else if (hm || (!hasMain && hover)) { c.setColor(down ? DeskUi.CARD : DeskUi.BTN_HOVER); c.fillRect(0, 0, hasMain ? ax : w, h); }
-            if (ha && hasMain) { c.setColor(down ? DeskUi.CARD : DeskUi.BTN_HOVER); c.fillRect(ax, 0, w - ax, h); }
+            if (on) { c.setColor(down && !overArrow() ? DeskUi.ACCENT_DOWN : DeskUi.BTN_ON); c.fillRect(0, 0, hasMain ? ax : w, h); }
+            else if (hm || (!hasMain && hover)) { c.setColor(down ? DeskUi.BTN : DeskUi.BTN_HOVER); c.fillRect(0, 0, hasMain ? ax : w, h); }
+            if (ha && hasMain) { c.setColor(down ? DeskUi.BTN : on ? DeskUi.ACCENT_HOVER : DeskUi.BTN_HOVER); c.fillRect(ax, 0, w - ax, h); }
             c.setClip(old);
             c.setColor(on ? DeskUi.BTN_ON : hover ? DeskUi.TOOL_EDGE_HOVER : DeskUi.TOOL_EDGE);
             c.setStroke(new BasicStroke(1f));
@@ -962,7 +962,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         JPanel port = new JPanel(new BorderLayout());
         port.setBackground(Color.BLACK);
         JPanel head = new JPanel(new BorderLayout());
-        head.setBackground(new Color(0x111113));
+        head.setBackground(DeskUi.HEAD);
         DeskUi.Btn h = new DeskUi.Btn("Choose series", "chevron", DeskUi.Btn.GHOST, e -> { setActive(k); seriesMenu((Component) e.getSource()); }) {
             public Dimension getPreferredSize() { Dimension d = super.getPreferredSize(); return new Dimension(Math.min(d.width, 520), 28); }
         };
@@ -1073,7 +1073,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             // header
             Shape old = g.getClip();
             g.clip(card);
-            g.setColor(sel ? DeskUi.BTN_ON : new Color(0x3A3A3F));
+            g.setColor(sel ? DeskUi.BTN_ON : DeskUi.BTN_HOVER);
             g.fillRect(0, 0, w, HEAD);
             g.setClip(old);
             g.setFont(DeskUi.font(12.5f, Font.BOLD));
@@ -1105,7 +1105,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             int bx = 8 + mw + 6;
             for (int k : in) {
                 if (bx + 18 > w - 60) break;
-                g.setColor(views[k - 1] == av() ? DeskUi.ACCENT : new Color(0x2F5A86));
+                g.setColor(views[k - 1] == av() ? DeskUi.ACCENT : DeskUi.SELECT_LINE);
                 g.fill(new java.awt.geom.Ellipse2D.Float(bx, fy + 3, 17, 17));
                 g.setColor(Color.WHITE);
                 String n = String.valueOf(k);
@@ -1119,7 +1119,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             g.drawString(cnt, w - 9 - fm.stringWidth(cnt), fy + 3 + (17 - fm.getHeight()) / 2 + fm.getAscent());
             // border
             g.setStroke(new BasicStroke(sel ? 2.2f : in.isEmpty() ? 1f : 1.5f));
-            g.setColor(sel ? DeskUi.ACCENT : hover ? DeskUi.SUB : !in.isEmpty() ? new Color(0x2F5A86) : DeskUi.LINE);
+            g.setColor(sel ? DeskUi.ACCENT : hover ? DeskUi.SUB : !in.isEmpty() ? DeskUi.SELECT_LINE : DeskUi.LINE);
             g.draw(card);
             g.dispose();
         }
@@ -2354,7 +2354,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             double[][] ws = f.suv > 0 ? new double[][]{{0, 3}, {0, 5}, {0, 8}, {0, 12}, {2.5, 10}} : new double[][]{};
             for (double[] w : ws) wn.add(DeskLibrary.item(String.format(Locale.ROOT, "SUV %.1f–%.0f", w[0], w[1]), (KeyStroke) null, e -> { f.setWindow(w[0], w[1]); refuse(); }));
             wn.add(DeskLibrary.item("Custom…", (KeyStroke) null, e -> {
-                String in = JOptionPane.showInputDialog(this, f.suv > 0 ? "SUV range, low and high (for example 0 6):" : "Value range, low and high:", "Fusion window", JOptionPane.PLAIN_MESSAGE);
+                String in = DeskUi.input(this, "Fusion window", f.suv > 0 ? "SUV range, low and high (for example 0 6):" : "Value range, low and high:", null);
                 if (in == null) return;
                 String[] pp = in.trim().split("[\\s,–-]+");
                 try { f.setWindow(Double.parseDouble(pp[0]), Double.parseDouble(pp[1])); refuse(); } catch (Exception x) { DeskUi.toast(this, "Type two numbers, for example 0 6."); }

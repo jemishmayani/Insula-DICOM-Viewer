@@ -264,7 +264,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         JPanel port = new JPanel(new BorderLayout());
         port.setBackground(Color.BLACK);
         JPanel head = new JPanel(new BorderLayout());
-        head.setBackground(new Color(0x111113));
+        head.setBackground(DeskUi.HEAD);
         DeskUi.Btn h = new DeskUi.Btn(k < 3 ? NAMES[k] : "3D", "chevron", DeskUi.Btn.GHOST, e -> { setActive(k); portMenu(k, (Component) e.getSource()); });
         h.setFont(DeskUi.font(13f, Font.BOLD));
         h.setForeground(COLORS[k]);

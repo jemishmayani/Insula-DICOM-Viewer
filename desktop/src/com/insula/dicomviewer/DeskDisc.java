@@ -112,19 +112,21 @@ final class DeskDisc {
             Graphics2D g = (Graphics2D) g0.create();
             DeskUi.aa(g);
             int w = getWidth(), h = getHeight();
-            g.setColor(on ? new Color(0x1E3A5C) : hover && enabled ? DeskUi.BTN : DeskUi.CARD);
-            g.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, 14, 14));
+            g.setColor(on ? DeskUi.SELECT : hover && enabled ? DeskUi.BTN : DeskUi.CARD);
+            g.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, DeskUi.R_LG, DeskUi.R_LG));
             g.setColor(on ? DeskUi.ACCENT : DeskUi.LINE);
             g.setStroke(new BasicStroke(on ? 1.6f : 1f));
-            g.draw(new RoundRectangle2D.Float(0.8f, 0.8f, w - 2.6f, h - 2.6f, 14, 14));
-            // radio dot
+            g.draw(new RoundRectangle2D.Float(0.8f, 0.8f, w - 2.6f, h - 2.6f, DeskUi.R_LG, DeskUi.R_LG));
+            // radio mark, as in every other radio choice
             int cx = 20, cy = 24;
-            g.setColor(enabled ? (on ? DeskUi.ACCENT : DeskUi.SUB) : DeskUi.LINE);
-            g.setStroke(new BasicStroke(1.6f));
-            g.drawOval(cx - 8, cy - 8, 16, 16);
-            if (on) g.fillOval(cx - 4, cy - 4, 8, 8);
-            Color fg = enabled ? DeskUi.TEXT : DeskUi.SUB;
-            new DeskIcons(icon, 22, enabled ? (on ? DeskUi.VALUE : DeskUi.SUB) : DeskUi.LINE).paintIcon(this, g, 40, cy - 11);
+            g.setStroke(new BasicStroke(1f));
+            g.setColor(!enabled ? DeskUi.BAR : on ? DeskUi.BTN_ON : DeskUi.CARD);
+            g.fillOval(cx - 8, cy - 8, 16, 16);
+            g.setColor(!enabled ? DeskUi.LINE : on ? DeskUi.BTN_ON : DeskUi.TOOL_EDGE_HOVER);
+            g.drawOval(cx - 8, cy - 8, 15, 15);
+            if (on) { g.setColor(Color.WHITE); g.fillOval(cx - 3, cy - 3, 6, 6); }
+            Color fg = enabled ? DeskUi.TEXT : DeskUi.MUTED;
+            new DeskIcons(icon, 22, enabled ? (on ? DeskUi.VALUE : DeskUi.SUB) : DeskUi.MUTED).paintIcon(this, g, 40, cy - 11);
             g.setFont(DeskUi.font(14.5f, Font.BOLD));
             g.setColor(fg);
             FontMetrics fm = g.getFontMetrics();

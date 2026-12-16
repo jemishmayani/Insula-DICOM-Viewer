@@ -156,10 +156,10 @@ public final class DeskMain {
         st.setAlignmentX(0.5f);
         c.add(st);
         c.add(Box.createVerticalStrut(18));
-        feature(c, "import", new Color(0xFFB74D), "Open studies from anywhere", "Files, ZIPs, patient CDs, USB drives, download links, and hospital PACS. Or drop them onto the window.");
-        feature(c, "layers", new Color(0x64B5F6), "Read them comfortably", "Smooth scrolling, window presets, measurements, MPR and 3D, and side-by-side comparison with prior studies.");
-        feature(c, "lock", new Color(0x81C784), "Private by design", "No accounts, ads, or tracking. Nothing leaves the computer unless you share it.");
-        DeskUi.Card warn = new DeskUi.Card(new BorderLayout(0, 6), new Color(0x33FFC266, true), 16);
+        feature(c, "import", DeskUi.WARN, "Open studies from anywhere", "Files, ZIPs, patient CDs, USB drives, download links, and hospital PACS. Or drop them onto the window.");
+        feature(c, "layers", DeskUi.VALUE, "Read them comfortably", "Smooth scrolling, window presets, measurements, MPR and 3D, and side-by-side comparison with prior studies.");
+        feature(c, "lock", DeskUi.GOOD, "Private by design", "No accounts, ads, or tracking. Nothing leaves the computer unless you share it.");
+        DeskUi.Card warn = new DeskUi.Card(new BorderLayout(0, 6), DeskUi.alpha(DeskUi.WARN, 0x26), 16);
         warn.setBorder(new EmptyBorder(14, 16, 12, 16));
         warn.add(DeskUi.title("Not a medical device", 16), BorderLayout.NORTH);
         ((JLabel) warn.getComponent(0)).setForeground(DeskUi.WARN);

@@ -126,12 +126,12 @@ final class DeskSettings {
         protected void paintComponent(Graphics g0) {
             Graphics2D g = (Graphics2D) g0.create();
             DeskUi.aa(g);
-            if (on || hover) { g.setColor(on ? new Color(0x1E3A5C) : DeskUi.BTN); g.fill(new java.awt.geom.RoundRectangle2D.Float(0, 2, getWidth(), getHeight() - 4, 12, 12)); }
-            new DeskIcons(icon, 19, on ? DeskUi.VALUE : DeskUi.SUB).paintIcon(this, g, 12, (getHeight() - 19) / 2);
+            DeskUi.navFill(g, 0, 2, getWidth(), getHeight() - 4, on, hover);
+            new DeskIcons(icon, 20, on ? DeskUi.VALUE : DeskUi.SUB).paintIcon(this, g, 14, (getHeight() - 20) / 2);
             g.setFont(DeskUi.font(14f, on ? Font.BOLD : Font.PLAIN));
             g.setColor(on ? DeskUi.TEXT : DeskUi.SUB);
             FontMetrics fm = g.getFontMetrics();
-            g.drawString(name, 42, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            g.drawString(name, 46, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
             g.dispose();
         }
     }

@@ -16,69 +16,137 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 
-/** Desktop theme and components: the same dark palette and icons as the Android app, drawn identically on every system. */
+/**
+ * Desktop theme and components: one design system ("Insula dark") for every window, drawn identically on every system.
+ *
+ * Tokens. Surfaces go from the window base (BG) up through bars and panels (BAR), cards and fields (CARD), and
+ * neutral buttons (BTN, BTN_HOVER). Lines: LINE for outlines, LINE_SOFT for dividers. One accent blue (BTN_ON /
+ * ACCENT) fills primary buttons and "on" states; VALUE is the same blue made readable as text; SELECT tints a
+ * selected row. Text: TEXT, SUB (secondary), MUTED (disabled). Corners: R_SM for small marks, R_MD for every
+ * control (buttons, fields, drop-downs, menu rows), R_LG for cards and panels. Every control is CONTROL_H high.
+ * Standard Swing parts (menus, tabs, tables, spinners, check boxes, file choosers) get the same look through
+ * install(), so nothing shows the stock Java style.
+ */
 final class DeskUi {
-    static final Color CANVAS = Color.BLACK, BG = new Color(0x19191A), BAR = new Color(0x28282A), CARD = new Color(0x303033),
-            LINE = new Color(0x444448), BTN = new Color(0x3A3A3E), BTN_HOVER = new Color(0x46464B), BTN_ON = new Color(0x1976D2),
-            ACCENT = new Color(0x2196F3), VALUE = new Color(0x42A5F5), TEXT = new Color(0xF1F1F2), SUB = new Color(0xB4B4B8),
-            WARN = new Color(0xFFC266), GOOD = new Color(0x81C784), BAD = new Color(0xE57373);
+    static final Color CANVAS = Color.BLACK, BG = new Color(0x141518), BAR = new Color(0x1C1D21), CARD = new Color(0x25272C),
+            LINE = new Color(0x373A41), LINE_SOFT = new Color(0x2A2C31), BTN = new Color(0x2E3036), BTN_HOVER = new Color(0x393C43),
+            BTN_ON = new Color(0x2B7DE9), ACCENT = BTN_ON, ACCENT_HOVER = new Color(0x4790F0), ACCENT_DOWN = new Color(0x2169CC),
+            VALUE = new Color(0x6DB0FF), SELECT = new Color(0x1E3557), SELECT_LINE = new Color(0x2F5A8C),
+            TEXT = new Color(0xECEDF0), SUB = new Color(0xA0A4AD), MUTED = new Color(0x676B74),
+            WARN = new Color(0xF2B44E), GOOD = new Color(0x62C98E), BAD = new Color(0xEE6B6B),
+            HEAD = new Color(0x0F1013), TIP = new Color(0x30333A);
     static final Color[] PLANE = {new Color(0xEF5350), new Color(0x66BB6A), new Color(0xFFCA28), new Color(0x42A5F5)};
+    static final int R_SM = 6, R_MD = 10, R_LG = 14, CONTROL_H = 34;
     static String family = Font.SANS_SERIF;
 
-    /** Sets up fonts and dark defaults for standard Swing parts (menus, dialogs, text fields). */
+    /** A token with an alpha (0..255), for overlays drawn over images. */
+    static Color alpha(Color c, int a) { return new Color(c.getRed(), c.getGreen(), c.getBlue(), a); }
+
+    /** Sets up fonts and the theme for standard Swing parts (menus, tabs, dialogs, text fields, tables...). */
     static void install() {
         System.setProperty("awt.useSystemAAFontSettings", "lcd");
         System.setProperty("swing.aatext", "true");
         if (DeskPlatform.isMac()) System.setProperty("apple.laf.useScreenMenuBar", "true");
-        String[] want = DeskPlatform.isWindows() ? new String[]{"Segoe UI", "Tahoma"} : DeskPlatform.isMac()
+        String[] want = DeskPlatform.isWindows() ? new String[]{"Segoe UI Variable Text", "Segoe UI", "Tahoma"} : DeskPlatform.isMac()
                 ? new String[]{"SF Pro Text", "Helvetica Neue", "Helvetica"} : new String[]{"Inter", "Cantarell", "Noto Sans", "Ubuntu", "DejaVu Sans"};
         java.util.Set<String> have = new java.util.HashSet<>(java.util.Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()));
         for (String w : want) if (have.contains(w)) { family = w; break; }
         try { UIManager.setLookAndFeel("javax.swing.plaf.metal.MetalLookAndFeel"); } catch (Exception ignored) { }
-        Font f = font(13.5f, Font.PLAIN);
+        Font f = font(13.5f, Font.PLAIN), small = font(12.5f, Font.PLAIN);
+        javax.swing.border.Border pad = new EmptyBorder(0, 0, 0, 0), popup = new PopupBorder();
         Object[] kv = {
-                "Panel.background", BG, "Label.foreground", TEXT, "Label.font", f,
+                "Panel.background", BG, "Label.foreground", TEXT, "Label.font", f, "Label.disabledForeground", MUTED,
                 "OptionPane.background", BAR, "OptionPane.messageForeground", TEXT, "OptionPane.messageFont", f, "OptionPane.buttonFont", f,
                 "Button.background", BTN, "Button.foreground", TEXT, "Button.font", f, "Button.select", BTN_HOVER, "Button.focus", ACCENT,
-                "Button.border", BorderFactory.createEmptyBorder(7, 16, 7, 16),
+                "Button.border", new EmptyBorder(7, 16, 7, 16), "Button.disabledText", MUTED,
+                "ToggleButton.background", BTN, "ToggleButton.foreground", TEXT, "ToggleButton.font", f, "ToggleButton.border", new EmptyBorder(5, 8, 5, 8),
                 "TextField.background", CARD, "TextField.foreground", TEXT, "TextField.caretForeground", TEXT, "TextField.font", f,
                 "TextField.selectionBackground", BTN_ON, "TextField.selectionForeground", Color.WHITE, "TextField.inactiveForeground", SUB,
-                "TextField.border", BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(6, 8, 6, 8)),
+                "TextField.inactiveBackground", BAR, "TextField.disabledBackground", BAR, "TextField.border", new FieldBorder(),
+                "FormattedTextField.background", CARD, "FormattedTextField.foreground", TEXT, "FormattedTextField.caretForeground", TEXT,
+                "FormattedTextField.font", f, "FormattedTextField.selectionBackground", BTN_ON, "FormattedTextField.selectionForeground", Color.WHITE,
+                "FormattedTextField.border", new FieldBorder(), "FormattedTextField.inactiveBackground", BAR,
                 "PasswordField.background", CARD, "PasswordField.foreground", TEXT, "PasswordField.caretForeground", TEXT, "PasswordField.font", f,
-                "PasswordField.border", BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(6, 8, 6, 8)),
+                "PasswordField.selectionBackground", BTN_ON, "PasswordField.selectionForeground", Color.WHITE,
+                "PasswordField.border", new FieldBorder(), "PasswordField.inactiveBackground", BAR,
                 "TextArea.background", CARD, "TextArea.foreground", TEXT, "TextArea.font", f, "TextArea.caretForeground", TEXT,
-                "ComboBox.background", CARD, "ComboBox.foreground", TEXT, "ComboBox.font", f, "ComboBox.selectionBackground", BTN_ON,
-                "ComboBox.selectionForeground", Color.WHITE, "ComboBox.buttonBackground", CARD, "ComboBox.disabledForeground", SUB,
-                "CheckBox.background", BAR, "CheckBox.foreground", TEXT, "CheckBox.font", f,
-                "RadioButton.background", BAR, "RadioButton.foreground", TEXT, "RadioButton.font", f,
-                "PopupMenu.background", CARD, "PopupMenu.border", BorderFactory.createLineBorder(LINE),
-                "MenuItem.background", CARD, "MenuItem.foreground", TEXT, "MenuItem.font", f, "MenuItem.selectionBackground", BTN_ON,
-                "MenuItem.selectionForeground", Color.WHITE, "MenuItem.acceleratorForeground", SUB, "MenuItem.border", new EmptyBorder(6, 10, 6, 14),
-                "Menu.background", CARD, "Menu.foreground", TEXT, "Menu.font", f, "Menu.selectionBackground", BTN_ON, "Menu.selectionForeground", Color.WHITE,
+                "TextArea.selectionBackground", BTN_ON, "TextArea.selectionForeground", Color.WHITE, "TextArea.inactiveForeground", SUB,
+                "EditorPane.background", CARD, "EditorPane.foreground", TEXT, "EditorPane.font", f, "EditorPane.selectionBackground", BTN_ON,
+                "TextPane.background", CARD, "TextPane.foreground", TEXT, "TextPane.font", f, "TextPane.selectionBackground", BTN_ON,
+                "ComboBox.background", CARD, "ComboBox.foreground", TEXT, "ComboBox.font", f, "ComboBox.selectionBackground", BTN_HOVER,
+                "ComboBox.selectionForeground", TEXT, "ComboBox.buttonBackground", CARD, "ComboBox.disabledForeground", MUTED,
+                "CheckBox.background", BAR, "CheckBox.foreground", TEXT, "CheckBox.font", f, "CheckBox.disabledText", MUTED,
+                "RadioButton.background", BAR, "RadioButton.foreground", TEXT, "RadioButton.font", f, "RadioButton.disabledText", MUTED,
+                "PopupMenu.background", CARD, "PopupMenu.border", popup,
+                "MenuBar.background", BAR, "MenuBar.foreground", TEXT, "MenuBar.font", f,
+                "MenuBar.border", BorderFactory.createMatteBorder(0, 0, 1, 0, LINE_SOFT),
+                "MenuBar.selectionBackground", BTN_HOVER, "MenuBar.selectionForeground", TEXT, "MenuBar.highlight", BAR, "MenuBar.shadow", BAR,
+                "Menu.background", CARD, "Menu.foreground", TEXT, "Menu.font", f, "Menu.selectionBackground", BTN_HOVER, "Menu.selectionForeground", TEXT,
+                "Menu.acceleratorForeground", SUB, "Menu.acceleratorSelectionForeground", TEXT, "Menu.disabledForeground", MUTED,
+                "Menu.border", new EmptyBorder(7, 12, 7, 12), "Menu.arrowIcon", new ArrowIcon(), "Menu.borderPainted", Boolean.FALSE,
+                "MenuItem.background", CARD, "MenuItem.foreground", TEXT, "MenuItem.font", f, "MenuItem.selectionBackground", BTN_HOVER,
+                "MenuItem.selectionForeground", TEXT, "MenuItem.acceleratorForeground", SUB, "MenuItem.acceleratorSelectionForeground", TEXT,
+                "MenuItem.acceleratorFont", small, "MenuItem.disabledForeground", MUTED, "MenuItem.border", new EmptyBorder(7, 12, 7, 14),
+                "MenuItem.checkIcon", new BlankIcon(0), "MenuItem.borderPainted", Boolean.FALSE,
                 "CheckBoxMenuItem.background", CARD, "CheckBoxMenuItem.foreground", TEXT, "CheckBoxMenuItem.font", f,
-                "CheckBoxMenuItem.selectionBackground", BTN_ON, "CheckBoxMenuItem.selectionForeground", Color.WHITE,
-                "Separator.foreground", LINE, "Separator.background", CARD,
-                "ToolTip.background", new Color(0x3C3C40), "ToolTip.foreground", TEXT, "ToolTip.font", font(12.5f, Font.PLAIN),
-                "ToolTip.border", BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(4, 8, 4, 8)),
-                "ScrollPane.background", BG, "Viewport.background", BG, "ScrollPane.border", BorderFactory.createEmptyBorder(),
-                "ProgressBar.foreground", ACCENT, "ProgressBar.background", CARD, "ProgressBar.border", BorderFactory.createEmptyBorder(),
-                "Slider.background", BAR, "Slider.foreground", ACCENT, "Spinner.background", CARD, "Spinner.foreground", TEXT, "Spinner.font", f,
-                "List.background", CARD, "List.foreground", TEXT, "List.font", f, "List.selectionBackground", BTN_ON, "List.selectionForeground", Color.WHITE,
-                "Table.background", CARD, "Table.foreground", TEXT, "Table.font", f, "Table.gridColor", LINE, "Table.selectionBackground", BTN_ON,
-                "Table.selectionForeground", Color.WHITE, "TableHeader.background", BAR, "TableHeader.foreground", SUB, "TableHeader.font", font(12.5f, Font.BOLD),
-                "TabbedPane.background", BAR, "TabbedPane.foreground", TEXT, "TabbedPane.font", f, "TabbedPane.selected", CARD,
+                "CheckBoxMenuItem.selectionBackground", BTN_HOVER, "CheckBoxMenuItem.selectionForeground", TEXT,
+                "CheckBoxMenuItem.acceleratorForeground", SUB, "CheckBoxMenuItem.acceleratorFont", small, "CheckBoxMenuItem.disabledForeground", MUTED,
+                "CheckBoxMenuItem.border", new EmptyBorder(7, 12, 7, 14), "CheckBoxMenuItem.checkIcon", new BlankIcon(0),
+                "RadioButtonMenuItem.background", CARD, "RadioButtonMenuItem.foreground", TEXT, "RadioButtonMenuItem.font", f,
+                "RadioButtonMenuItem.selectionBackground", BTN_HOVER, "RadioButtonMenuItem.selectionForeground", TEXT,
+                "RadioButtonMenuItem.acceleratorForeground", SUB, "RadioButtonMenuItem.acceleratorFont", small,
+                "RadioButtonMenuItem.disabledForeground", MUTED, "RadioButtonMenuItem.border", new EmptyBorder(7, 12, 7, 14),
+                "RadioButtonMenuItem.checkIcon", new BlankIcon(0),
+                "Separator.foreground", LINE_SOFT, "Separator.background", CARD, "PopupMenuSeparator.foreground", LINE, "PopupMenuSeparator.background", CARD,
+                "ToolTip.background", TIP, "ToolTip.foreground", TEXT, "ToolTip.font", small,
+                "ToolTip.border", BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(5, 9, 5, 9)),
+                "ScrollPane.background", BG, "Viewport.background", BG, "ScrollPane.border", pad, "ScrollBar.width", 10,
+                "ScrollBar.background", BG, "ScrollBar.thumb", BTN_HOVER, "ScrollBar.track", BG,
+                "ProgressBar.foreground", ACCENT, "ProgressBar.background", LINE, "ProgressBar.border", pad,
+                "ProgressBar.selectionForeground", TEXT, "ProgressBar.selectionBackground", TEXT,
+                "Slider.background", BAR, "Slider.foreground", ACCENT, "Slider.focus", new Color(0, 0, 0, 0),
+                "Spinner.background", CARD, "Spinner.foreground", TEXT, "Spinner.font", f, "Spinner.border", new FieldBorder(),
+                "List.background", CARD, "List.foreground", TEXT, "List.font", f, "List.selectionBackground", SELECT, "List.selectionForeground", TEXT,
+                "List.focusCellHighlightBorder", new EmptyBorder(5, 10, 5, 10), "List.cellNoFocusBorder", new EmptyBorder(5, 10, 5, 10),
+                "List.focusSelectedCellHighlightBorder", new EmptyBorder(5, 10, 5, 10),
+                "Table.background", CARD, "Table.foreground", TEXT, "Table.font", f, "Table.gridColor", LINE_SOFT, "Table.selectionBackground", SELECT,
+                "Table.selectionForeground", TEXT, "Table.rowHeight", 28, "Table.focusCellHighlightBorder", new EmptyBorder(0, 8, 0, 8),
+                "Table.cellNoFocusBorder", new EmptyBorder(0, 8, 0, 8), "Table.focusCellBackground", SELECT, "Table.focusCellForeground", TEXT,
+                "Table.scrollPaneBorder", BorderFactory.createLineBorder(LINE_SOFT),
+                "TableHeader.background", BAR, "TableHeader.foreground", SUB, "TableHeader.font", font(12f, Font.BOLD),
+                "TableHeader.cellBorder", BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE), new EmptyBorder(6, 8, 6, 8)),
+                "TabbedPane.background", BAR, "TabbedPane.foreground", SUB, "TabbedPane.font", f, "TabbedPane.selected", BAR,
+                "TabbedPane.contentAreaColor", BAR, "TabbedPane.tabAreaBackground", BAR, "TabbedPane.light", LINE_SOFT,
+                "TabbedPane.highlight", LINE_SOFT, "TabbedPane.shadow", LINE_SOFT, "TabbedPane.darkShadow", LINE_SOFT, "TabbedPane.focus", ACCENT,
                 "FileChooser.listViewBackground", CARD, "TitledBorder.titleColor", SUB, "Viewport.foreground", TEXT,
+                "FileChooser.upFolderIcon", icon("back", 18, TEXT), "FileChooser.homeFolderIcon", icon("folder", 18, TEXT),
+                "FileChooser.newFolderIcon", icon("plus", 18, TEXT), "FileChooser.listViewIcon", icon("menu", 18, TEXT),
+                "FileChooser.detailsViewIcon", icon("grid", 18, TEXT), "FileView.directoryIcon", icon("folder", 18, VALUE),
+                "FileView.fileIcon", icon("file", 18, SUB), "FileView.computerIcon", icon("server", 18, SUB),
+                "FileView.hardDriveIcon", icon("server", 18, SUB), "FileView.floppyDriveIcon", icon("save", 18, SUB),
+                "Tree.background", CARD, "Tree.foreground", TEXT, "Tree.textForeground", TEXT, "Tree.textBackground", CARD,
+                "Tree.selectionBackground", SELECT, "Tree.selectionForeground", TEXT, "Tree.font", f,
+                "SplitPane.background", BG, "SplitPane.dividerSize", 6, "SplitPane.border", pad, "SplitPaneDivider.border", pad,
+                "Desktop.background", BG, "RootPane.background", BG,
+                // The app's own painters for standard parts (all classes below):
+                "ComboBoxUI", DarkCombo.class.getName(), "TextFieldUI", FieldUi.class.getName(),
+                "PasswordFieldUI", PasswordUi.class.getName(), "FormattedTextFieldUI", FormattedUi.class.getName(),
+                "ButtonUI", ButtonUi.class.getName(), "ToggleButtonUI", ToggleUi.class.getName(),
+                "CheckBoxUI", CheckUi.class.getName(), "RadioButtonUI", RadioUi.class.getName(),
+                "ScrollBarUI", ThinBar.class.getName(), "SliderUI", FlatSlider.class.getName(),
+                "ProgressBarUI", FlatProgress.class.getName(), "SpinnerUI", FlatSpinner.class.getName(),
+                "TabbedPaneUI", Tabs.class.getName(), "PopupMenuSeparatorUI", MenuSep.class.getName(),
+                "SeparatorUI", MenuSep.class.getName(), "MenuItemUI", MenuItemUi.class.getName(),
+                "CheckBoxMenuItemUI", CheckMenuUi.class.getName(), "RadioButtonMenuItemUI", RadioMenuUi.class.getName(),
+                "MenuUI", MenuUi.class.getName(), "MenuBarUI", MenuBarUi.class.getName(),
         };
         for (int i = 0; i < kv.length; i += 2) UIManager.put(kv[i], kv[i + 1]);
         ToolTipManager.sharedInstance().setInitialDelay(450);
-        UIManager.put("ComboBoxUI", DarkCombo.class.getName());
         UIManager.put("CheckBox.icon", new CheckIcon(false));
-        UIManager.put("CheckBoxMenuItem.checkIcon", new CheckIcon(true));
+        UIManager.put("RadioButton.icon", new RadioIcon());
         UIManager.put("CheckBox.focus", new Color(0, 0, 0, 0));
-        UIManager.put("MenuBar.background", BAR);
-        UIManager.put("MenuBar.border", BorderFactory.createEmptyBorder());
+        UIManager.put("RadioButton.focus", new Color(0, 0, 0, 0));
         UIManager.put("ComboBox.border", BorderFactory.createEmptyBorder());
-        UIManager.put("PopupMenu.border", BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(4, 0, 4, 0)));
     }
 
     static Font font(float size, int style) { return new Font(family, style, Math.round(size)).deriveFont(style, size); }
@@ -136,7 +204,7 @@ final class DeskUi {
             int w = 0;
             if (iconName != null) w += 20;
             if (text != null && !text.isEmpty()) w += (iconName != null ? 8 : 0) + fm.stringWidth(text);
-            return new Dimension(w + (text == null || text.isEmpty() ? 16 : 30), 36);
+            return new Dimension(w + (text == null || text.isEmpty() ? 14 : 30), CONTROL_H);
         }
         public Dimension getMaximumSize() { return getPreferredSize(); }
 
@@ -151,21 +219,21 @@ final class DeskUi {
                 return;
             }
             Color bg = null;
-            if (kind == PRIMARY) bg = !isEnabled() ? new Color(0x2C3E52) : down ? BTN_ON.darker() : hover ? new Color(0x2A86E0) : BTN_ON;
-            else if (on) bg = BTN_ON;
-            else if (kind == NORMAL) bg = down ? CARD : hover ? BTN_HOVER : BTN;
-            else if (hover || down) bg = down ? CARD : BTN;
-            if (bg != null) { g.setColor(bg); g.fill(new RoundRectangle2D.Float(0, 0, w, h, 12, 12)); }
-            Color fg = isEnabled() ? (kind == TOOL && !on && !hover ? SUB : isForegroundSet() && !on ? getForeground() : TEXT) : LINE;
+            if (kind == PRIMARY) bg = !isEnabled() ? BTN : down ? ACCENT_DOWN : hover ? ACCENT_HOVER : BTN_ON;
+            else if (on) bg = down ? ACCENT_DOWN : BTN_ON;
+            else if (kind == NORMAL) bg = !isEnabled() ? BTN : down ? CARD : hover ? BTN_HOVER : BTN;
+            else if (hover || down) bg = down ? CARD : BTN_HOVER;
+            if (bg != null) { g.setColor(bg); g.fill(new RoundRectangle2D.Float(0, 0, w, h, R_MD, R_MD)); }
+            Color fg = isEnabled() ? (kind == PRIMARY || on ? Color.WHITE : isForegroundSet() ? getForeground() : TEXT) : MUTED;
             g.setFont(getFont());
             FontMetrics fm = g.getFontMetrics();
             if (kind == TOOL) {
-                if (iconName != null) new DeskIcons(iconName, 22, isEnabled() ? (on || hover ? TEXT : iconColor) : LINE).paintIcon(this, g, (w - 22) / 2, compact ? (h - 22) / 2 : 7);
+                if (iconName != null) new DeskIcons(iconName, 22, isEnabled() ? (on || hover ? TEXT : iconColor) : MUTED).paintIcon(this, g, (w - 22) / 2, compact ? (h - 22) / 2 : 7);
                 if (text != null && !compact) { g.setColor(fg); g.drawString(text, (w - fm.stringWidth(text)) / 2, h - 9); }
             } else {
                 int tw = text == null || text.isEmpty() ? 0 : fm.stringWidth(text);
                 int cw = (iconName != null ? 20 : 0) + (iconName != null && tw > 0 ? 8 : 0) + tw, x = (w - cw) / 2;
-                if (iconName != null) { new DeskIcons(iconName, 20, isEnabled() ? (on || kind == PRIMARY ? TEXT : iconColor) : LINE).paintIcon(this, g, x, (h - 20) / 2); x += 28; }
+                if (iconName != null) { new DeskIcons(iconName, 20, isEnabled() ? (on || kind == PRIMARY ? Color.WHITE : iconColor) : MUTED).paintIcon(this, g, x, (h - 20) / 2); x += 28; }
                 if (tw > 0) { g.setColor(fg); g.drawString(text, x, (h - fm.getHeight()) / 2 + fm.getAscent()); }
             }
             g.dispose();
@@ -173,14 +241,14 @@ final class DeskUi {
     }
 
     // ---------------- toolbar buttons: one look everywhere ----------------
-    static final Color TOOL_FILL = new Color(0x2E2E32), TOOL_EDGE = new Color(0x4A4A50), TOOL_EDGE_HOVER = new Color(0x606068);
+    static final Color TOOL_FILL = CARD, TOOL_EDGE = LINE, TOOL_EDGE_HOVER = new Color(0x4C5059);
 
     /** The outlined, lightly filled box of a toolbar button (x0..x0+w), so every tool reads as a button before it's touched. */
-    static java.awt.geom.RoundRectangle2D toolShape(int x0, int w, int h) { return new RoundRectangle2D.Float(x0 + 2.5f, 3.5f, w - 5, h - 7, 12, 12); }
+    static java.awt.geom.RoundRectangle2D toolShape(int x0, int w, int h) { return new RoundRectangle2D.Float(x0 + 2.5f, 3.5f, w - 5, h - 7, R_MD, R_MD); }
 
     static void toolBox(Graphics2D g, int x0, int w, int h, boolean on, boolean hover, boolean down, boolean enabled) {
         java.awt.geom.RoundRectangle2D box = toolShape(x0, w, h);
-        g.setColor(on ? (down ? BTN_ON.darker() : BTN_ON) : down ? CARD : hover && enabled ? BTN_HOVER : TOOL_FILL);
+        g.setColor(on ? (down ? ACCENT_DOWN : BTN_ON) : down ? BTN : hover && enabled ? BTN_HOVER : TOOL_FILL);
         g.fill(box);
         g.setColor(on ? BTN_ON : hover && enabled ? TOOL_EDGE_HOVER : TOOL_EDGE);
         g.setStroke(new BasicStroke(1f));
@@ -194,9 +262,9 @@ final class DeskUi {
         boolean label = text != null && !compact;
         int block = 22 + (label ? 3 + fm.getAscent() + fm.getDescent() : 0);
         int top = 3 + (h - 6 - block) / 2;
-        if (icon != null) new DeskIcons(icon, 22, enabled ? (lit ? TEXT : iconColor) : LINE).paintIcon(c, g, x0 + (w - 22) / 2, top);
+        if (icon != null) new DeskIcons(icon, 22, enabled ? (lit ? TEXT : iconColor) : MUTED).paintIcon(c, g, x0 + (w - 22) / 2, top);
         if (label) {
-            g.setColor(enabled ? (lit ? TEXT : SUB) : LINE);
+            g.setColor(enabled ? (lit ? TEXT : SUB) : MUTED);
             g.drawString(text, x0 + (w - fm.stringWidth(text)) / 2f, top + 22 + 3 + fm.getAscent());
         }
     }
@@ -216,14 +284,15 @@ final class DeskUi {
             boolean on = c instanceof AbstractButton && ((AbstractButton) c).isSelected();
             Graphics2D g = (Graphics2D) g0.create();
             aa(g);
+            boolean en = c == null || c.isEnabled();
             if (!menu) {
-                g.setColor(on ? BTN_ON : CARD);
-                g.fillRoundRect(x + 1, y + 1, 16, 16, 6, 6);
-                g.setColor(on ? BTN_ON : SUB);
-                g.drawRoundRect(x + 1, y + 1, 15, 15, 6, 6);
+                g.setColor(on ? (en ? BTN_ON : BTN_HOVER) : CARD);
+                g.fillRoundRect(x + 1, y + 1, 16, 16, R_SM, R_SM);
+                g.setColor(on ? (en ? BTN_ON : BTN_HOVER) : en ? TOOL_EDGE_HOVER : LINE);
+                g.drawRoundRect(x + 1, y + 1, 15, 15, R_SM, R_SM);
             }
             if (on) {
-                g.setColor(menu ? VALUE : Color.WHITE);
+                g.setColor(menu ? (en ? VALUE : MUTED) : Color.WHITE);
                 g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.drawPolyline(new int[]{x + 5, x + 8, x + 13}, new int[]{y + 9, y + 12, y + 6}, 3);
             }
@@ -231,58 +300,98 @@ final class DeskUi {
         }
     }
 
-    /** Dark, rounded combo boxes with a chevron and a dark list. */
+    /**
+     * Drop-downs: the same rounded field as text fields (outline lights up under the mouse and in the accent while
+     * open), a chevron, and a menu-style list. The value is shown through the list's renderer, so drop-downs with
+     * their own renderer (the file chooser's file types, say) show the same words in the field as in the list.
+     */
     public static final class DarkCombo extends javax.swing.plaf.basic.BasicComboBoxUI {
+        boolean hover;
         public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new DarkCombo(); }
         @Override public void installUI(JComponent c) {
             super.installUI(c);
             c.setOpaque(false);
-            c.setBorder(new EmptyBorder(3, 10, 3, 4));
+            c.setBorder(new EmptyBorder(3, 12, 3, 6));
             c.setFont(font(13.5f, Font.PLAIN));
             c.setForeground(TEXT);
             c.setBackground(CARD);
+            MouseAdapter m = new MouseAdapter() {
+                public void mouseEntered(MouseEvent e) { hover = true; c.repaint(); }
+                public void mouseExited(MouseEvent e) { hover = false; c.repaint(); }
+            };
+            c.addMouseListener(m);
+            for (Component k : c.getComponents()) k.addMouseListener(m);
         }
         @Override protected JButton createArrowButton() {
             JButton b = new JButton(icon("chevron", 16, SUB));
-            b.setBorder(new EmptyBorder(0, 4, 0, 6));
+            b.setBorder(new EmptyBorder(0, 4, 0, 4));
             b.setContentAreaFilled(false);
             b.setFocusable(false);
             b.setOpaque(false);
             return b;
         }
+        @Override protected javax.swing.plaf.basic.ComboPopup createPopup() {
+            javax.swing.plaf.basic.BasicComboPopup p = new javax.swing.plaf.basic.BasicComboPopup(comboBox) {
+                @Override protected void configureList() {
+                    super.configureList();
+                    list.setBackground(CARD);
+                    list.setSelectionBackground(BTN_HOVER);
+                    list.setSelectionForeground(TEXT);
+                }
+                @Override protected JScrollPane createScroller() {
+                    JScrollPane sp = super.createScroller();
+                    sp.setBorder(BorderFactory.createEmptyBorder());
+                    sp.getVerticalScrollBar().setUI(new ThinBar());
+                    return sp;
+                }
+            };
+            p.setBorder(new PopupBorder());
+            return p;
+        }
         @Override public void paint(Graphics g0, JComponent c) {
             Graphics2D g = (Graphics2D) g0.create();
             aa(g);
+            boolean open = comboBox.isPopupVisible();
             g.setColor(comboBox.isEnabled() ? CARD : BAR);
-            g.fillRoundRect(0, 0, c.getWidth(), c.getHeight(), 10, 10);
-            g.setColor(LINE);
-            g.drawRoundRect(0, 0, c.getWidth() - 1, c.getHeight() - 1, 10, 10);
+            g.fill(new RoundRectangle2D.Float(0, 0, c.getWidth(), c.getHeight(), R_MD, R_MD));
+            g.setColor(open ? ACCENT : hover && comboBox.isEnabled() ? TOOL_EDGE_HOVER : LINE);
+            g.draw(new RoundRectangle2D.Float(0.5f, 0.5f, c.getWidth() - 1, c.getHeight() - 1, R_MD, R_MD));
             g.dispose();
             super.paint(g0, c);
         }
         @Override public void paintCurrentValueBackground(Graphics g, Rectangle b, boolean hasFocus) { }
         @Override public void paintCurrentValue(Graphics g, Rectangle bounds, boolean hasFocus) {
             Object v = comboBox.getSelectedItem();
+            String t = v == null ? "" : v.toString();
+            @SuppressWarnings("unchecked") ListCellRenderer<Object> r = (ListCellRenderer<Object>) comboBox.getRenderer();
+            if (r != null) {
+                Component k = r.getListCellRendererComponent(listBox, v, -1, false, false);
+                if (k instanceof JLabel) t = ((JLabel) k).getText();
+            }
             g.setFont(comboBox.getFont());
-            g.setColor(comboBox.isEnabled() ? TEXT : SUB);
+            g.setColor(comboBox.isEnabled() ? TEXT : MUTED);
             FontMetrics fm = g.getFontMetrics();
             ((Graphics2D) g).setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.drawString(v == null ? "" : v.toString(), bounds.x, bounds.y + (bounds.height - fm.getHeight()) / 2 + fm.getAscent());
+            g.drawString(DeskLibrary.clip(t == null ? "" : t, fm, bounds.width), bounds.x, bounds.y + (bounds.height - fm.getHeight()) / 2 + fm.getAscent());
         }
         @Override protected ListCellRenderer<Object> createRenderer() {
             return new DefaultListCellRenderer() {
                 public Component getListCellRendererComponent(JList<?> l, Object v, int i, boolean sel, boolean f) {
                     JLabel r = (JLabel) super.getListCellRendererComponent(l, v, i, sel, false);
-                    r.setBorder(new EmptyBorder(6, 10, 6, 10));
-                    r.setBackground(sel ? BTN_ON : CARD);
-                    r.setForeground(sel ? Color.WHITE : TEXT);
+                    r.setBorder(new EmptyBorder(7, 12, 7, 12));
+                    r.setOpaque(true);
+                    r.setBackground(sel ? BTN_HOVER : CARD);
+                    r.setForeground(TEXT);
                     r.setFont(font(13.5f, Font.PLAIN));
+                    boolean cur = i >= 0 && v != null && v.equals(comboBox.getSelectedItem());
+                    r.setIcon(new MarkIcon(cur));
+                    r.setIconTextGap(6);
                     return r;
                 }
             };
         }
-        @Override public Dimension getMinimumSize(JComponent c) { Dimension d = super.getMinimumSize(c); return new Dimension(d.width + 8, Math.max(32, d.height)); }
-        @Override public Dimension getPreferredSize(JComponent c) { Dimension d = super.getPreferredSize(c); return new Dimension(d.width + 8, Math.max(32, d.height)); }
+        @Override public Dimension getMinimumSize(JComponent c) { Dimension d = super.getMinimumSize(c); return new Dimension(d.width + 8, Math.max(CONTROL_H, d.height)); }
+        @Override public Dimension getPreferredSize(JComponent c) { Dimension d = super.getPreferredSize(c); return new Dimension(d.width + 8, Math.max(CONTROL_H, d.height)); }
     }
 
     /** A panel with a rounded, filled background. */
@@ -333,6 +442,17 @@ final class DeskUi {
     static Btn chip(String text, boolean on, ActionListener a) {
         Btn b = new Btn(text, null, Btn.NORMAL, a) {
             public Dimension getPreferredSize() { Dimension d = super.getPreferredSize(); return new Dimension(d.width - 6, 30); }
+            protected void paintComponent(Graphics g0) {
+                if (on || !isEnabled()) { super.paintComponent(g0); return; }
+                Graphics2D g = (Graphics2D) g0.create(); aa(g);
+                g.setColor(down ? CARD : hover ? BTN_HOVER : BTN);
+                g.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), R_MD, R_MD));
+                g.setFont(getFont());
+                FontMetrics fm = g.getFontMetrics();
+                g.setColor(TEXT);
+                g.drawString(text, (getWidth() - fm.stringWidth(text)) / 2, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                g.dispose();
+            }
         };
         b.setFont(font(13f, Font.PLAIN));
         b.setOn(on);
@@ -353,23 +473,7 @@ final class DeskUi {
         JSlider s = new JSlider(min, max, Math.max(min, Math.min(max, value)));
         s.setOpaque(false);
         s.setFocusable(false);
-        s.setUI(new javax.swing.plaf.basic.BasicSliderUI(s) {
-            public void paintTrack(Graphics g0) {
-                Graphics2D g = (Graphics2D) g0.create(); aa(g);
-                int y = trackRect.y + trackRect.height / 2 - 2;
-                g.setColor(LINE); g.fillRoundRect(trackRect.x, y, trackRect.width, 4, 4, 4);
-                g.setColor(ACCENT); g.fillRoundRect(trackRect.x, y, thumbRect.x + thumbRect.width / 2 - trackRect.x, 4, 4, 4);
-                g.dispose();
-            }
-            public void paintThumb(Graphics g0) {
-                Graphics2D g = (Graphics2D) g0.create(); aa(g);
-                int d = 14, x = thumbRect.x + (thumbRect.width - d) / 2, y = thumbRect.y + (thumbRect.height - d) / 2;
-                g.setColor(Color.WHITE); g.fillOval(x, y, d, d);
-                g.dispose();
-            }
-            public void paintFocus(Graphics g) { }
-            protected Dimension getThumbSize() { return new Dimension(16, 16); }
-        });
+        s.setUI(new FlatSlider(s));
         s.addChangeListener(e -> { val.setText(s.getValue() + (unit.isEmpty() ? "" : " " + unit)); onChange.accept(s.getValue()); });
         p.add(s, BorderLayout.CENTER);
         return p;
@@ -390,8 +494,8 @@ final class DeskUi {
         protected void paintComponent(Graphics g0) {
             Graphics2D g = (Graphics2D) g0.create(); aa(g);
             int y = (getHeight() - 22) / 2;
-            g.setColor(on ? BTN_ON : LINE); g.fillRoundRect(0, y, 40, 22, 22, 22);
-            g.setColor(Color.WHITE); g.fillOval(on ? 20 : 2, y + 2, 18, 18);
+            g.setColor(on ? BTN_ON : BTN_HOVER); g.fillRoundRect(0, y, 40, 22, 22, 22);
+            g.setColor(on ? Color.WHITE : new Color(0xC9CCD2)); g.fillOval(on ? 20 : 2, y + 2, 18, 18);
             g.dispose();
         }
     }
@@ -418,9 +522,9 @@ final class DeskUi {
 
     /** A section heading for panels and settings. */
     static JLabel heading(String t) {
-        JLabel l = label(t.toUpperCase(java.util.Locale.getDefault()), 12f, SUB);
-        l.setFont(font(12f, Font.BOLD));
-        l.setBorder(new EmptyBorder(16, 0, 4, 0));
+        JLabel l = label(t.toUpperCase(java.util.Locale.getDefault()), 11.5f, SUB);
+        l.setFont(caps(11.5f));
+        l.setBorder(new EmptyBorder(18, 2, 6, 0));
         l.setAlignmentX(0);
         return l;
     }
@@ -511,8 +615,10 @@ final class DeskUi {
         return s;
     }
 
-    static final class ThinBar extends BasicScrollBarUI {
-        protected void configureScrollBarColors() { thumbColor = new Color(0x5A5A60); trackColor = BG; }
+    /** Thin, rounded scrollbars with no arrow buttons, in every scroll pane. */
+    public static final class ThinBar extends BasicScrollBarUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new ThinBar(); }
+        protected void configureScrollBarColors() { thumbColor = new Color(0x4A4D55); trackColor = BG; }
         protected JButton createDecreaseButton(int o) { return zero(); }
         protected JButton createIncreaseButton(int o) { return zero(); }
         static JButton zero() { JButton b = new JButton(); b.setPreferredSize(new Dimension(0, 0)); return b; }
@@ -521,7 +627,7 @@ final class DeskUi {
             if (r.isEmpty()) return;
             Graphics2D g = (Graphics2D) g0.create();
             aa(g);
-            g.setColor(isThumbRollover() ? new Color(0x7A7A80) : thumbColor);
+            g.setColor(isThumbRollover() || isDragging ? new Color(0x6A6E78) : thumbColor);
             g.fillRoundRect(r.x + 2, r.y + 2, r.width - 4, r.height - 4, 8, 8);
             g.dispose();
         }
@@ -557,13 +663,15 @@ final class DeskUi {
         if (buttons.length == 0) buttons = new String[]{"Close"};
         final JDialog d = new JDialog(owner(parent), "Insula", Dialog.ModalityType.APPLICATION_MODAL);
         final int[] res = {-1};
-        JPanel root = new JPanel(new BorderLayout(0, 14));
+        JPanel root = new JPanel(new BorderLayout());
         root.setBackground(BAR);
-        root.setBorder(new EmptyBorder(18, 22, 16, 22));
-        if (title != null && !title.isEmpty()) root.add(title(title, 17), BorderLayout.NORTH);
-        root.add(body, BorderLayout.CENTER);
-        JPanel br = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        br.setOpaque(false);
+        JPanel content = new JPanel(new BorderLayout(0, 12));
+        content.setOpaque(false);
+        content.setBorder(new EmptyBorder(20, 24, 18, 24));
+        if (title != null && !title.isEmpty()) content.add(title(title, 17), BorderLayout.NORTH);
+        content.add(body, BorderLayout.CENTER);
+        root.add(content, BorderLayout.CENTER);
+        JPanel br = footer();
         Btn main = null;
         for (int i = buttons.length - 1; i >= 0; i--) {
             final int k = i;
@@ -716,7 +824,7 @@ final class DeskUi {
         protected void paintComponent(Graphics g0) {
             if (!hover) return;
             Graphics2D g = (Graphics2D) g0.create(); aa(g);
-            g.setColor(BTN); g.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12); g.dispose();
+            g.setColor(BTN); g.fillRoundRect(0, 0, getWidth(), getHeight(), R_MD, R_MD); g.dispose();
         }
     }
 
@@ -746,7 +854,8 @@ final class DeskUi {
         final JLabel l = new JLabel("<html><div style='width:" + Math.min(520, 30 + msg.length() * 7) + "px'>" + esc(msg) + "</div></html>") {
             protected void paintComponent(Graphics g0) {
                 Graphics2D g = (Graphics2D) g0.create(); aa(g);
-                g.setColor(new Color(0xEE3C3C40, true)); g.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
+                g.setColor(alpha(TIP, 0xF2)); g.fillRoundRect(0, 0, getWidth(), getHeight(), R_LG, R_LG);
+                g.setColor(LINE); g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, R_LG, R_LG);
                 g.dispose(); super.paintComponent(g0);
             }
         };
@@ -973,7 +1082,7 @@ final class DeskUi {
                 Graphics2D g = (Graphics2D) g0.create();
                 aa(g);
                 int w = getWidth(), h = getHeight();
-                g.setColor(new Color(0x45454A));
+                g.setColor(LINE);
                 g.fillRoundRect(0, 0, w, h, h, h);
                 g.setColor(ACCENT);
                 if (ind) { int x = (int) ((phase - 0.4f) * w), sw = (int) (w * 0.35f); g.setClip(new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, h, h)); g.fillRoundRect(x, 0, sw, h, h, h); }
@@ -1012,7 +1121,7 @@ final class DeskUi {
                 Graphics2D g = (Graphics2D) g0.create();
                 aa(g);
                 int w = getWidth(), h = getHeight();
-                g.setColor(new Color(0x26, 0x26, 0x29));
+                g.setColor(CARD);
                 g.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, h, h));
                 g.setColor(ACCENT);
                 g.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2, h - 2, h, h));
@@ -1050,6 +1159,416 @@ final class DeskUi {
                 return "This image couldn't be read. The file may be damaged, truncated, or use an unusual encoding.";
             String m = t.getMessage();
             return m == null || m.trim().isEmpty() ? "Something went wrong (" + t.getClass().getSimpleName() + "). Try again; if it keeps happening, report it from About." : m;
+        }
+    }
+
+    /** The bottom bar of a dialog: a divider line, then its buttons on the right (main action last). */
+    static JPanel footer() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        p.setBackground(BAR);
+        p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, LINE_SOFT), new EmptyBorder(12, 16, 12, 16)));
+        return p;
+    }
+
+    /** Small capitals for section headings, slightly spaced out. */
+    static Font caps(float size) {
+        java.util.Map<java.awt.font.TextAttribute, Object> a = new java.util.HashMap<>();
+        a.put(java.awt.font.TextAttribute.TRACKING, 0.06f);
+        return font(size, Font.BOLD).deriveFont(a);
+    }
+
+    /** Fills a selected or hovered navigation row (settings sections, library pages): one look everywhere. */
+    static void navFill(Graphics2D g, int x, int y, int w, int h, boolean on, boolean hover) {
+        if (!on && !hover) return;
+        g.setColor(on ? SELECT : BTN);
+        g.fill(new RoundRectangle2D.Float(x, y, w, h, R_MD, R_MD));
+        if (on) { g.setColor(ACCENT); g.fill(new RoundRectangle2D.Float(x, y + h / 2f - 8, 3, 16, 3, 3)); }
+    }
+
+    // ---------------- the theme for standard Swing parts ----------------
+
+    /** The outline of text fields, spinners and password boxes: rounded, lit in the accent while typing. */
+    static class FieldBorder extends javax.swing.border.AbstractBorder implements javax.swing.plaf.UIResource {
+        public Insets getBorderInsets(Component c) { return new Insets(7, 10, 7, 10); }
+        public Insets getBorderInsets(Component c, Insets i) { i.set(7, 10, 7, 10); return i; }
+        public void paintBorder(Component c, Graphics g0, int x, int y, int w, int h) {
+            Graphics2D g = (Graphics2D) g0.create(); aa(g);
+            boolean focus = c.isFocusOwner() || (c instanceof JSpinner && ((JSpinner) c).getEditor() instanceof JSpinner.DefaultEditor
+                    && ((JSpinner.DefaultEditor) ((JSpinner) c).getEditor()).getTextField().isFocusOwner());
+            boolean editable = !(c instanceof javax.swing.text.JTextComponent) || ((javax.swing.text.JTextComponent) c).isEditable();
+            g.setColor(focus && editable ? ACCENT : LINE);
+            g.draw(new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, w - 1, h - 1, R_MD, R_MD));
+            g.dispose();
+        }
+    }
+
+    /** Fills the rounded field behind text fields that use FieldBorder (others, inside tables say, paint as usual). */
+    static void fieldBackground(Graphics g0, JComponent c) {
+        if (!(c.getBorder() instanceof FieldBorder)) return;
+        Graphics2D g = (Graphics2D) g0.create(); aa(g);
+        boolean on = c.isEnabled() && (!(c instanceof javax.swing.text.JTextComponent) || ((javax.swing.text.JTextComponent) c).isEditable());
+        g.setColor(on ? CARD : BAR);
+        g.fill(new RoundRectangle2D.Float(0, 0, c.getWidth(), c.getHeight(), R_MD, R_MD));
+        g.dispose();
+    }
+
+    static void fieldInstall(javax.swing.text.JTextComponent t) {
+        if (t.getBorder() instanceof FieldBorder) t.setOpaque(false);
+        t.setDisabledTextColor(MUTED);
+        t.addFocusListener(new FocusAdapter() { public void focusGained(FocusEvent e) { t.repaint(); } public void focusLost(FocusEvent e) { t.repaint(); } });
+    }
+
+    public static final class FieldUi extends javax.swing.plaf.basic.BasicTextFieldUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new FieldUi(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); fieldInstall((javax.swing.text.JTextComponent) c); }
+        @Override protected void paintSafely(Graphics g) { fieldBackground(g, getComponent()); super.paintSafely(g); }
+    }
+
+    public static final class PasswordUi extends javax.swing.plaf.basic.BasicPasswordFieldUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new PasswordUi(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); fieldInstall((javax.swing.text.JTextComponent) c); }
+        @Override protected void paintSafely(Graphics g) { fieldBackground(g, getComponent()); super.paintSafely(g); }
+    }
+
+    public static final class FormattedUi extends javax.swing.plaf.basic.BasicFormattedTextFieldUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new FormattedUi(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); fieldInstall((javax.swing.text.JTextComponent) c); }
+        @Override protected void paintSafely(Graphics g) { fieldBackground(g, getComponent()); super.paintSafely(g); }
+    }
+
+    /** Standard buttons (in file choosers and the few plain JButtons): the same rounded grey button as the app's own. */
+    public static class ButtonUi extends javax.swing.plaf.basic.BasicButtonUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new ButtonUi(); }
+        @Override protected void installDefaults(AbstractButton b) {
+            super.installDefaults(b);
+            b.setOpaque(false);
+            b.setRolloverEnabled(true);
+            b.setFocusPainted(false);
+        }
+        @Override public void paint(Graphics g0, JComponent c) {
+            AbstractButton b = (AbstractButton) c;
+            ButtonModel m = b.getModel();
+            if (b.isContentAreaFilled() && c.getWidth() > 0) {
+                Graphics2D g = (Graphics2D) g0.create(); aa(g);
+                boolean main = b instanceof JButton && ((JButton) b).isDefaultButton(), sel = m.isSelected();
+                Color fill = !b.isEnabled() ? BTN : main || sel ? (m.isPressed() ? ACCENT_DOWN : m.isRollover() ? ACCENT_HOVER : BTN_ON)
+                        : m.isPressed() ? CARD : m.isRollover() ? BTN_HOVER : BTN;
+                g.setColor(fill);
+                g.fill(new RoundRectangle2D.Float(0, 0, c.getWidth(), c.getHeight(), R_MD, R_MD));
+                g.dispose();
+                b.setForeground(!b.isEnabled() ? MUTED : main || sel ? Color.WHITE : TEXT);
+            }
+            super.paint(g0, c);
+        }
+        @Override protected void paintButtonPressed(Graphics g, AbstractButton b) { }
+        @Override protected void paintText(Graphics g, AbstractButton b, Rectangle r, String text) {
+            ((Graphics2D) g).setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setColor(b.isEnabled() ? b.getForeground() : MUTED);
+            FontMetrics fm = g.getFontMetrics();
+            int mi = b.getDisplayedMnemonicIndex();
+            javax.swing.plaf.basic.BasicGraphicsUtils.drawStringUnderlineCharAt(b, (Graphics2D) g, text, mi, r.x, r.y + fm.getAscent());
+        }
+    }
+
+    public static final class ToggleUi extends ButtonUi {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new ToggleUi(); }
+    }
+
+    /** Check boxes and radio buttons without a box behind their label. */
+    public static final class CheckUi extends javax.swing.plaf.basic.BasicCheckBoxUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new CheckUi(); }
+        @Override protected void installDefaults(AbstractButton b) { super.installDefaults(b); b.setOpaque(false); b.setIconTextGap(8); b.setFocusPainted(false); }
+        @Override protected void paintFocus(Graphics g, Rectangle t, Dimension d) { }
+    }
+
+    public static final class RadioUi extends javax.swing.plaf.basic.BasicRadioButtonUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new RadioUi(); }
+        @Override protected void installDefaults(AbstractButton b) { super.installDefaults(b); b.setOpaque(false); b.setIconTextGap(8); b.setFocusPainted(false); }
+        @Override protected void paintFocus(Graphics g, Rectangle t, Dimension d) { }
+    }
+
+    /** A round radio mark: an empty ring, or the accent with a white dot when chosen. */
+    static final class RadioIcon implements Icon {
+        public int getIconWidth() { return 18; }
+        public int getIconHeight() { return 18; }
+        public void paintIcon(Component c, Graphics g0, int x, int y) {
+            boolean on = c instanceof AbstractButton && ((AbstractButton) c).isSelected(), en = c == null || c.isEnabled();
+            Graphics2D g = (Graphics2D) g0.create(); aa(g);
+            g.setColor(on ? (en ? BTN_ON : BTN_HOVER) : CARD);
+            g.fillOval(x + 1, y + 1, 16, 16);
+            g.setColor(on ? (en ? BTN_ON : BTN_HOVER) : en ? TOOL_EDGE_HOVER : LINE);
+            g.drawOval(x + 1, y + 1, 15, 15);
+            if (on) { g.setColor(Color.WHITE); g.fillOval(x + 6, y + 6, 6, 6); }
+            g.dispose();
+        }
+    }
+
+    /** An empty icon that keeps menu text in one column whether or not a row has an icon. */
+    static final class BlankIcon implements Icon, javax.swing.plaf.UIResource {
+        final int size;
+        BlankIcon(int size) { this.size = size; }
+        public int getIconWidth() { return size; }
+        public int getIconHeight() { return size; }
+        public void paintIcon(Component c, Graphics g, int x, int y) { }
+    }
+
+    /** The tick or dot of a menu row that can be on (check and radio menu items), in the icon column. */
+    static final class MarkIcon implements Icon, javax.swing.plaf.UIResource {
+        final boolean radio;
+        final Boolean fixed;
+        MarkIcon(boolean on) { radio = false; fixed = on; }
+        MarkIcon(boolean radio, Object follow) { this.radio = radio; fixed = null; }
+        public int getIconWidth() { return 18; }
+        public int getIconHeight() { return 18; }
+        public void paintIcon(Component c, Graphics g0, int x, int y) {
+            boolean on = fixed != null ? fixed : c instanceof AbstractButton && ((AbstractButton) c).isSelected();
+            if (!on) return;
+            Graphics2D g = (Graphics2D) g0.create(); aa(g);
+            g.setColor(c == null || c.isEnabled() ? VALUE : MUTED);
+            if (radio) g.fillOval(x + 6, y + 6, 7, 7);
+            else {
+                g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.drawPolyline(new int[]{x + 4, x + 8, x + 14}, new int[]{y + 9, y + 13, y + 5}, 3);
+            }
+            g.dispose();
+        }
+    }
+
+    /** The arrow of a submenu. */
+    static final class ArrowIcon implements Icon, javax.swing.plaf.UIResource {
+        public int getIconWidth() { return 14; }
+        public int getIconHeight() { return 14; }
+        public void paintIcon(Component c, Graphics g, int x, int y) { new DeskIcons("chevronr", 14, c != null && c.isEnabled() ? SUB : MUTED).paintIcon(c, g, x, y); }
+    }
+
+    /** The edge of menus and drop-down lists: a thin line and a little room above and below the rows. */
+    static final class PopupBorder extends javax.swing.border.AbstractBorder implements javax.swing.plaf.UIResource {
+        public Insets getBorderInsets(Component c) { return new Insets(5, 5, 5, 5); }
+        public Insets getBorderInsets(Component c, Insets i) { i.set(5, 5, 5, 5); return i; }
+        public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
+            g.setColor(CARD); g.fillRect(x, y, w, 5); g.fillRect(x, y + h - 5, w, 5); g.fillRect(x, y, 5, h); g.fillRect(x + w - 5, y, 5, h);
+            g.setColor(LINE); g.drawRect(x, y, w - 1, h - 1);
+        }
+    }
+
+    /** Lines between menu rows and in panels: one pixel, with room around it in menus. */
+    public static final class MenuSep extends javax.swing.plaf.basic.BasicSeparatorUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new MenuSep(); }
+        @Override public void paint(Graphics g, JComponent c) {
+            boolean menu = c.getParent() instanceof JPopupMenu;
+            g.setColor(menu ? LINE : LINE_SOFT);
+            if (((JSeparator) c).getOrientation() == SwingConstants.VERTICAL) g.fillRect(c.getWidth() / 2, 0, 1, c.getHeight());
+            else g.fillRect(menu ? 8 : 0, c.getHeight() / 2, c.getWidth() - (menu ? 16 : 0), 1);
+        }
+        @Override public Dimension getPreferredSize(JComponent c) {
+            boolean menu = c.getParent() instanceof JPopupMenu;
+            return ((JSeparator) c).getOrientation() == SwingConstants.VERTICAL ? new Dimension(1, 0) : new Dimension(0, menu ? 9 : 1);
+        }
+    }
+
+    /** Menu rows: one icon column (blank when a row has no icon), so every row's text lines up; rounded hover. */
+    static void menuRowInstall(JMenuItem mi, Icon mark) {
+        Runnable fix = () -> {
+            boolean inPopup = mi.getParent() instanceof JPopupMenu;
+            Icon ic = mi.getIcon();
+            if (inPopup && (ic == null || (ic instanceof BlankIcon && mark != null))) mi.setIcon(mark != null ? mark : new BlankIcon(18));
+            else if (!inPopup && ic instanceof BlankIcon) mi.setIcon(null);
+            boolean bar = mi.getParent() instanceof JMenuBar;
+            mi.setIconTextGap(bar ? 0 : 10);
+            if (bar && mi.getBorder() instanceof javax.swing.plaf.UIResource) mi.setBorder(new javax.swing.border.EmptyBorder(6, 10, 6, 10) { });
+        };
+        fix.run();
+        mi.addHierarchyListener(e -> { if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.PARENT_CHANGED) != 0) fix.run(); });
+    }
+
+    static void menuRowBackground(Graphics g0, JMenuItem mi, Color bg) {
+        Graphics2D g = (Graphics2D) g0.create(); aa(g);
+        boolean bar = mi instanceof JMenu && ((JMenu) mi).isTopLevelMenu();
+        if (mi.isOpaque()) { g.setColor(bar ? BAR : CARD); g.fillRect(0, 0, mi.getWidth(), mi.getHeight()); }
+        ButtonModel m = mi.getModel();
+        boolean lit = m.isArmed() || (mi instanceof JMenu && m.isSelected());
+        if (lit && mi.isEnabled()) {
+            g.setColor(BTN_HOVER);
+            if (bar) g.fill(new RoundRectangle2D.Float(1, 3, mi.getWidth() - 2, mi.getHeight() - 6, R_SM + 2, R_SM + 2));
+            else g.fill(new RoundRectangle2D.Float(0, 0, mi.getWidth(), mi.getHeight(), R_SM + 2, R_SM + 2));
+        }
+        g.dispose();
+    }
+
+    public static final class MenuItemUi extends javax.swing.plaf.basic.BasicMenuItemUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new MenuItemUi(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); menuRowInstall((JMenuItem) c, null); }
+        @Override protected void paintBackground(Graphics g, JMenuItem mi, Color bg) { menuRowBackground(g, mi, bg); }
+    }
+
+    public static final class CheckMenuUi extends javax.swing.plaf.basic.BasicCheckBoxMenuItemUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new CheckMenuUi(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); menuRowInstall((JMenuItem) c, new MarkIcon(false, null)); }
+        @Override protected void paintBackground(Graphics g, JMenuItem mi, Color bg) { menuRowBackground(g, mi, bg); }
+    }
+
+    public static final class RadioMenuUi extends javax.swing.plaf.basic.BasicRadioButtonMenuItemUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new RadioMenuUi(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); menuRowInstall((JMenuItem) c, new MarkIcon(true, null)); }
+        @Override protected void paintBackground(Graphics g, JMenuItem mi, Color bg) { menuRowBackground(g, mi, bg); }
+    }
+
+    public static final class MenuUi extends javax.swing.plaf.basic.BasicMenuUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new MenuUi(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); menuRowInstall((JMenuItem) c, null); }
+        @Override protected void paintBackground(Graphics g, JMenuItem mi, Color bg) { menuRowBackground(g, mi, bg); }
+    }
+
+    public static final class MenuBarUi extends javax.swing.plaf.basic.BasicMenuBarUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new MenuBarUi(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); c.setOpaque(true); c.setBackground(BAR); c.setBorder(new javax.swing.border.CompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE_SOFT), new EmptyBorder(1, 6, 1, 6))); }
+        @Override public void update(Graphics g, JComponent c) { g.setColor(BAR); g.fillRect(0, 0, c.getWidth(), c.getHeight()); paint(g, c); }
+    }
+
+    /** Sliders: a thin track filled in the accent up to a white knob. */
+    public static final class FlatSlider extends javax.swing.plaf.basic.BasicSliderUI {
+        public FlatSlider(JSlider s) { super(s); }
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new FlatSlider((JSlider) c); }
+        @Override public void installUI(JComponent c) { super.installUI(c); c.setOpaque(false); c.setFocusable(false); }
+        @Override public void paintTrack(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create(); aa(g);
+            boolean en = slider.isEnabled();
+            if (slider.getOrientation() == SwingConstants.HORIZONTAL) {
+                int y = trackRect.y + trackRect.height / 2 - 2;
+                g.setColor(BTN_HOVER); g.fillRoundRect(trackRect.x, y, trackRect.width, 4, 4, 4);
+                g.setColor(en ? ACCENT : MUTED); g.fillRoundRect(trackRect.x, y, thumbRect.x + thumbRect.width / 2 - trackRect.x, 4, 4, 4);
+            } else {
+                int x = trackRect.x + trackRect.width / 2 - 2, ty = thumbRect.y + thumbRect.height / 2;
+                g.setColor(BTN_HOVER); g.fillRoundRect(x, trackRect.y, 4, trackRect.height, 4, 4);
+                g.setColor(en ? ACCENT : MUTED); g.fillRoundRect(x, ty, 4, trackRect.y + trackRect.height - ty, 4, 4);
+            }
+            g.dispose();
+        }
+        @Override public void paintThumb(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create(); aa(g);
+            int d = 14, x = thumbRect.x + (thumbRect.width - d) / 2, y = thumbRect.y + (thumbRect.height - d) / 2;
+            g.setColor(slider.isEnabled() ? Color.WHITE : SUB); g.fillOval(x, y, d, d);
+            g.dispose();
+        }
+        @Override public void paintFocus(Graphics g) { }
+        @Override public void paintTicks(Graphics g) { }
+        @Override protected Dimension getThumbSize() { return new Dimension(16, 16); }
+    }
+
+    /** Progress bars: a slim rounded track with the accent fill. */
+    public static final class FlatProgress extends javax.swing.plaf.basic.BasicProgressBarUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new FlatProgress(); }
+        @Override public void installUI(JComponent c) { super.installUI(c); c.setOpaque(false); c.setBorder(BorderFactory.createEmptyBorder()); }
+        @Override public Dimension getPreferredSize(JComponent c) { Dimension d = super.getPreferredSize(c); if (progressBar.getOrientation() == SwingConstants.HORIZONTAL && !progressBar.isStringPainted()) d.height = 6; return d; }
+        @Override protected void paintDeterminate(Graphics g0, JComponent c) {
+            Graphics2D g = (Graphics2D) g0.create(); aa(g);
+            int w = c.getWidth(), h = Math.min(c.getHeight(), 6), y = (c.getHeight() - h) / 2;
+            g.setColor(BTN_HOVER); g.fillRoundRect(0, y, w, h, h, h);
+            int fw = (int) Math.round(w * progressBar.getPercentComplete());
+            if (fw > 0) { g.setColor(ACCENT); g.fillRoundRect(0, y, Math.max(h, fw), h, h, h); }
+            g.dispose();
+            if (progressBar.isStringPainted()) paintString(g0, 0, 0, w, c.getHeight(), fw, c.getInsets());
+        }
+        @Override protected void paintIndeterminate(Graphics g0, JComponent c) {
+            Graphics2D g = (Graphics2D) g0.create(); aa(g);
+            int w = c.getWidth(), h = Math.min(c.getHeight(), 6), y = (c.getHeight() - h) / 2;
+            g.setColor(BTN_HOVER); g.fillRoundRect(0, y, w, h, h, h);
+            Rectangle r = getBox(null);
+            if (r != null) { g.setClip(new RoundRectangle2D.Float(0, y, w, h, h, h)); g.setColor(ACCENT); g.fillRoundRect(r.x, y, r.width, h, h, h); }
+            g.dispose();
+        }
+    }
+
+    /** Number boxes: the same rounded field as text fields, with small up and down chevrons. */
+    public static final class FlatSpinner extends javax.swing.plaf.basic.BasicSpinnerUI {
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new FlatSpinner(); }
+        @Override protected void installDefaults() {
+            super.installDefaults();
+            spinner.setOpaque(false);
+            spinner.setBorder(new FieldBorder() {
+                public Insets getBorderInsets(Component c) { return new Insets(4, 8, 4, 4); }
+                public Insets getBorderInsets(Component c, Insets i) { i.set(4, 8, 4, 4); return i; }
+            });
+        }
+        @Override protected JComponent createEditor() { JComponent e = super.createEditor(); style(e); return e; }
+        @Override protected void replaceEditor(JComponent o, JComponent n) { super.replaceEditor(o, n); style(n); }
+        void style(JComponent e) {
+            e.setOpaque(false);
+            if (e instanceof JSpinner.DefaultEditor) {
+                JFormattedTextField t = ((JSpinner.DefaultEditor) e).getTextField();
+                t.setBorder(new EmptyBorder(2, 2, 2, 2));
+                t.setOpaque(false);
+                t.setForeground(TEXT);
+                t.addFocusListener(new FocusAdapter() { public void focusGained(FocusEvent ev) { spinner.repaint(); } public void focusLost(FocusEvent ev) { spinner.repaint(); } });
+            }
+        }
+        @Override protected Component createNextButton() { Component b = arrow("chevronu"); installNextButtonListeners(b); return b; }
+        @Override protected Component createPreviousButton() { Component b = arrow("chevron"); installPreviousButtonListeners(b); return b; }
+        JButton arrow(String icon) {
+            JButton b = new JButton(icon(icon, 12, SUB));
+            b.setContentAreaFilled(false);
+            b.setBorder(new EmptyBorder(0, 4, 0, 4));
+            b.setFocusable(false);
+            b.setPreferredSize(new Dimension(20, 12));
+            return b;
+        }
+        @Override public void paint(Graphics g0, JComponent c) {
+            Graphics2D g = (Graphics2D) g0.create(); aa(g);
+            g.setColor(c.isEnabled() ? CARD : BAR);
+            g.fill(new RoundRectangle2D.Float(0, 0, c.getWidth(), c.getHeight(), R_MD, R_MD));
+            g.dispose();
+            super.paint(g0, c);
+        }
+    }
+
+    /** Tabs: plain labels on the bar, the chosen one in full white with an accent line under it; a divider below. */
+    public static final class Tabs extends javax.swing.plaf.basic.BasicTabbedPaneUI {
+        int hoverTab = -1;
+        public static javax.swing.plaf.ComponentUI createUI(JComponent c) { return new Tabs(); }
+        @Override protected void installDefaults() {
+            super.installDefaults();
+            tabInsets = new Insets(9, 14, 9, 14);
+            selectedTabPadInsets = new Insets(0, 0, 0, 0);
+            tabAreaInsets = new Insets(4, 8, 0, 8);
+            contentBorderInsets = new Insets(1, 0, 0, 0);
+            tabPane.setOpaque(true);
+            tabPane.setBackground(BAR);
+            tabPane.setForeground(SUB);
+        }
+        @Override protected void installListeners() {
+            super.installListeners();
+            tabPane.addMouseMotionListener(new MouseMotionAdapter() {
+                public void mouseMoved(MouseEvent e) { int t = tabForCoordinate(tabPane, e.getX(), e.getY()); if (t != hoverTab) { hoverTab = t; tabPane.repaint(); } }
+            });
+            tabPane.addMouseListener(new MouseAdapter() { public void mouseExited(MouseEvent e) { hoverTab = -1; tabPane.repaint(); } });
+        }
+        @Override protected int calculateTabHeight(int placement, int index, int fontHeight) { return fontHeight + tabInsets.top + tabInsets.bottom + 2; }
+        @Override protected int getTabLabelShiftY(int p, int i, boolean s) { return 0; }
+        @Override protected int getTabLabelShiftX(int p, int i, boolean s) { return 0; }
+        @Override protected void paintTabBackground(Graphics g0, int p, int i, int x, int y, int w, int h, boolean sel) {
+            if (i == hoverTab && !sel) {
+                Graphics2D g = (Graphics2D) g0.create(); aa(g);
+                g.setColor(BTN); g.fill(new RoundRectangle2D.Float(x + 2, y + 3, w - 4, h - 8, R_SM + 2, R_SM + 2)); g.dispose();
+            }
+        }
+        @Override protected void paintTabBorder(Graphics g, int p, int i, int x, int y, int w, int h, boolean sel) {
+            if (sel) { g.setColor(ACCENT); g.fillRect(x + 8, y + h - 2, w - 16, 2); }
+        }
+        @Override protected void paintFocusIndicator(Graphics g, int p, Rectangle[] r, int i, Rectangle ir, Rectangle tr, boolean sel) { }
+        @Override protected void paintText(Graphics g, int p, Font font, FontMetrics fm, int i, String title, Rectangle tr, boolean sel) {
+            ((Graphics2D) g).setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setFont(font);
+            g.setColor(!tabPane.isEnabledAt(i) ? MUTED : sel || i == hoverTab ? TEXT : SUB);
+            g.drawString(title, tr.x, tr.y + fm.getAscent());
+        }
+        @Override protected void paintContentBorder(Graphics g, int p, int sel) {
+            Rectangle r = getTabAreaBounds();
+            g.setColor(LINE_SOFT);
+            g.fillRect(0, r.y + r.height, tabPane.getWidth(), 1);
+        }
+        Rectangle getTabAreaBounds() {
+            int h = calculateTabAreaHeight(tabPane.getTabPlacement(), runCount, maxTabHeight);
+            return new Rectangle(0, 0, tabPane.getWidth(), h);
         }
     }
 }

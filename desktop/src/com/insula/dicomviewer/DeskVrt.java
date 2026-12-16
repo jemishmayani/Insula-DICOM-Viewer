@@ -440,7 +440,7 @@ final class DeskVrt extends JFrame {
                 fm = g.getFontMetrics();
                 int w = fm.stringWidth(busyText) + 44, h = 54;
                 int x = (getWidth() - w) / 2, y = (getHeight() - h) / 2;
-                g.setColor(new Color(0xDD202022, true));
+                g.setColor(DeskUi.alpha(DeskUi.BAR, 0xDD));
                 g.fillRoundRect(x, y, w, h, 16, 16);
                 g.setColor(DeskUi.TEXT);
                 g.drawString(busyText, x + 22, y + (h - fm.getHeight()) / 2 + fm.getAscent());
@@ -533,7 +533,7 @@ final class DeskVrt extends JFrame {
     void showCutBar(float[] poly) {
         hideCutBar();
         cutPending = true;
-        JPanel bar = new DeskUi.Card(new FlowLayout(FlowLayout.CENTER, 6, 6), new Color(0xEE2A2A2E, true), 18);
+        JPanel bar = new DeskUi.Card(new FlowLayout(FlowLayout.CENTER, 6, 6), DeskUi.alpha(DeskUi.BAR, 0xEE), 18);
         bar.add(DeskUi.btn("Remove inside", "scissors", e -> { hideCutBar(); runCut(poly, true, -1); }).tip("Remove what's inside the outline"));
         bar.add(DeskUi.btn("Keep inside", "keepin", e -> { hideCutBar(); runCut(poly, false, -1); }).tip("Keep only what's inside the outline"));
         bar.add(DeskUi.btn("Reclassify", "recolor", e -> { hideCutBar(); int c = chooseClass("Move inside to"); if (c > 0) runCut(poly, true, c); }).tip("Move visible tissue inside to a tissue class"));
@@ -594,7 +594,7 @@ final class DeskVrt extends JFrame {
     void closePanel() { sideScroll.setVisible(false); getContentPane().revalidate(); }
 
     void note(JPanel c, String s) {
-        JLabel n = new JLabel("<html><div style='width:270px'>" + DeskUi.esc(s) + "</div></html>");
+        JLabel n = new JLabel("<html><div style='width:240px'>" + DeskUi.esc(s) + "</div></html>");
         n.setFont(DeskUi.font(13, Font.PLAIN));
         n.setForeground(DeskUi.SUB);
         n.setBorder(new EmptyBorder(4, 0, 6, 0));

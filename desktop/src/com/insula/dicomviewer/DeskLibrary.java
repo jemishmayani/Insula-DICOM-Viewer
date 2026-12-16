@@ -126,9 +126,9 @@ final class DeskLibrary extends JFrame {
             Graphics2D g = (Graphics2D) g0.create();
             DeskUi.aa(g);
             boolean on = page == idx;
-            if (on || hover) { g.setColor(on ? new Color(0x1E3A5C) : DeskUi.BTN); g.fill(new RoundRectangle2D.Float(8, 2, getWidth() - 16, getHeight() - 4, 12, 12)); }
+            DeskUi.navFill(g, 8, 2, getWidth() - 16, getHeight() - 4, on, hover);
             new DeskIcons(PAGE_ICONS[idx], 20, on ? DeskUi.VALUE : DeskUi.SUB).paintIcon(this, g, 22, (getHeight() - 20) / 2);
-            g.setFont(DeskUi.font(14.5f, on ? Font.BOLD : Font.PLAIN));
+            g.setFont(DeskUi.font(14f, on ? Font.BOLD : Font.PLAIN));
             g.setColor(on ? DeskUi.TEXT : DeskUi.SUB);
             FontMetrics fm = g.getFontMetrics();
             int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -719,9 +719,9 @@ final class DeskLibrary extends JFrame {
             Graphics2D g = (Graphics2D) g0.create();
             DeskUi.aa(g);
             int W = getWidth(), H = getHeight(), pad = 6;
-            g.setColor(sel ? new Color(0x1E3A5C) : DeskUi.CARD);
-            g.fill(new RoundRectangle2D.Float(pad, pad, W - 2 * pad, H - 2 * pad, 14, 14));
-            if (sel) { g.setColor(DeskUi.ACCENT); g.setStroke(new BasicStroke(1.5f)); g.draw(new RoundRectangle2D.Float(pad + 0.75f, pad + 0.75f, W - 2 * pad - 1.5f, H - 2 * pad - 1.5f, 14, 14)); }
+            g.setColor(sel ? DeskUi.SELECT : DeskUi.CARD);
+            g.fill(new RoundRectangle2D.Float(pad, pad, W - 2 * pad, H - 2 * pad, DeskUi.R_LG, DeskUi.R_LG));
+            if (sel) { g.setColor(DeskUi.ACCENT); g.setStroke(new BasicStroke(1.5f)); g.draw(new RoundRectangle2D.Float(pad + 0.75f, pad + 0.75f, W - 2 * pad - 1.5f, H - 2 * pad - 1.5f, DeskUi.R_LG, DeskUi.R_LG)); }
             int ts = H - 2 * pad - 20, tx = pad + 10, ty = pad + 10;
             g.setColor(Color.BLACK);
             g.fill(new RoundRectangle2D.Float(tx, ty, ts, ts, 10, 10));
@@ -793,7 +793,7 @@ final class DeskLibrary extends JFrame {
             Graphics2D g = (Graphics2D) g0.create();
             DeskUi.aa(g);
             int W = getWidth(), H = getHeight();
-            if (sel) { g.setColor(new Color(0x1E3A5C)); g.fill(new RoundRectangle2D.Float(6, 3, W - 12, H - 6, 12, 12)); }
+            DeskUi.navFill(g, 6, 3, W - 12, H - 6, sel, false);
             String ic = icon == null || icon.isEmpty() ? "file" : icon;
             new DeskIcons(ic, 24, DeskUi.TEXT).paintIcon(this, g, 22, (H - 24) / 2);
             g.setFont(DeskUi.font(15f, Font.BOLD));

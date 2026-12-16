@@ -357,8 +357,7 @@ final class DeskActions {
         p.add(DeskUi.label("Again", 12.5f, DeskUi.SUB));
         p.add(b);
         while (true) {
-            int r = JOptionPane.showConfirmDialog(parent, p, "Password for the ZIP (optional)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-            if (r != JOptionPane.OK_OPTION) return null;
+            if (DeskUi.dialog(parent, "Password for the ZIP (optional)", p, "OK", "Cancel") != 0) return null;
             char[] x = a.getPassword(), y = b.getPassword();
             if (!java.util.Arrays.equals(x, y)) { DeskUi.info(parent, "Passwords differ", "The two passwords don't match. Type them again."); continue; }
             if (x.length > 0 && x.length < 6) { DeskUi.info(parent, "Password too short", "Use at least 6 characters (longer is better), or leave both empty."); continue; }

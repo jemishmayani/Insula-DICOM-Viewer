@@ -156,7 +156,7 @@ final class DeskAbout {
         c.add(Box.createVerticalStrut(10));
         c.add(sp);
         for (Component k : c.getComponents()) ((JComponent) k).setAlignmentX(0);
-        JOptionPane.showMessageDialog(parent, c, "What's new", JOptionPane.PLAIN_MESSAGE);
+        DeskUi.dialog(parent, "What's new", c, "Close");
     }
 
     static String osName() { return DeskPlatform.isWindows() ? "Windows" : DeskPlatform.isMac() ? "macOS" : "Linux"; }

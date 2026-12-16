@@ -86,6 +86,7 @@ step "Decoders vs pydicom/OpenJPEG" decoders
 step "MPR geometry (phantoms)" $JAVA -Djava.awt.headless=true -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.MprPhantomTest
 step "DICOM writer (saved MPR series)" writer
 step "Backup, annotations, study sets" backup
+step "Anonymized export: no identifiers left (DICOM PS3.15 Annex E)" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.AnonymizerTest
 step "Smooth viewing (windowing, previews, loading)" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmoothViewingTest
 step "Demo study, comparison, parallel MPR build" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.DemoCompareTest
 step "3D VRT: tissue separation, edits, sessions" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.VrtTest

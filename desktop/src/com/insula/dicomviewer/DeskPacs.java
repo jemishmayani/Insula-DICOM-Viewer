@@ -11,6 +11,7 @@ import java.awt.event.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.List;
+import java.io.File;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -20,8 +21,10 @@ import org.json.JSONObject;
 
 /** DICOMweb client with one profile per institution: QIDO-RS study search and WADO-RS retrieval. */
 final class DeskPacs extends JFrame {
-    static final String[] AUTH = {"basic", "bearer", "none"};
-    static final String[] AUTH_LABELS = {"Username and password", "Access token", "No sign-in"};
+    static final String[] AUTH = {"basic", "bearer", "oauth", "none"};
+    static final String[] AUTH_LABELS = {"Username and password", "Access token", "Hospital sign-in (OAuth)", "No sign-in"};
+    /** The sign-in that is waiting for the browser, so a new one (or closing the editor) can stop it. */
+    static volatile OAuth.Loopback signingIn;
     static DeskPacs instance;
 
     static final class Result { Store.Profile p; String uid, name, id, date, mods, desc, count; }
@@ -164,33 +167,130 @@ final class DeskPacs extends JFrame {
         Store.Profile p = existing == null ? new Store.Profile() : existing.copy();
         JPanel l = DeskUi.col();
         JTextField nm = DeskUi.field("Profile name, e.g. City Hospital"), inst = DeskUi.field("Institution (optional)"),
-                url = DeskUi.field("https://pacs.example.org/dicom-web"), user = DeskUi.field("Username");
+                url = DeskUi.field("https://pacs.example.org/dicom-web"), user = DeskUi.field("Username"),
+                issuer = DeskUi.field("https://login.hospital.org/realms/pacs"), client = DeskUi.field("Client ID from IT"),
+                scope = DeskUi.field(OAuth.DEFAULT_SCOPE);
         JPasswordField secret = new JPasswordField();
-        nm.setText(p.name); inst.setText(p.institution); url.setText(p.url); user.setText(p.user); secret.setText(p.secret);
+        nm.setText(p.name); inst.setText(p.institution); url.setText(p.url); user.setText(p.user);
+        secret.setText("oauth".equals(p.auth) ? "" : p.secret);
+        issuer.setText(p.oauthIssuer); client.setText(p.oauthClient); scope.setText(p.oauthScope);
         JComboBox<String> auth = new JComboBox<>(AUTH_LABELS);
         auth.setSelectedIndex(Math.max(0, Arrays.asList(AUTH).indexOf(p.auth)));
-        JLabel userL = lab("Username"), secretL = lab("Password");
+        JLabel userL = lab("Username"), secretL = lab("Password"), issuerL = lab("Sign-in server (issuer)"), clientL = lab("Client ID"), scopeL = lab("Scopes (optional)");
+        // What the stored sign-in belongs to: changing the sign-in server or client ID needs a new sign-in.
+        final String[] signedFor = {"oauth".equals(p.auth) && !p.secret.isEmpty() ? p.oauthIssuer.trim() + "\n" + p.oauthClient.trim() : ""};
+        JLabel signState = DeskUi.label(" ", 13, DeskUi.SUB);
+        Runnable showSign = () -> {
+            boolean in = !signedFor[0].isEmpty() && signedFor[0].equals(issuer.getText().trim() + "\n" + client.getText().trim());
+            signState.setForeground(in ? DeskUi.GOOD : DeskUi.SUB);
+            signState.setText(in ? "Signed in" + (p.user.isEmpty() ? "." : " as " + p.user + ".") : "Not signed in.");
+        };
+        DeskUi.Btn signIn = DeskUi.btn("Sign in…", "link", null), signOut = DeskUi.btn("Sign out", null, null);
+        signIn.action = e -> {
+            Store.Profile t = p.copy();
+            t.auth = "oauth"; t.oauthIssuer = issuer.getText().trim(); t.oauthClient = client.getText().trim(); t.oauthScope = scope.getText().trim();
+            signState.setForeground(DeskUi.SUB);
+            signState.setText("Opening the hospital's sign-in page in your browser…");
+            DeskActions.bg(() -> {
+                OAuth.Loopback old = signingIn;
+                if (old != null) old.close();
+                try (OAuth.Loopback lb = new OAuth.Loopback()) {
+                    signingIn = lb;
+                    OAuth.Flow f = OAuth.begin(t, lb.redirect());
+                    if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) throw new Exception("This computer can't open a browser from Insula.");
+                    Desktop.getDesktop().browse(new java.net.URI(f.url));
+                    DeskActions.ui(() -> signState.setText("Finish signing in in your browser. Waiting…"));
+                    String who = OAuth.finish(f, lb.await(5 * 60000));
+                    DeskActions.ui(() -> {
+                        p.secret = t.secret; p.user = who;
+                        p.oauthIssuer = t.oauthIssuer; p.oauthClient = t.oauthClient; p.oauthScope = t.oauthScope;
+                        signedFor[0] = t.oauthIssuer + "\n" + t.oauthClient;
+                        showSign.run();
+                        if (t.secret.isEmpty()) { signState.setForeground(DeskUi.WARN); signState.setText("<html><div style='width:420px'>Signed in" + (who.isEmpty() ? "" : " as " + DeskUi.esc(who)) + ", but the server gave no refresh token, so you'll need to sign in again when this sign-in ends (often within an hour). Adding offline_access to the scopes usually fixes this.</div></html>"); }
+                    });
+                } catch (Exception ex) {
+                    String m = ex.getMessage();
+                    DeskActions.ui(() -> { if (!"Sign-in cancelled.".equals(m)) { signState.setForeground(DeskUi.WARN); signState.setText("<html><div style='width:420px'>" + DeskUi.esc(String.valueOf(m)) + "</div></html>"); } });
+                } finally { if (signingIn != null && signingIn.closed) signingIn = null; }
+            });
+        };
+        signOut.action = e -> { OAuth.signOut(p); signedFor[0] = ""; showSign.run(); };
+        JPanel signRow = DeskUi.row(8);
+        signRow.add(signIn); signRow.add(signOut);
+        JLabel oauthHelp = DeskUi.label("<html><div style='width:440px'>You sign in on the hospital's own page in your browser, with its password and two-factor rules. "
+                + "Ask IT to register Insula as a public (native) app with PKCE and the redirect address http://127.0.0.1 (any port), then give you the sign-in server and client ID.</div></html>", 12, DeskUi.SUB);
         Runnable applyAuth = () -> {
-            int a = auth.getSelectedIndex();
-            userL.setVisible(a == 0); user.setVisible(a == 0);
-            secretL.setVisible(a != 2); secret.setVisible(a != 2);
-            secretL.setText(a == 1 ? "Access token" : "Password");
+            String a = AUTH[auth.getSelectedIndex()];
+            boolean o = a.equals("oauth");
+            userL.setVisible(a.equals("basic")); user.setVisible(a.equals("basic"));
+            secretL.setVisible(a.equals("basic") || a.equals("bearer")); secret.setVisible(a.equals("basic") || a.equals("bearer"));
+            secretL.setText(a.equals("bearer") ? "Access token" : "Password");
+            for (JComponent c : new JComponent[]{issuerL, issuer, clientL, client, scopeL, scope, signRow, signState, oauthHelp}) c.setVisible(o);
             SwingUtilities.invokeLater(() -> { Window w = SwingUtilities.getWindowAncestor(l); if (w != null) w.pack(); });
         };
         auth.addActionListener(e -> applyAuth.run());
+        DocumentAdapter.on(issuer, showSign); DocumentAdapter.on(client, showSign);
+
+        // Hospital certificates
+        JLabel caInfo = DeskUi.label(" ", 12.5f, DeskUi.SUB), keyInfo = DeskUi.label(" ", 12.5f, DeskUi.SUB);
+        Runnable showCerts = () -> {
+            caInfo.setText(p.tlsCa.isEmpty() ? "CA certificate: none (the computer's usual authorities only)" : "<html><div style='width:440px'>CA certificate: " + DeskUi.esc(Tls.describeCa(p)) + "</div></html>");
+            keyInfo.setText(p.tlsKey.isEmpty() ? "Client certificate: none" : "<html><div style='width:440px'>Client certificate: " + DeskUi.esc(Tls.describeKey(p)) + "</div></html>");
+        };
+        JPanel caRow = DeskUi.row(8), keyRow = DeskUi.row(8);
+        caRow.add(DeskUi.btn("Add CA certificate…", "plus", e -> {
+            File[] fs = DeskActions.openFiles(this, "Hospital CA certificate (.pem, .crt, .cer)", false);
+            if (fs.length == 0) return;
+            try {
+                if (fs[0].length() > 1 << 20) throw new Exception("This file is too large to be a certificate.");
+                p.tlsCa = Tls.pem(Tls.certs(Library.readFile(fs[0])));
+                showCerts.run();
+            } catch (Exception ex) { DeskUi.info(this, "CA certificate", String.valueOf(ex.getMessage())); }
+        }));
+        caRow.add(DeskUi.btn("Remove", null, e -> { p.tlsCa = ""; showCerts.run(); }));
+        keyRow.add(DeskUi.btn("Add client certificate…", "plus", e -> {
+            File[] fs = DeskActions.openFiles(this, "Client certificate with key (.p12, .pfx)", false);
+            if (fs.length == 0) return;
+            try {
+                if (fs[0].length() > 1 << 20) throw new Exception("This file is too large to be a client certificate.");
+                byte[] d = Library.readFile(fs[0]);
+                JPasswordField pw = new JPasswordField();
+                JPanel b = DeskUi.col();
+                b.add(DeskUi.label("Password for " + fs[0].getName(), 13, DeskUi.SUB));
+                b.add(pw);
+                pw.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+                if (DeskUi.dialog(this, "Client certificate", b, "OK", "Cancel") != 0) return;
+                String pass = new String(pw.getPassword());
+                Tls.keyStore(d, pass);
+                p.tlsKey = B64.encode(d); p.tlsPass = pass;
+                showCerts.run();
+            } catch (Exception ex) { DeskUi.info(this, "Client certificate", String.valueOf(ex.getMessage())); }
+        }));
+        keyRow.add(DeskUi.btn("Remove", null, e -> { p.tlsKey = ""; p.tlsPass = ""; showCerts.run(); }));
+
         l.add(lab("Name")); l.add(nm);
         l.add(lab("Institution")); l.add(inst);
         l.add(lab("DICOMweb address")); l.add(url);
-        l.add(DeskUi.label("<html>DICOMweb root, e.g. https://host/dicom-web (Orthanc: http://host:8042/dicom-web).<br>Classic DICOM: dicom://PACS_AE@host:port, e.g. dicom://ORTHANC@192.168.1.10:4242. Our AE title is INSULA (change: ?calling=MYAE). If the PACS lacks C-GET, add &amp;retrieve=move&amp;rxport=11112 and register this computer on the PACS.</html>", 12, DeskUi.SUB));
+        l.add(DeskUi.label("<html><div style='width:440px'>DICOMweb root, e.g. https://host/dicom-web (Orthanc: http://host:8042/dicom-web).<br>Classic DICOM: dicom://PACS_AE@host:port, e.g. dicom://ORTHANC@192.168.1.10:4242, or dicoms:// for DICOM over TLS (port 2762 if none is given). Our AE title is INSULA (change: ?calling=MYAE). If the PACS lacks C-GET, add &amp;retrieve=move&amp;rxport=11112 and register this computer on the PACS.</div></html>", 12, DeskUi.SUB));
         l.add(lab("Sign-in")); l.add(auth);
         l.add(userL); l.add(user);
         l.add(secretL); l.add(secret);
-        l.add(DeskUi.label("Passwords and tokens are encrypted with a key stored only on this computer.", 12, DeskUi.SUB));
+        l.add(issuerL); l.add(issuer);
+        l.add(clientL); l.add(client);
+        l.add(scopeL); l.add(scope);
+        l.add(oauthHelp);
+        l.add(Box.createVerticalStrut(6));
+        l.add(signRow); l.add(signState);
+        l.add(DeskUi.label("Passwords, tokens and keys are encrypted with a key stored only on this computer.", 12, DeskUi.SUB));
+        l.add(lab("Hospital certificates (optional)"));
+        l.add(DeskUi.label("<html><div style='width:440px'>For https:// and dicoms:// servers whose certificates come from the hospital's own authority, or that ask for a client certificate. IT can give you both.</div></html>", 12, DeskUi.SUB));
+        l.add(caInfo); l.add(caRow); l.add(keyInfo); l.add(keyRow);
         JLabel testResult = DeskUi.label(" ", 13, DeskUi.SUB);
         DeskUi.Btn test = DeskUi.btn("Test connection", "link", e -> {
             Store.Profile t = p.copy();
-            t.url = url.getText().trim(); t.user = user.getText().trim();
-            t.secret = new String(secret.getPassword()); t.auth = AUTH[auth.getSelectedIndex()];
+            t.url = url.getText().trim(); t.auth = AUTH[auth.getSelectedIndex()];
+            if (!t.auth.equals("oauth")) { t.user = user.getText().trim(); t.secret = new String(secret.getPassword()); }
+            t.oauthIssuer = issuer.getText().trim(); t.oauthClient = client.getText().trim(); t.oauthScope = scope.getText().trim();
             testResult.setForeground(DeskUi.SUB);
             testResult.setText("Connecting… this can take up to a minute if the DICOMweb path has to be found.");
             DeskActions.bg(() -> {
@@ -209,41 +309,74 @@ final class DeskPacs extends JFrame {
         l.add(tw);
         l.add(testResult);
         for (Component c : l.getComponents()) { ((JComponent) c).setAlignmentX(0); if (c instanceof JTextField || c instanceof JComboBox) ((JComponent) c).setMaximumSize(new Dimension(Integer.MAX_VALUE, 36)); }
-        l.setPreferredSize(new Dimension(480, l.getPreferredSize().height));
+        showSign.run();
+        showCerts.run();
         applyAuth.run();
-        while (true) {
-            int w = existing == null ? DeskUi.dialog(this, "New PACS profile", l, "Save", "Cancel") : DeskUi.dialog(this, "Edit profile", l, "Save", "Delete", "Cancel");
-            if (w == 1 && existing != null) {
-                if (DeskUi.confirm(this, "Delete profile", "Delete the profile “" + existing.name + "”? Downloaded studies stay in your library.", "Delete")) {
-                    List<Store.Profile> all = Store.profiles(null);
-                    all.removeIf(x -> x.id.equals(existing.id));
-                    Store.saveProfiles(null, all);
-                    updateProfileCard();
+        JScrollPane body = DeskUi.scroll(l);
+        body.setBorder(null);
+        body.getVerticalScrollBar().setUnitIncrement(16);
+        Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
+        int maxH = Math.max(420, Math.min(700, screen.height - 220));
+        l.setPreferredSize(null);
+        body.setPreferredSize(new Dimension(500, Math.min(maxH, l.getPreferredSize().height + 8)));
+        try {
+            while (true) {
+                int w = existing == null ? DeskUi.dialog(this, "New PACS profile", body, "Save", "Cancel") : DeskUi.dialog(this, "Edit profile", body, "Save", "Delete", "Cancel");
+                if (w == 1 && existing != null) {
+                    if (DeskUi.confirm(this, "Delete profile", "Delete the profile “" + existing.name + "”? Downloaded studies stay in your library.", "Delete")) {
+                        List<Store.Profile> all = Store.profiles(null);
+                        all.removeIf(x -> x.id.equals(existing.id));
+                        Store.saveProfiles(null, all);
+                        OAuth.signOut(existing);
+                        updateProfileCard();
+                    }
+                    return;
                 }
+                if (w != 0) return;
+                String u = url.getText().trim();
+                String a = AUTH[auth.getSelectedIndex()];
+                if (nm.getText().trim().isEmpty()) { DeskUi.info(this, "Name needed", "Give this profile a name."); continue; }
+                if (!u.startsWith("http://") && !u.startsWith("https://") && !DimseLink.isAddress(u)) { DeskUi.info(this, "Address", "Start the address with https:// (or http:// on a local network), or dicom://AE@host:port (dicoms:// for TLS) for classic DICOM."); continue; }
+                if (a.equals("oauth") && (issuer.getText().trim().isEmpty() || client.getText().trim().isEmpty())) { DeskUi.info(this, "Hospital sign-in", "Enter the sign-in server and client ID that the hospital's IT team gave you."); continue; }
+                p.name = nm.getText().trim();
+                p.institution = inst.getText().trim();
+                p.url = u;
+                p.auth = a;
+                p.oauthIssuer = issuer.getText().trim(); p.oauthClient = client.getText().trim(); p.oauthScope = scope.getText().trim();
+                if (a.equals("oauth")) {
+                    if (!signedFor[0].equals(p.oauthIssuer + "\n" + p.oauthClient)) { p.secret = ""; p.user = ""; }
+                } else {
+                    p.user = a.equals("basic") ? user.getText().trim() : "";
+                    p.secret = a.equals("none") ? "" : new String(secret.getPassword());
+                }
+                List<Store.Profile> all = Store.profiles(null);
+                boolean found = false;
+                for (int i = 0; i < all.size(); i++) if (all.get(i).id.equals(p.id)) { all.set(i, p); found = true; }
+                if (!found) all.add(p);
+                boolean secure = Store.saveProfiles(null, all);
+                if (!found) Store.setActiveProfile(null, p.id);
+                updateProfileCard();
+                if (!secure) DeskUi.toast(this, "The password or key couldn't be encrypted, so it's kept only until you close the app.");
+                else if (a.equals("oauth") && p.secret.isEmpty() && !OAuth.signedIn(p)) DeskUi.toast(this, "Saved " + p.name + ". Sign in from the profile before searching.");
+                else if (u.startsWith("http://")) DeskUi.toast(this, "Saved. " + Notices.HTTP.brief);
+                else if (u.toLowerCase(Locale.ROOT).startsWith("dicom://")) DeskUi.toast(this, "Saved " + p.name + ". Classic DICOM without TLS isn't encrypted; use it only on the hospital network.");
+                else DeskUi.toast(this, "Saved " + p.name + ".");
                 return;
             }
-            if (w != 0) return;
-            String u = url.getText().trim();
-            if (nm.getText().trim().isEmpty()) { DeskUi.info(this, "Name needed", "Give this profile a name."); continue; }
-            if (!u.startsWith("http://") && !u.startsWith("https://") && !u.toLowerCase(Locale.ROOT).startsWith("dicom://")) { DeskUi.info(this, "Address", "Start the address with https:// (or http:// on a local network), or dicom://AE@host:port for classic DICOM."); continue; }
-            p.name = nm.getText().trim();
-            p.institution = inst.getText().trim();
-            p.url = u;
-            p.auth = AUTH[auth.getSelectedIndex()];
-            p.user = p.auth.equals("basic") ? user.getText().trim() : "";
-            p.secret = p.auth.equals("none") ? "" : new String(secret.getPassword());
-            List<Store.Profile> all = Store.profiles(null);
-            boolean found = false;
-            for (int i = 0; i < all.size(); i++) if (all.get(i).id.equals(p.id)) { all.set(i, p); found = true; }
-            if (!found) all.add(p);
-            boolean secure = Store.saveProfiles(null, all);
-            if (!found) Store.setActiveProfile(null, p.id);
-            updateProfileCard();
-            if (!secure) DeskUi.toast(this, "The password couldn't be encrypted, so it's kept only until you close the app.");
-            else if (u.startsWith("http://")) DeskUi.toast(this, "Saved. " + Notices.HTTP.brief);
-            else DeskUi.toast(this, "Saved " + p.name + ".");
-            return;
+        } finally {
+            OAuth.Loopback lb = signingIn;
+            if (lb != null) lb.close();
         }
+    }
+
+    /** Runs r whenever the field's text changes. */
+    static final class DocumentAdapter implements javax.swing.event.DocumentListener {
+        final Runnable r;
+        DocumentAdapter(Runnable r) { this.r = r; }
+        static void on(JTextField f, Runnable r) { f.getDocument().addDocumentListener(new DocumentAdapter(r)); }
+        public void insertUpdate(javax.swing.event.DocumentEvent e) { r.run(); }
+        public void removeUpdate(javax.swing.event.DocumentEvent e) { r.run(); }
+        public void changedUpdate(javax.swing.event.DocumentEvent e) { r.run(); }
     }
 
     static JLabel lab(String s) {

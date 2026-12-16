@@ -43,8 +43,16 @@ import java.util.Locale;
 
 /** DICOMweb client with one profile per institution: QIDO-RS study search, WADO-RS retrieval. */
 public class PacsActivity extends BaseActivity {
-    static final String[] AUTH = {"basic", "bearer", "none"};
-    static final String[] AUTH_LABELS = {"Username and password", "Access token", "No sign-in"};
+    static final String[] AUTH = {"basic", "bearer", "oauth", "none"};
+    static final String[] AUTH_LABELS = {"Username and password", "Access token", "Hospital sign-in (OAuth)", "No sign-in"};
+    static final int REQ_CA = 31, REQ_KEY = 32;
+
+    /** A file the profile editor asked for (certificate), delivered from the system picker. */
+    interface Picked { void got(byte[] data); }
+    /** The profile editor's sign-in, waiting for the browser to come back to the app. */
+    interface SignReturn { void got(String redirect); }
+    Picked picked;
+    SignReturn signReturn;
 
     static final class Result { Store.Profile p; String uid, name, id, date, mods, desc, count; }
 
@@ -242,21 +250,107 @@ public class PacsActivity extends BaseActivity {
         final EditText user = Ui.field(this, "Username");
         final EditText secret = Ui.field(this, "Password");
         secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        nm.setText(p.name); inst.setText(p.institution); url.setText(p.url); user.setText(p.user); secret.setText(p.secret);
+        final EditText issuer = Ui.field(this, "Sign-in server, e.g. https://login.hospital.org/realms/pacs");
+        issuer.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        final EditText client = Ui.field(this, "Client ID from IT");
+        final EditText scope = Ui.field(this, "Scopes (optional): " + OAuth.DEFAULT_SCOPE);
+        nm.setText(p.name); inst.setText(p.institution); url.setText(p.url); user.setText(p.user);
+        secret.setText("oauth".equals(p.auth) ? "" : p.secret);
+        issuer.setText(p.oauthIssuer); client.setText(p.oauthClient); scope.setText(p.oauthScope);
         l.addView(label("Name")); l.addView(nm);
         l.addView(label("Institution")); l.addView(inst);
         l.addView(label("DICOMweb address")); l.addView(url);
-        l.addView(Ui.text(this, "DICOMweb root, e.g. https://host/dicom-web (Orthanc: http://host:8042/dicom-web). Classic DICOM: dicom://PACS_AE@host:port, e.g. dicom://ORTHANC@192.168.1.10:4242 (our AE title is INSULA; change it with ?calling=MYAE). Images are retrieved with C-GET.", 12, Ui.SUB));
+        l.addView(Ui.text(this, "DICOMweb root, e.g. https://host/dicom-web (Orthanc: http://host:8042/dicom-web). Classic DICOM: dicom://PACS_AE@host:port, e.g. dicom://ORTHANC@192.168.1.10:4242, or dicoms:// for DICOM over TLS (port 2762 if none is given). Our AE title is INSULA; change it with ?calling=MYAE. Images are retrieved with C-GET.", 12, Ui.SUB));
         l.addView(label("Sign-in"));
         final int[] auth = {Math.max(0, java.util.Arrays.asList(AUTH).indexOf(p.auth))};
         final Button authBtn = Ui.btn(this, AUTH_LABELS[auth[0]], null);
         l.addView(authBtn);
+
+        // Hospital sign-in (OAuth)
+        final String[] signedFor = {"oauth".equals(p.auth) && !p.secret.isEmpty() ? p.oauthIssuer.trim() + "\n" + p.oauthClient.trim() : ""};
+        final TextView signState = Ui.text(this, "", 13.5f, Ui.SUB);
+        final Runnable showSign = new Runnable() {
+            public void run() {
+                boolean in = !signedFor[0].isEmpty() && signedFor[0].equals(issuer.getText().toString().trim() + "\n" + client.getText().toString().trim());
+                signState.setTextColor(in ? 0xFF81C784 : Ui.SUB);
+                signState.setText(in ? "Signed in" + (p.user.isEmpty() ? "." : " as " + p.user + ".") : "Not signed in.");
+            }
+        };
+        final LinearLayout oauthBox = Ui.col(this);
+        oauthBox.addView(issuer); oauthBox.addView(client); oauthBox.addView(scope);
+        oauthBox.addView(Ui.text(this, "You sign in on the hospital's own page in your browser, with its password and two-factor rules. Ask IT to register Insula as a public (native) app with PKCE and the redirect address " + OAuth.ANDROID_REDIRECT + ", then give you the sign-in server and client ID.", 12, Ui.SUB));
+        LinearLayout signRow = Ui.row(this);
+        final Button signIn = Ui.btn(this, "Sign in", null);
+        Button signOut = Ui.btn(this, "Sign out", new View.OnClickListener() {
+            public void onClick(View v) { OAuth.signOut(p); signedFor[0] = ""; showSign.run(); }
+        });
+        signRow.addView(signIn); signRow.addView(signOut);
+        oauthBox.addView(signRow);
+        oauthBox.addView(signState);
+        signIn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                final Store.Profile t = p.copy();
+                t.auth = "oauth"; t.oauthIssuer = issuer.getText().toString().trim(); t.oauthClient = client.getText().toString().trim(); t.oauthScope = scope.getText().toString().trim();
+                signState.setTextColor(Ui.SUB);
+                signState.setText("Opening the hospital's sign-in page…");
+                new Thread() {
+                    public void run() {
+                        try {
+                            final OAuth.Flow f = OAuth.begin(t, OAuth.ANDROID_REDIRECT);
+                            h.post(new Runnable() {
+                                public void run() {
+                                    signReturn = new SignReturn() {
+                                        public void got(final String redirect) {
+                                            signReturn = null;
+                                            signState.setText("Finishing the sign-in…");
+                                            new Thread() {
+                                                public void run() {
+                                                    try {
+                                                        final String who = OAuth.finish(f, redirect);
+                                                        h.post(new Runnable() {
+                                                            public void run() {
+                                                                p.secret = t.secret; p.user = who;
+                                                                p.oauthIssuer = t.oauthIssuer; p.oauthClient = t.oauthClient; p.oauthScope = t.oauthScope;
+                                                                signedFor[0] = t.oauthIssuer + "\n" + t.oauthClient;
+                                                                showSign.run();
+                                                                if (t.secret.isEmpty()) { signState.setTextColor(Ui.WARN); signState.setText("Signed in" + (who.isEmpty() ? "" : " as " + who) + ", but the server gave no refresh token, so you'll need to sign in again when this sign-in ends (often within an hour). Adding offline_access to the scopes usually fixes this."); }
+                                                            }
+                                                        });
+                                                    } catch (final Exception e) {
+                                                        h.post(new Runnable() { public void run() { signState.setTextColor(Ui.WARN); signState.setText(String.valueOf(e.getMessage())); } });
+                                                    }
+                                                }
+                                            }.start();
+                                        }
+                                    };
+                                    signState.setText("Finish signing in in the browser; you'll come back here.");
+                                    App.external = true;   // the app lock allows the trip to the browser
+                                    try { startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(f.url))); }
+                                    catch (Exception e) { signReturn = null; signState.setTextColor(Ui.WARN); signState.setText("No browser could open the sign-in page."); }
+                                }
+                            });
+                        } catch (final Exception e) {
+                            h.post(new Runnable() { public void run() { signState.setTextColor(Ui.WARN); signState.setText(String.valueOf(e.getMessage())); } });
+                        }
+                    }
+                }.start();
+            }
+        });
+        android.text.TextWatcher watch = new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+            public void onTextChanged(CharSequence c, int a, int b, int d) { }
+            public void afterTextChanged(android.text.Editable e) { showSign.run(); }
+        };
+        issuer.addTextChangedListener(watch); client.addTextChangedListener(watch);
+
         final Runnable applyAuth = new Runnable() {
             public void run() {
+                String a = AUTH[auth[0]];
                 authBtn.setText(AUTH_LABELS[auth[0]] + "  ▾");
-                user.setVisibility(auth[0] == 0 ? View.VISIBLE : View.GONE);
-                secret.setVisibility(auth[0] == 2 ? View.GONE : View.VISIBLE);
-                secret.setHint(auth[0] == 1 ? "Access token" : "Password");
+                user.setVisibility(a.equals("basic") ? View.VISIBLE : View.GONE);
+                secret.setVisibility(a.equals("basic") || a.equals("bearer") ? View.VISIBLE : View.GONE);
+                secret.setHint(a.equals("bearer") ? "Access token" : "Password");
+                oauthBox.setVisibility(a.equals("oauth") ? View.VISIBLE : View.GONE);
             }
         };
         authBtn.setOnClickListener(new View.OnClickListener() {
@@ -266,18 +360,70 @@ public class PacsActivity extends BaseActivity {
                 }).show();
             }
         });
-        applyAuth.run();
         l.addView(user);
         l.addView(secret);
-        TextView secNote = Ui.text(this, "Passwords and tokens are encrypted with this phone's hardware-backed keystore.", 12, Ui.SUB);
+        l.addView(oauthBox);
+        showSign.run();
+        applyAuth.run();
+        TextView secNote = Ui.text(this, "Passwords, tokens and keys are encrypted with this phone's hardware-backed keystore.", 12, Ui.SUB);
         l.addView(secNote);
+
+        // Hospital certificates
+        l.addView(label("Hospital certificates (optional)"));
+        l.addView(Ui.text(this, "For https:// and dicoms:// servers whose certificates come from the hospital's own authority, or that ask for a client certificate. IT can give you both.", 12, Ui.SUB));
+        final TextView caInfo = Ui.text(this, "", 13, Ui.SUB), keyInfo = Ui.text(this, "", 13, Ui.SUB);
+        final Runnable showCerts = new Runnable() {
+            public void run() {
+                caInfo.setText(p.tlsCa.isEmpty() ? "CA certificate: none (the phone's usual authorities only)" : "CA certificate: " + Tls.describeCa(p));
+                keyInfo.setText(p.tlsKey.isEmpty() ? "Client certificate: none" : "Client certificate: " + Tls.describeKey(p));
+            }
+        };
+        LinearLayout caRow = Ui.row(this), keyRow = Ui.row(this);
+        caRow.addView(Ui.btn(this, "Add CA certificate", new View.OnClickListener() {
+            public void onClick(View v) {
+                pick(REQ_CA, new Picked() {
+                    public void got(byte[] d) {
+                        try { p.tlsCa = Tls.pem(Tls.certs(d)); showCerts.run(); }
+                        catch (Exception e) { Ui.toast(PacsActivity.this, String.valueOf(e.getMessage())); }
+                    }
+                });
+            }
+        }));
+        caRow.addView(Ui.btn(this, "Remove", new View.OnClickListener() { public void onClick(View v) { p.tlsCa = ""; showCerts.run(); } }));
+        keyRow.addView(Ui.btn(this, "Add client certificate", new View.OnClickListener() {
+            public void onClick(View v) {
+                pick(REQ_KEY, new Picked() {
+                    public void got(final byte[] d) {
+                        final EditText pw = Ui.field(PacsActivity.this, "Password");
+                        pw.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                        LinearLayout box = Ui.col(PacsActivity.this);
+                        int bp = Ui.dp(PacsActivity.this, 20);
+                        box.setPadding(bp, bp / 2, bp, 0);
+                        box.addView(pw);
+                        new AlertDialog.Builder(PacsActivity.this).setTitle("Client certificate password").setView(box)
+                                .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                                    public void onClick(DialogInterface di, int w) {
+                                        String pass = pw.getText().toString();
+                                        try { Tls.keyStore(d, pass); p.tlsKey = B64.encode(d); p.tlsPass = pass; showCerts.run(); }
+                                        catch (Exception e) { Ui.toast(PacsActivity.this, String.valueOf(e.getMessage())); }
+                                    }
+                                }).setNegativeButton("Cancel", null).show();
+                    }
+                });
+            }
+        }));
+        keyRow.addView(Ui.btn(this, "Remove", new View.OnClickListener() { public void onClick(View v) { p.tlsKey = ""; p.tlsPass = ""; showCerts.run(); } }));
+        l.addView(caInfo); l.addView(caRow); l.addView(keyInfo); l.addView(keyRow);
+        showCerts.run();
+
         final TextView testResult = Ui.text(this, "", 13.5f, Ui.SUB);
         testResult.setPadding(0, Ui.dp(this, 6), 0, 0);
         Button test = Ui.btn(this, "Test connection", new View.OnClickListener() {
             public void onClick(View v) {
                 final Store.Profile t = p.copy();
-                t.url = url.getText().toString().trim(); t.user = user.getText().toString().trim();
-                t.secret = secret.getText().toString(); t.auth = AUTH[auth[0]];
+                t.url = url.getText().toString().trim(); t.auth = AUTH[auth[0]];
+                if (!t.auth.equals("oauth")) { t.user = user.getText().toString().trim(); t.secret = secret.getText().toString(); }
+                t.oauthIssuer = issuer.getText().toString().trim(); t.oauthClient = client.getText().toString().trim(); t.oauthScope = scope.getText().toString().trim();
                 testResult.setTextColor(Ui.SUB);
                 testResult.setText("Connecting… this can take up to a minute if the app has to look for the DICOMweb path.");
                 new Thread() {
@@ -308,24 +454,34 @@ public class PacsActivity extends BaseActivity {
                         List<Store.Profile> all = Store.profiles(PacsActivity.this);
                         for (int i = 0; i < all.size(); i++) if (all.get(i).id.equals(existing.id)) { all.remove(i); break; }
                         Store.saveProfiles(PacsActivity.this, all);
+                        OAuth.signOut(existing);
                         updateProfileCard();
                     }
                 });
             }
         });
         final AlertDialog d = b.create();
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() { public void onDismiss(DialogInterface di) { signReturn = null; picked = null; } });
         d.show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 String u = url.getText().toString().trim();
+                String a = AUTH[auth[0]];
                 if (nm.getText().toString().trim().isEmpty()) { nm.setError("Give this profile a name"); return; }
-                if (!u.startsWith("http://") && !u.startsWith("https://") && !u.toLowerCase(Locale.ROOT).startsWith("dicom://")) { url.setError("Start with https:// (or http:// on a local network), or dicom://AE@host:port"); return; }
+                if (!u.startsWith("http://") && !u.startsWith("https://") && !DimseLink.isAddress(u)) { url.setError("Start with https:// (or http:// on a local network), or dicom://AE@host:port (dicoms:// for TLS)"); return; }
+                if (a.equals("oauth") && issuer.getText().toString().trim().isEmpty()) { issuer.setError("Enter the sign-in server from IT"); return; }
+                if (a.equals("oauth") && client.getText().toString().trim().isEmpty()) { client.setError("Enter the client ID from IT"); return; }
                 p.name = nm.getText().toString().trim();
                 p.institution = inst.getText().toString().trim();
                 p.url = u;
-                p.auth = AUTH[auth[0]];
-                p.user = p.auth.equals("basic") ? user.getText().toString().trim() : "";
-                p.secret = p.auth.equals("none") ? "" : secret.getText().toString();
+                p.auth = a;
+                p.oauthIssuer = issuer.getText().toString().trim(); p.oauthClient = client.getText().toString().trim(); p.oauthScope = scope.getText().toString().trim();
+                if (a.equals("oauth")) {
+                    if (!signedFor[0].equals(p.oauthIssuer + "\n" + p.oauthClient)) { p.secret = ""; p.user = ""; }
+                } else {
+                    p.user = a.equals("basic") ? user.getText().toString().trim() : "";
+                    p.secret = a.equals("none") ? "" : secret.getText().toString();
+                }
                 List<Store.Profile> all = Store.profiles(PacsActivity.this);
                 boolean found = false;
                 for (int i = 0; i < all.size(); i++) if (all.get(i).id.equals(p.id)) { all.set(i, p); found = true; }
@@ -334,11 +490,51 @@ public class PacsActivity extends BaseActivity {
                 if (!found) Store.setActiveProfile(PacsActivity.this, p.id);
                 d.dismiss();
                 updateProfileCard();
-                if (!secure) Ui.toast(PacsActivity.this, "This phone couldn't encrypt the password, so it's kept only until you close the app.");
+                if (!secure) Ui.toast(PacsActivity.this, "This phone couldn't encrypt the password or key, so it's kept only until you close the app.");
+                else if (a.equals("oauth") && p.secret.isEmpty() && !OAuth.signedIn(p)) Ui.toast(PacsActivity.this, "Saved " + p.name + ". Sign in from the profile before searching.");
                 else if (u.startsWith("http://")) Ui.toast(PacsActivity.this, "Saved. Plain http:// is unencrypted; use it only on a trusted local network.");
+                else if (u.toLowerCase(Locale.ROOT).startsWith("dicom://")) Ui.toast(PacsActivity.this, "Saved " + p.name + ". Classic DICOM without TLS isn't encrypted; use it only on the hospital network.");
                 else Ui.toast(PacsActivity.this, "Saved " + p.name + ".");
             }
         });
+    }
+
+    /** Opens the system file picker; the file's bytes go to cb. */
+    void pick(int req, Picked cb) {
+        picked = cb;
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, req); } catch (Exception e) { picked = null; Ui.toast(this, "No file picker is available."); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_CA && req != REQ_KEY) return;
+        Picked cb = picked;
+        picked = null;
+        if (cb == null || res != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            InputStream in = getContentResolver().openInputStream(data.getData());
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > 1 << 20) throw new Exception("This file is too large to be a certificate."); }
+            in.close();
+            cb.got(bo.toByteArray());
+        } catch (Exception e) { Ui.toast(this, "Couldn't read the file: " + e.getMessage()); }
+    }
+
+    @Override protected void onNewIntent(android.content.Intent i) { super.onNewIntent(i); takeSignIn(); }
+
+    @Override protected void onResume() { super.onResume(); takeSignIn(); }
+
+    /** Hands a sign-in redirect (from OAuthRedirectActivity) to the profile editor that is waiting for it. */
+    void takeSignIn() {
+        String d = OAuth.takeDelivered();
+        if (d == null) return;
+        if (signReturn != null) signReturn.got(d);
+        else Ui.toast(this, "The sign-in was interrupted. Open the profile and tap Sign in again.");
     }
 
     TextView label(String s) {

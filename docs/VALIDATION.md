@@ -115,6 +115,18 @@ A phantom is cleaner than patients: these results show the method handles those 
 
 Before 1.13 contrast was missed on both CTAs (the blood and spongy-bone peaks overlap in the histogram) and "Vessels only" showed most of the skeleton. Four scans are a small sample: separation on other scanners, contrast phases, and anatomy remains to be checked.
 
+**Head and neck CT angiography** (after 1.22.0). A second phantom (150 × 170 × 150 voxels at 1 mm, noise σ 15 HU) has a skull with outer and inner tables and diploe, a skull base with the foramen magnum and carotid canals, a clivus, brain, the circle of Willis with its branches and the basilar artery (400 HU, 1.2 to 1.6 mm radius), venous sinuses against the inner table, carotid arteries and a cervical vertebra in the neck. 1.22.0 labelled the whole circle of Willis and every sinus as bone, because the cranium enclosed them like marrow:
+
+| Check | 1.22.0 | Now |
+|---|---|---|
+| Circle of Willis, branches, basilar artery (above the skull base) as vessel | 0% | 100% |
+| Venous sinuses against the skull as vessel | 0% | 78% (the layer touching the bone goes to bone) |
+| Skull, skull base, clivus as bone | 100% | 100% |
+| Brain's outer layer coloured as vessel (a red shell inside the skull) | 0% | 0% |
+| Carotids in the neck as vessel; vertebra's spongy bone as bone | 96%; 100% | 96%; 100% |
+
+A real contrast-enhanced head CT (CT_Philips from the public niivue demo images: 0.96 mm, venous phase, blood about 224 HU) was separated before and after. 1.22.0 found no contrast (the vessels are 0.03% of the uniform voxels), so Vessels only was empty and the sinuses and carotids were bone (717 mL). Now contrast is found from the carotids, and Vessels only shows the carotid and vertebral arteries in the neck, the superior sagittal, straight, transverse and sigmoid sinuses, the cavernous sinuses, and the larger arteries at the circle of Willis; Bone (896 mL) shows a clean skull. The petrous and cavernous carotid segments stay in bone. The coronary CTA from the 3D Slicer sample data and a head CT without contrast gave exactly the same tissue map as before, voxel for voxel. No arterial-phase head CTA was available, so that phase is checked on the phantom only.
+
 **Editing and sessions:** picking a connected structure, moving it between classes, hiding it, and undo (bit-exact restoration); scalpel cuts select the correct side of the volume; sessions round-trip camera, classes, clipping, and parameters; saved tissue maps reopen exactly (239 KB for 10 million voxels), open at other quality levels, and survive anonymized export; captures reopen pixel-exact as DICOM.
 
 **GPU shader.** The phone's GLSL ES 3.00 shader (`res/raw/vrt_frag.glsl`) is run on Mesa's llvmpipe OpenGL implementation and compared pixel by pixel with the Java renderer, which implements the same algorithm and is the fallback on phones without OpenGL ES 3.0:

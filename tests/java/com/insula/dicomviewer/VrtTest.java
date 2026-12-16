@@ -350,8 +350,101 @@ public class VrtTest {
         }
         try (FileOutputStream o = new FileOutputStream(new File(out, "lab.bin"))) { o.write(v.labels); }
 
+        headCta();
+
         System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails > 0) System.exit(1);
+    }
+
+    // ---------------- head and neck CT angiogram ----------------
+    static final int H_WILLIS = 1, H_SINUS = 2, H_SKULL = 3, H_CAROTID = 4, H_VERT = 5, H_SHELL = 6;
+
+    static double tube(double x, double y, double z, double[] a, double[] b) {
+        double vx = b[0] - a[0], vy = b[1] - a[1], vz = b[2] - a[2];
+        double t = ((x - a[0]) * vx + (y - a[1]) * vy + (z - a[2]) * vz) / (vx * vx + vy * vy + vz * vz);
+        t = Math.max(0, Math.min(1, t));
+        return Math.sqrt(sq(x - a[0] - t * vx) + sq(y - a[1] - t * vy) + sq(z - a[2] - t * vz));
+    }
+
+    /**
+     * A head and neck CT angiogram: skull (tables and diploe) with a skull base and a foramen magnum, a clivus, brain,
+     * the circle of Willis with its branches and the basilar artery (thin, and a small share of the scan, so no histogram
+     * peak), venous sinuses lying against the inner table, carotid arteries in the neck, and a cervical vertebra.
+     */
+    static void headCta() {
+        int nx = 150, ny = 170, nz = 150;
+        Vol3D v = new Vol3D(nx, ny, nz, 1, 1, 1, new double[]{-74.5, -84.5, -74.5}, true, 40, 400, -1024, 3071);
+        byte[] f = new byte[v.n()];
+        float[] a = new float[v.n()];
+        double[][] arteries = {   // from, to, radius (mm)
+                {12, 0, -15, 48, 0, -8, 1.4}, {-12, 0, -15, -48, 0, -8, 1.4},          // middle cerebral arteries
+                {3, -12, -15, 3, -50, 30, 1.2}, {-3, -12, -15, -3, -50, 30, 1.2},      // anterior cerebral arteries
+                {0, 14, -50, 0, 12, -15, 1.6},                                          // vertebral-basilar, behind the clivus
+                {18, -5, -31, 12, 0, -16, 2.2}, {-18, -5, -31, -12, 0, -16, 2.2}};     // carotids, skull base to the circle
+        for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+            double x = -74.5 + i, y = -84.5 + j, z = -74.5 + k;
+            double e = Math.sqrt(sq(x / 68) + sq(y / 82) + sq((z - 10) / 65));
+            double s = (1 - e) * 70;                                   // depth below the skull's outer surface, about in mm
+            double hu = -1000; int t = 0;
+            if (z >= -25) {
+                if (s < -5) hu = -1000;
+                else if (s < 0) hu = 30;                               // scalp
+                else if (s < 2 || (s >= 5 && s < 7)) { hu = 1400; t = H_SKULL; }   // outer and inner tables
+                else if (s < 5) { hu = 450; t = H_SKULL; }            // diploe
+                else {
+                    hu = 35;                                           // brain
+                    if (s < 8.5) t = H_SHELL;
+                    boolean sss = Math.abs(x) < 4 && z > 35 && s < 14, transverse = y > 45 && Math.abs(z + 5) < 3 && s < 14;
+                    if (sss || transverse) { hu = 300; t = H_SINUS; }
+                    if (Math.abs(x) < 9 && y > 2 && y < 10 && z < -20) { hu = (Math.abs(x) > 7 || y < 4 || y > 8 || z > -22) ? 1300 : 400; t = H_SKULL; }   // clivus
+                }
+            } else if (z >= -31 && e < 1) {                            // skull base plate, with the foramen magnum and carotid canals
+                boolean hole = sq(x) + sq(y - 14) < 225 || sq(Math.abs(x) - 18) + sq(y + 5) < 16;
+                hu = hole ? 35 : 1300; t = hole ? 0 : H_SKULL;
+            } else if (sq(x / 42) + sq((y - 10) / 42) < 1) {          // neck
+                hu = 40;
+                double rv = Math.sqrt(sq(x) + sq(y - 32));
+                if (rv < 10) { hu = rv >= 8 ? 900 : 300; t = rv < 8 ? H_VERT : H_SKULL; }   // cervical vertebra
+                for (int sgn = -1; sgn <= 1; sgn += 2)
+                    if (tube(x, y, z, new double[]{sgn * 22, -5, -75}, new double[]{sgn * 18, -5, -31}) < 3) { hu = 400; t = H_CAROTID; }
+                if (tube(x, y, z, new double[]{0, 14, -75}, new double[]{0, 14, -31}) < 1.6) hu = 400;   // vertebral artery (through the canal)
+            }
+            if (z >= -31) {
+                double ring = Math.sqrt(sq(Math.sqrt(sq(x) + sq(y)) - 12) + sq(z + 15));
+                boolean art = ring < 1.6;
+                double core = ring - 1.6;
+                for (double[] r : arteries) { double d = tube(x, y, z, new double[]{r[0], r[1], r[2]}, new double[]{r[3], r[4], r[5]}); if (d < r[6]) { art = true; core = Math.min(core, d - r[6]); } }
+                if (art && (t == 0 || t == H_SHELL)) { hu = 400; t = core < -0.6 && z >= -20 ? H_WILLIS : 0; }
+            }
+            int x0 = v.idx(i, j, k);
+            a[x0] = (float) hu; f[x0] = (byte) t;
+        }
+        float[] b = new float[a.length];
+        int[] strides = {1, nx, nx * ny}, dims = {nx, ny, nz};
+        for (int ax = 0; ax < 3; ax++) {
+            for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+                int x0 = v.idx(i, j, k), c = ax == 0 ? i : ax == 1 ? j : k, st = strides[ax];
+                float lo = c > 0 ? a[x0 - st] : a[x0], hi = c < dims[ax] - 1 ? a[x0 + st] : a[x0];
+                b[x0] = 0.25f * lo + 0.5f * a[x0] + 0.25f * hi;
+            }
+            float[] tmp = a; a = b; b = tmp;
+        }
+        Random rnd = new Random(11);
+        for (int x0 = 0; x0 < a.length; x0++) v.hu[x0] = (short) Math.round(a[x0] + (a[x0] > -990 ? rnd.nextGaussian() * 15 : 0));
+        Seg.Params p = Seg.estimate(v);
+        check("head CTA: contrast found though the vessels are a small share of the scan", p.contrast, p.summary);
+        Seg.segment(v, p, null);
+        long[][] cnt = new long[8][8];
+        for (int x0 = 0; x0 < v.n(); x0++) cnt[f[x0]][v.labels[x0] & 0x7F]++;
+        java.util.function.BiFunction<Integer, Integer, Double> sh = (code, cls) -> { long tot = 0; for (long c : cnt[code]) tot += c; return cnt[code][cls] / (double) Math.max(1, tot); };
+        check("head CTA: circle of Willis, its branches and the basilar artery above the skull base are vessels, not bone", sh.apply(H_WILLIS, Seg.VESSEL) >= 0.9,
+                pct(sh.apply(H_WILLIS, Seg.VESSEL)) + " vessel, " + pct(sh.apply(H_WILLIS, Seg.BONE)) + " bone");
+        check("head CTA: venous sinuses against the skull are vessels", sh.apply(H_SINUS, Seg.VESSEL) >= 0.6,
+                pct(sh.apply(H_SINUS, Seg.VESSEL)) + " vessel, " + pct(sh.apply(H_SINUS, Seg.BONE)) + " bone (the layer touching the skull)");
+        check("head CTA: skull, skull base and clivus are bone", sh.apply(H_SKULL, Seg.BONE) >= 0.97, pct(sh.apply(H_SKULL, Seg.BONE)));
+        check("head CTA: no vessel-coloured shell on the inside of the skull", sh.apply(H_SHELL, Seg.VESSEL) < 0.02, pct(sh.apply(H_SHELL, Seg.VESSEL)) + " of the brain's outer layer");
+        check("head CTA: carotid arteries in the neck are vessels", sh.apply(H_CAROTID, Seg.VESSEL) >= 0.9, pct(sh.apply(H_CAROTID, Seg.VESSEL)));
+        check("head CTA: cervical vertebra's spongy bone is bone", sh.apply(H_VERT, Seg.BONE) >= 0.9, pct(sh.apply(H_VERT, Seg.BONE)));
     }
 
     static double[] toD(float[] f) { double[] d = new double[f.length]; for (int i = 0; i < f.length; i++) d[i] = f[i]; return d; }

@@ -1410,27 +1410,28 @@ final class Spine {
         Seg.Params prm = Seg.estimate(v);
         Seg.segment(v, prm, new Seg.Progress() { public void update(String m, int pct) { if (p != null) p.update("Finding bone", 30 + pct * 30 / 100); } });
         Progress q = new Progress() { public void update(String m, int pct) { if (p != null) p.update(m, 60 + pct * 40 / 100); } };
-        Result r = null;
-        Exception err = null;
-        try { r = detect(v, q); } catch (Exception e) { err = e; }
-        // also when the vertebrae were found but nothing to number them by (ribs and sacrum too faint to see)
-        if (!prm.ct || prm.contrast || (r != null && !unnumbered(r))) { if (err != null) throw err; return r; }
-        prm.vessel = 180; prm.boneSeed = 300; prm.calcium = 400;
-        Seg.segment(v, prm, null);
-        Result r2 = null;
-        try { r2 = detect(v, q); } catch (Exception e) { /* keep the first answer */ }
-        if (r2 == null || (r != null && unnumbered(r2))) {
-            if (r == null) throw err;
-            Seg.segment(v, Seg.estimate(v), null);               // the labels shown go with the answer given
+        try {
+            return detect(v, q);
+        } catch (Exception e) {
+            if (!prm.ct || prm.contrast) throw e;
+            prm.vessel = 180; prm.boneSeed = 300; prm.calcium = 400;
+            Seg.segment(v, prm, null);
+            Result r;
+            try { r = detect(v, q); } catch (Exception e2) { throw e; }
+            // At these thresholds transverse processes and the pelvis pass for ribs (on VerSe, ribs found this way
+            // put one scan 17 levels off), so only the sacrum numbers the vertebrae; otherwise they are shown unnamed.
+            r.uncertain = false; r.note = ""; r.ribs.clear();
+            for (Level l : r.levels) l.ribs = false;
+            if (r.sacrumLevel >= 1) {
+                name(r, r.sacrumLevel - 1, ordinal("L5"));
+                r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5.";
+            } else {
+                for (int i = 0; i < r.levels.size(); i++) r.levels.get(i).name = "V" + (i + 1);
+                r.anchor = "No sacrum in the scan, so the vertebrae couldn't be numbered (shown as V1, V2… from the top).";
+            }
+            r.anchor += " Bone in this scan is fainter than usual (thick slices or soft bone), so it was found with lower CT thresholds and the ribs weren't used.";
             return r;
         }
-        r2.anchor = r2.anchor + " Bone in this scan is fainter than usual (thick slices or soft bone), so it was found with lower CT thresholds; check the labels.";
-        return r2;
-    }
-
-    static boolean unnumbered(Result r) {
-        for (Level l : r.levels) if (!l.name.startsWith("V")) return false;
-        return true;
     }
 
     static Result cached(String seriesUid) { synchronized (CACHE) { return CACHE.get(seriesUid); } }

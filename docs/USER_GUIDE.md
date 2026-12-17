@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.22.1*
+*Insula DICOM Viewer 1.22.2*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 

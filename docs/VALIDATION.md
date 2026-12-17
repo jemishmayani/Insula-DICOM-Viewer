@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.22.1. Last updated 17 December 2026.*
+*Insula DICOM Viewer 1.22.2. Last updated 17 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -126,6 +126,21 @@ Before 1.13 contrast was missed on both CTAs (the blood and spongy-bone peaks ov
 | Carotids in the neck as vessel; vertebra's spongy bone as bone | 96%; 100% | 96%; 100% |
 
 A real contrast-enhanced head CT (CT_Philips from the public niivue demo images: 0.96 mm, venous phase, blood about 224 HU) was separated by 1.22.0 and 1.22.1. 1.22.0 found no contrast (the vessels are 0.03% of the uniform voxels), so Vessels only was empty and the sinuses and carotids were bone (717 mL). 1.22.1 finds contrast from the carotids, and Vessels only shows the carotid and vertebral arteries in the neck, the superior sagittal, straight, transverse and sigmoid sinuses, the cavernous sinuses, and the larger arteries at the circle of Willis; Bone (896 mL) shows a clean skull. The petrous and cavernous carotid segments stay in bone. The coronary CTA from the 3D Slicer sample data and a head CT without contrast gave exactly the same tissue map as before, voxel for voxel. No arterial-phase head CTA was available, so that phase is checked on the phantom only.
+
+**Head MRI** (1.22.2). Before 1.22.2, MRI was split by two intensity bands only, so there was no skin class, and the brightest structures (fat on T1, cerebrospinal fluid on T2) were vessels. Insula now finds the brain inside the dark skull and dura, which are dark on every MR sequence. Four phantoms (in `VrtTest`) check this: a head on T1 after gadolinium, with bright scalp fat, fatty diploe, enhancing sinus and middle cerebral arteries, a brainstem running down the spinal canal and a thin bright frame round the image; the same head on T2; an MR angiogram with the background removed; and a thigh, whose fatty marrow inside dark cortex must not be taken for a brain:
+
+| Check | 1.22.1 | 1.22.2 |
+|---|---|---|
+| T1 and T2: brain found inside the skull | No | Yes |
+| T1: scalp and neck as skin | 0% | 99% |
+| T1: bright scalp fat as vessel | 26% | 0% |
+| T1: enhancing sinus and arteries as vessel | 64% | 96% |
+| T1: frame round the image as background | 83% | 100% |
+| T2: cerebrospinal fluid as vessel | 51 mL | 0 mL |
+| MR angiogram: vessels as vessel | 18% | 100% |
+| Thigh: intensity bands kept, no skin class | Yes | Yes |
+
+Real scans from the public niivue demo images were separated by 1.22.1 and 1.22.2. On a T1 and a T2 of the same head (0.88 mm), the brain (1458 and 1501 mL) is separated from the scalp and face, Skin surface shows the face, and no vessels are found (before, fat or cerebrospinal fluid filled Vessels only). On a contrast-enhanced T1 of a patient with a vestibular schwannoma (TCIA VS-SEG, 120 DICOM files), Vessels only shows the circle of Willis, the basilar artery and the venous sinuses (22 mL) instead of scalp fat and the frame; the enhancing tumour, the pituitary and the cavernous sinuses are vessels too. A masked time-of-flight angiogram shows all its vessels, including the basilar artery (before, 5 mL went to organ and Vessels only was empty). Seven scans where no brain can be traced (a skull-stripped gadolinium T1, an MNI template, a 2.4 mm proton-density scan, fMRI, perfusion, a monkey T2 and an iguana) gave exactly the same tissue map as before, voxel for voxel, as did three CT scans. No body or limb MRI and no time-of-flight angiogram with its background was available.
 
 **Editing and sessions:** picking a connected structure, moving it between classes, hiding it, and undo (bit-exact restoration); scalpel cuts select the correct side of the volume; sessions round-trip camera, classes, clipping, and parameters; saved tissue maps reopen exactly (239 KB for 10 million voxels), open at other quality levels, and survive anonymized export; captures reopen pixel-exact as DICOM.
 

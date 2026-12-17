@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.22.2
 - **3D VRT: head MRI separates into scalp, brain and vessels.** Before, MRI was split only by brightness: the scalp, face and brain were all one class, so All tissues showed a solid head and Skin surface showed nothing, and bright fat (T1), cerebrospinal fluid (T2) and the frame some scanners draw round the image were coloured as vessels. Insula now finds the brain inside the dark skull on any head MRI sequence, so the scalp and face are Skin, the brain is Organ, and only structures inside the skull that are brighter than the brain are Vessels: arteries, sinuses and enhancing tissue after gadolinium, none on T1 without contrast or on T2. MR angiograms with the background removed show every vessel. Skull-stripped scans, thick-slice scans where the skull cannot be traced, and body and limb MRI separate exactly as before, by intensity bands. CT is unchanged
 - New tests: head MRI phantoms (T1 with gadolinium, with a frame round the image; T2), an MR angiogram, and a thigh MRI that must not be taken for a head
 

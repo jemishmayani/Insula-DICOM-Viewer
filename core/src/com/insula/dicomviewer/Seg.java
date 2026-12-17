@@ -29,6 +29,9 @@ final class Seg {
         double softPeak = Double.NaN, bloodPeak = Double.NaN;
         boolean contrast, ct = true;
         String summary = "";
+        /** MR working masks from estimate(), reused by segment() while they fit the volume (not saved). */
+        byte[] mrObjects, mrBrain;
+        boolean mrThin;
     }
 
     interface Progress { void update(String msg, int pct); }
@@ -54,6 +57,7 @@ final class Seg {
             p.boneSeed = Double.MAX_VALUE;
             p.calcium = Double.MAX_VALUE;
             p.summary = String.format("Intensity bands: tissue above %.0f, bright structures above %.0f", p.air, p.vessel);
+            mrEstimate(v, p);
             return p;
         }
         // CT histogram of body tissue, 5 HU bins from -200 to 1300
@@ -244,6 +248,12 @@ final class Seg {
         final int nx = v.nx, ny = v.ny, nz = v.nz, n = v.n(), sxy = nx * ny;
         java.util.Arrays.fill(L, (byte) 0);
         if (prog != null) prog.update("Finding the body outline", 5);
+        if (!p.ct && mrSegment(v, p)) {
+            if (prog != null) prog.update("Finding vessels", 80);
+            dropSpecks(v, p, new IntQueue(1 << 16), new IntList(1 << 12));
+            if (prog != null) prog.update("Done", 100);
+            return;
+        }
         // 1. Air outside the body: flood from the volume's faces through voxels below the air threshold.
         IntQueue q = new IntQueue(1 << 16);
         // CT: only true air (below -950 HU) or scanner padding counts as outside. Lung tissue (about -850 HU) stops the
@@ -378,7 +388,17 @@ final class Seg {
                 for (int y : nb) if (y >= 0 && L[y] == DENSE) { L[y] = c; grow.add(y); }
             }
         }
-        // Dense specks under 8 mm3 inside soft tissue are noise, not vessels.
+        dropSpecks(v, p, q, comp);
+        for (int x = 0; x < n; x++) if (L[x] == OUT) L[x] = BG;
+        if (p.ct) removeExternal(v, prog);
+        if (prog != null) prog.update("Done", 100);
+    }
+
+    /** Dense specks under 8 mm3 inside soft tissue are noise, not vessels. */
+    static void dropSpecks(Vol3D v, Params p, IntQueue q, IntList comp) {
+        final byte[] L = v.labels;
+        final int nx = v.nx, ny = v.ny, nz = v.nz, n = v.n(), sxy = nx * ny;
+        double voxMm3 = v.sx * v.sy * v.sz;
         for (int start = 0; start < n; start++) {
             if (L[start] != VESSEL) continue;
             comp.clear();
@@ -394,9 +414,6 @@ final class Seg {
             for (int c = 0; c < comp.size; c++) L[comp.a[c]] = cls;
         }
         for (int x = 0; x < n; x++) if (L[x] == 0x70) L[x] = VESSEL;
-        for (int x = 0; x < n; x++) if (L[x] == OUT) L[x] = BG;
-        if (p.ct) removeExternal(v, prog);
-        if (prog != null) prog.update("Done", 100);
     }
 
     /**
@@ -1298,6 +1315,282 @@ final class Seg {
             if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi + 1e-12f) + xi) in = !in;
         }
         return in;
+    }
+
+    // ---------------- MR: head, brain, and vessels ----------------
+    /** Masks found in an MR volume: the head (or body) outline and, in a head scan, the brain inside the skull. */
+    static final class MrMasks {
+        byte[] head;        // 1 = inside the outline (the largest bright object, its holes filled)
+        byte[] brain;       // 1 = inside the skull (brain and the fluid round it), or null when no brain was found
+        double headMl, brainMl;
+    }
+
+
+    /**
+     * The objects brighter than {@code t}: the largest 6-connected one and any other at least 15% of its size (a head
+     * whose scalp and brain don't touch). Noise specks, a frame drawn round the image, and markers are left out.
+     */
+    static byte[] mrObjects(Vol3D v, double t) {
+        short[] H = v.hu;
+        int n = v.n();
+        byte[] m = new byte[n];                       // 2 while measuring, then 1 for the objects kept
+        IntQueue q = new IntQueue(1 << 16);
+        IntList seeds = new IntList(64), sizes = new IntList(64);
+        int bestSize = 0;
+        for (int s = 0; s < n; s++) {
+            if (H[s] <= t || m[s] != 0) continue;
+            int size = flood(v, m, s, (byte) 2, q, null, t, null, 0);
+            seeds.add(s); sizes.add(size);
+            bestSize = Math.max(bestSize, size);
+        }
+        java.util.Arrays.fill(m, (byte) 0);
+        for (int c = 0; c < seeds.size; c++) if (sizes.a[c] >= bestSize * 0.15) flood(v, m, seeds.a[c], (byte) 1, q, null, t, null, 0);
+        return m;
+    }
+
+    /**
+     * 6-connected flood from {@code seed} over unmarked voxels, marking them {@code mark}: voxels brighter than {@code t}
+     * when {@code depth} is null, else voxels with depth above {@code r}. Counts the voxels within {@code gap} of the skin
+     * into near[0] when {@code skin} is given. Returns the size.
+     */
+    static int flood(Vol3D v, byte[] m, int seed, byte mark, IntQueue q, byte[] depth, double t, byte[] skin, int gap, long... near) {
+        short[] H = v.hu;
+        int nx = v.nx, ny = v.ny, nz = v.nz, sxy = nx * ny, size = 0;
+        int r = (int) t;
+        m[seed] = mark; q.add(seed);
+        while (!q.isEmpty()) {
+            int x = q.poll(); size++;
+            if (skin != null && skin[x] <= gap) near[0]++;
+            int i = x % nx, j = (x / nx) % ny, k = x / sxy;
+            for (int d = 0; d < 6; d++) {
+                int y;
+                if (d == 0) { if (i == 0) continue; y = x - 1; }
+                else if (d == 1) { if (i == nx - 1) continue; y = x + 1; }
+                else if (d == 2) { if (j == 0) continue; y = x - nx; }
+                else if (d == 3) { if (j == ny - 1) continue; y = x + nx; }
+                else if (d == 4) { if (k == 0) continue; y = x - sxy; }
+                else { if (k == nz - 1) continue; y = x + sxy; }
+                if (m[y] != 0 || (depth == null ? H[y] <= t : depth[y] <= r)) continue;
+                m[y] = mark; q.add(y);
+            }
+        }
+        return size;
+    }
+
+    /**
+     * Inside the outline, slice by slice: the convex hull of the objects in each axial slice. The skull's dark bone is
+     * open to the volume's bottom face in 3D and to the ear canals and nose within a slice, but always inside the hull.
+     */
+    static byte[] mrOutline(Vol3D v, byte[] objects) {
+        int nx = v.nx, ny = v.ny, nz = v.nz, n = v.n(), sxy = nx * ny;
+        byte[] out = new byte[n], hull = new byte[sxy];
+        java.util.BitSet set = new java.util.BitSet(sxy);
+        for (int k = 0; k < nz; k++) {
+            set.clear();
+            for (int x = 0; x < sxy; x++) if (objects[k * sxy + x] != 0) set.set(x);
+            if (!hullOf(set, 0, nx, ny, hull)) { for (int x = 0; x < sxy; x++) out[k * sxy + x] = objects[k * sxy + x]; continue; }
+            for (int x = 0; x < sxy; x++) out[k * sxy + x] = (byte) (hull[x] | objects[k * sxy + x]);
+        }
+        return out;
+    }
+
+    /** Marks with 1 everything that can't be reached from the volume's faces without crossing the mask. */
+    static byte[] fillHoles(Vol3D v, byte[] m) {
+        int nx = v.nx, ny = v.ny, nz = v.nz, n = v.n(), sxy = nx * ny;
+        byte[] out = new byte[n];                      // 2 = outside
+        IntQueue q = new IntQueue(1 << 16);
+        for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+            if (i != 0 && j != 0 && k != 0 && i != nx - 1 && j != ny - 1 && k != nz - 1) continue;
+            int x = (k * ny + j) * nx + i;
+            if (m[x] == 0 && out[x] == 0) { out[x] = 2; q.add(x); }
+        }
+        while (!q.isEmpty()) {
+            int x = q.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+            if (i > 0 && m[x - 1] == 0 && out[x - 1] == 0) { out[x - 1] = 2; q.add(x - 1); }
+            if (i < nx - 1 && m[x + 1] == 0 && out[x + 1] == 0) { out[x + 1] = 2; q.add(x + 1); }
+            if (j > 0 && m[x - nx] == 0 && out[x - nx] == 0) { out[x - nx] = 2; q.add(x - nx); }
+            if (j < ny - 1 && m[x + nx] == 0 && out[x + nx] == 0) { out[x + nx] = 2; q.add(x + nx); }
+            if (k > 0 && m[x - sxy] == 0 && out[x - sxy] == 0) { out[x - sxy] = 2; q.add(x - sxy); }
+            if (k < nz - 1 && m[x + sxy] == 0 && out[x + sxy] == 0) { out[x + sxy] = 2; q.add(x + sxy); }
+        }
+        for (int x = 0; x < n; x++) out[x] = (byte) (out[x] == 2 ? 0 : 1);
+        return out;
+    }
+
+    /**
+     * MR thresholds beyond the intensity bands. A head scan whose brain can be found gets vessels only inside the
+     * skull, from voxels far above the brain's own range (the upper quartile plus the interquartile range): contrast-
+     * filled vessels and sinuses on a post-gadolinium T1, inflowing blood on a time-of-flight angiogram. When more than
+     * 4% of the brain lies that far up it is fluid (CSF on T2), not vessels, and the vessel class stays empty. An image of
+     * nothing but thin bright structures (an angiogram with its background removed) is all vessel. Anything else keeps
+     * the plain bands.
+     */
+    static void mrEstimate(Vol3D v, Params p) {
+        int n = v.n();
+        p.mrObjects = mrObjects(v, p.air);
+        p.mrThin = mrThin(v, p.mrObjects);
+        p.mrBrain = null;
+        if (p.mrThin) {
+            p.vessel = p.air;
+            p.summary = String.format("Thin bright structures only (an angiogram): vessels above %.0f", p.vessel);
+            return;
+        }
+        double[] ml = new double[2];
+        p.mrBrain = mrBrain(v, p.mrObjects, mrOutline(v, p.mrObjects), p.air, ml);
+        if (p.mrBrain == null) return;
+        int lo = v.huMin, span = Math.max(1, v.huMax - lo + 1), bins = 1024;
+        long[] h = new long[bins];
+        long cnt = 0;
+        for (int x = 0; x < n; x++) if (p.mrBrain[x] != 0 && v.hu[x] > p.air) { h[(int) ((v.hu[x] - lo) * (long) bins / span)]++; cnt++; }
+        double q25 = quantile(h, cnt, 0.25, lo, span), q75 = quantile(h, cnt, 0.75, lo, span);
+        double thr = q75 + (q75 - q25);
+        long above = 0;
+        for (int x = 0; x < n; x++) if (p.mrBrain[x] != 0 && v.hu[x] > thr) above++;
+        double share = above / (double) Math.max(1, cnt);
+        if (DEBUG) System.out.println(String.format("    MR brain %.0f mL of %.0f mL; quartiles %.0f..%.0f, vessels above %.0f: %.2f%%", ml[1], ml[0], q25, q75, thr, share * 100));
+        if (share > 0.04 || share < 0.003) {
+            p.vessel = v.huMax;
+            p.summary = String.format("Brain found inside the skull (%.0f mL), scalp and face separated. No bright vessels (tissue above %.0f).", ml[1], p.air);
+        } else {
+            p.vessel = thr;
+            p.summary = String.format("Brain found inside the skull (%.0f mL), scalp and face separated. Vessels inside the skull above %.0f.", ml[1], thr);
+        }
+    }
+
+    static double quantile(long[] h, long cnt, double q, int lo, int span) {
+        long acc = 0;
+        for (int b = 0; b < h.length; b++) { acc += h[b]; if (acc >= q * cnt) return lo + (b + 0.5) * span / h.length; }
+        return lo + span;
+    }
+
+    /** True when the bright objects are thin structures only: under 150 mL in all, and under 5% of them 3 mm or more from their edge. */
+    static boolean mrThin(Vol3D v, byte[] objects) {
+        int n = v.n();
+        long cnt = 0;
+        for (int x = 0; x < n; x++) if (objects[x] != 0) cnt++;
+        if (cnt == 0 || cnt * v.sx * v.sy * v.sz > 150_000) return false;
+        byte[] d = distance(v, objects, false);
+        int deep = Math.max(2, (int) Math.round(3 / Math.cbrt(v.sx * v.sy * v.sz)));
+        long thick = 0;
+        for (int x = 0; x < n; x++) if (objects[x] != 0 && d[x] >= deep) thick++;
+        return thick < cnt * 0.05;
+    }
+
+    /**
+     * MR separation when estimate() found a brain or an angiogram (false otherwise: the plain bands apply). In a head:
+     * tissue inside the skull is organ (the brain) or vessel, tissue outside it is skin (scalp, face, neck), and what
+     * isn't part of the head (noise, a frame round the image) is background. In an angiogram every bright voxel above
+     * the vessel threshold is vessel.
+     */
+    static boolean mrSegment(Vol3D v, Params p) {
+        int n = v.n();
+        byte[] L = v.labels;
+        short[] H = v.hu;
+        byte[] obj = p.mrObjects, brain = p.mrBrain;
+        if (obj == null || obj.length != n || (brain != null && brain.length != n)) {
+            obj = mrObjects(v, p.air);
+            p.mrThin = mrThin(v, obj);
+            brain = p.mrThin ? null : mrBrain(v, obj, mrOutline(v, obj), p.air, null);
+        }
+        p.mrObjects = p.mrBrain = null;               // not kept with the view: they cost two bytes a voxel
+        if (p.mrThin) {
+            // Every bright fragment counts here (a short gap in a vessel leaves its pieces apart); dropSpecks() removes noise.
+            for (int x = 0; x < n; x++) L[x] = (byte) (H[x] <= p.air ? BG : H[x] > p.vessel ? VESSEL : ORGAN);
+            return true;
+        }
+        if (brain == null) return false;
+        for (int x = 0; x < n; x++) {
+            if (brain[x] != 0) L[x] = (byte) (H[x] <= p.air ? BG : H[x] > p.vessel ? VESSEL : ORGAN);
+            else L[x] = (byte) (obj[x] != 0 ? SKIN : BG);
+        }
+        return true;
+    }
+
+    /** City-block distance in voxels (capped at 120) from the voxels where {@code from[x] == 0}; the volume's faces count as such voxels when {@code faces}. */
+    static byte[] distance(Vol3D v, byte[] from, boolean faces) {
+        int nx = v.nx, ny = v.ny, nz = v.nz, n = v.n(), sxy = nx * ny;
+        byte[] d = new byte[n];
+        java.util.Arrays.fill(d, (byte) 121);
+        IntQueue q = new IntQueue(1 << 16);
+        for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+            int x = (k * ny + j) * nx + i;
+            if (from[x] == 0) { d[x] = 0; q.add(x); }
+            else if (faces && (i == 0 || j == 0 || k == 0 || i == nx - 1 || j == ny - 1 || k == nz - 1)) { d[x] = 1; q.add(x); }
+        }
+        while (!q.isEmpty()) {
+            int x = q.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy, dn = d[x] + 1;
+            if (dn > 120) continue;
+            if (i > 0 && d[x - 1] > dn) { d[x - 1] = (byte) dn; q.add(x - 1); }
+            if (i < nx - 1 && d[x + 1] > dn) { d[x + 1] = (byte) dn; q.add(x + 1); }
+            if (j > 0 && d[x - nx] > dn) { d[x - nx] = (byte) dn; q.add(x - nx); }
+            if (j < ny - 1 && d[x + nx] > dn) { d[x + nx] = (byte) dn; q.add(x + nx); }
+            if (k > 0 && d[x - sxy] > dn) { d[x - sxy] = (byte) dn; q.add(x - sxy); }
+            if (k < nz - 1 && d[x + sxy] > dn) { d[x + sxy] = (byte) dn; q.add(x + sxy); }
+        }
+        return d;
+    }
+
+    /**
+     * The brain inside the skull. On every MR sequence the skull and dura are dark, so the tissue inside them comes
+     * apart from the scalp and face when it is eroded by a few millimetres. The smallest erosion that leaves a large
+     * piece clear of the skin (with a gap round it of at least the erosion depth plus 3 mm) wins; the piece is grown back
+     * through the tissue and its holes (ventricles) are filled. A piece counts as a brain when it is at least 250 mL and
+     * a tenth of the outline, which rules out the marrow of a femur or a vertebra in limb, spine, and body scans.
+     */
+    static byte[] mrBrain(Vol3D v, byte[] objects, byte[] head, double tTissue, double[] mlOut) {
+        int nx = v.nx, ny = v.ny, n = v.n(), sxy = nx * ny;
+        double s = Math.cbrt(v.sx * v.sy * v.sz), voxMl = v.sx * v.sy * v.sz / 1000.0;
+        byte[] tissue = new byte[n];
+        long headN = 0;
+        for (int x = 0; x < n; x++) { if (head[x] != 0) headN++; if (objects[x] != 0) tissue[x] = 1; }
+        byte[] depth = distance(v, tissue, true);      // erosion depth
+        byte[] skin = distance(v, head, false);        // distance from the air outside (not from the volume's cut faces)
+        byte[] seen = new byte[n];
+        IntQueue q = new IntQueue(1 << 16);
+        int last = 0;
+        for (double mm : new double[]{1.5, 2.5, 3.5, 5, 7, 9}) {
+            int r = Math.max(1, (int) Math.round(mm / s));
+            if (r <= last) continue;
+            last = r;
+            int gap = r + (int) Math.ceil(3 / s);
+            java.util.Arrays.fill(seen, (byte) 0);
+            int pick = -1;
+            long pickSize = 0;
+            for (int st = 0; st < n; st++) {
+                if (depth[st] <= r || seen[st] != 0) continue;
+                long[] near = {0};
+                int size = flood(v, seen, st, (byte) 1, q, depth, r, skin, gap, near);
+                boolean clear = near[0] <= size / 500;
+                if (DEBUG && size * voxMl > 20) System.out.printf("     r=%d piece %.0f mL, near skin %d, clear=%b%n", r, size * voxMl, near[0], clear);
+                if (clear && size > pickSize) { pickSize = size; pick = st; }
+            }
+            if (pick < 0 || pickSize * voxMl < 120 || pickSize < headN / 25) continue;
+            // Grow back through the tissue, never climbing to a voxel deeper than the one it came from: the thin crowns
+            // of the gyri come back, but growth that crosses a narrow bridge into the scalp stops at the bridge.
+            byte[] b = seen;
+            java.util.Arrays.fill(b, (byte) 0);
+            flood(v, b, pick, (byte) 1, q, depth, r, null, 0);
+            IntQueue fr = new IntQueue(1 << 16);
+            for (int x = 0; x < n; x++) if (b[x] != 0) fr.add(x);
+            int layers = r + (int) Math.ceil(10 / s);
+            for (int layer = 0; layer < layers && !fr.isEmpty(); layer++) {
+                IntQueue next = new IntQueue(1 << 14);
+                while (!fr.isEmpty()) {
+                    int x = fr.poll(), i = x % nx, j = (x / nx) % ny, k = x / sxy;
+                    int[] nb = {i > 0 ? x - 1 : -1, i < nx - 1 ? x + 1 : -1, j > 0 ? x - nx : -1, j < ny - 1 ? x + nx : -1, k > 0 ? x - sxy : -1, k < v.nz - 1 ? x + sxy : -1};
+                    for (int y : nb) if (y >= 0 && b[y] == 0 && tissue[y] != 0 && depth[y] <= depth[x]) { b[y] = 1; next.add(y); }
+                }
+                fr = next;
+            }
+            b = fillHoles(v, b);
+            long bn = 0; for (int x = 0; x < n; x++) if (b[x] != 0) bn++;
+            if (DEBUG) System.out.printf("     brain at r=%d: %.0f mL of %.0f mL outline%n", r, bn * voxMl, headN * voxMl);
+            if (bn * voxMl < 250 || bn < headN / 10) continue;
+            if (mlOut != null) { mlOut[0] = headN * voxMl; mlOut[1] = bn * voxMl; }
+            return b;
+        }
+        if (mlOut != null) { mlOut[0] = headN * voxMl; mlOut[1] = 0; }
+        return null;
     }
 
     // ---------------- small collections without boxing ----------------

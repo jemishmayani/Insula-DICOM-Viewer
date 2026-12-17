@@ -351,6 +351,7 @@ public class VrtTest {
         try (FileOutputStream o = new FileOutputStream(new File(out, "lab.bin"))) { o.write(v.labels); }
 
         headCta();
+        mrTests();
 
         System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails > 0) System.exit(1);
@@ -372,7 +373,7 @@ public class VrtTest {
      * peak), venous sinuses lying against the inner table, carotid arteries in the neck, and a cervical vertebra.
      */
     static void headCta() {
-        int nx = 150, ny = 170, nz = 150;
+        int nx = 170, ny = 170, nz = 150;
         Vol3D v = new Vol3D(nx, ny, nz, 1, 1, 1, new double[]{-74.5, -84.5, -74.5}, true, 40, 400, -1024, 3071);
         byte[] f = new byte[v.n()];
         float[] a = new float[v.n()];
@@ -382,8 +383,8 @@ public class VrtTest {
                 {0, 14, -50, 0, 12, -15, 1.6},                                          // vertebral-basilar, behind the clivus
                 {18, -5, -31, 12, 0, -16, 2.2}, {-18, -5, -31, -12, 0, -16, 2.2}};     // carotids, skull base to the circle
         for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
-            double x = -74.5 + i, y = -84.5 + j, z = -74.5 + k;
-            double e = Math.sqrt(sq(x / 68) + sq(y / 82) + sq((z - 10) / 65));
+            double x = -84.5 + i, y = -84.5 + j, z = -74.5 + k;
+            double e = Math.sqrt(sq(x / 68) + sq(y / 82) + sq(z / 65));
             double s = (1 - e) * 70;                                   // depth below the skull's outer surface, about in mm
             double hu = -1000; int t = 0;
             if (z >= -25) {
@@ -445,6 +446,137 @@ public class VrtTest {
         check("head CTA: no vessel-coloured shell on the inside of the skull", sh.apply(H_SHELL, Seg.VESSEL) < 0.02, pct(sh.apply(H_SHELL, Seg.VESSEL)) + " of the brain's outer layer");
         check("head CTA: carotid arteries in the neck are vessels", sh.apply(H_CAROTID, Seg.VESSEL) >= 0.9, pct(sh.apply(H_CAROTID, Seg.VESSEL)));
         check("head CTA: cervical vertebra's spongy bone is bone", sh.apply(H_VERT, Seg.BONE) >= 0.9, pct(sh.apply(H_VERT, Seg.BONE)));
+    }
+
+    // ---------------- MR ----------------
+    static final int M_BRAIN = 1, M_SCALP = 2, M_FAT = 3, M_DIPLOE = 4, M_VESSEL = 5, M_FRAME = 6, M_CSF = 7;
+
+    /** Smooths (a 1-2-1 blur along each axis, like a scanner's resolution) and adds noise. */
+    static void blurInto(Vol3D v, float[] a, double noise, long seed) {
+        int nx = v.nx, ny = v.ny, nz = v.nz;
+        float[] b = new float[a.length];
+        int[] strides = {1, nx, nx * ny}, dims = {nx, ny, nz};
+        for (int ax = 0; ax < 3; ax++) {
+            for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+                int x0 = v.idx(i, j, k), c = ax == 0 ? i : ax == 1 ? j : k, st = strides[ax];
+                float lo = c > 0 ? a[x0 - st] : a[x0], hi = c < dims[ax] - 1 ? a[x0 + st] : a[x0];
+                b[x0] = 0.25f * lo + 0.5f * a[x0] + 0.25f * hi;
+            }
+            float[] tmp = a; a = b; b = tmp;
+        }
+        Random rnd = new Random(seed);
+        for (int x0 = 0; x0 < a.length; x0++) v.hu[x0] = (short) Math.max(0, Math.round(a[x0] + rnd.nextGaussian() * noise));
+    }
+
+    /**
+     * A head MRI: scalp with a bright fat layer, a dark skull with bright (fatty) diploe, a thin CSF layer, brain with
+     * grey and white matter and ventricles, a skull base with the foramen magnum, the brainstem running down the spinal
+     * canal, and neck. T1 after gadolinium: CSF dark, the sagittal sinus and the middle cerebral arteries bright. T2: CSF
+     * bright, vessels dark (flow voids). The T1 also has a thin bright frame round the image, apart from the head.
+     */
+    static Vol3D mrHead(boolean t2, byte[] f) {
+        int nx = 170, ny = 170, nz = 150;
+        Vol3D v = new Vol3D(nx, ny, nz, 1, 1, 1, new double[]{-84.5, -84.5, -74.5}, false, 400, 800, 0, 1200);
+        float[] a = new float[v.n()];
+        double fat = t2 ? 800 : 900, muscle = 450, bone = 40, diploe = t2 ? 600 : 700, csf = t2 ? 950 : 80;
+        double gm = t2 ? 600 : 450, wm = t2 ? 450 : 560, bright = t2 ? 60 : 950;
+        for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+            double x = -84.5 + i, y = -84.5 + j, z = -74.5 + k;
+            double e = Math.sqrt(sq(x / 68) + sq(y / 82) + sq(z / 65));
+            double s = (1 - e) * 70;
+            double val = 15; int t = 0;
+            boolean base = z < -25;
+            if (z >= -31 && s >= -6) {
+                if (s < -2) { val = muscle; t = M_SCALP; }
+                else if (s < 0) { val = fat; t = M_FAT; }
+                else if (base) {                                     // skull base, with the foramen magnum
+                    double rc = Math.sqrt(sq(x) + sq(y - 14));
+                    if (s < 2) val = bone;
+                    else if (rc < 6) { val = wm; t = M_BRAIN; }
+                    else if (rc < 12) val = csf;
+                    else val = bone;
+                }
+                else if (s < 2 || (s >= 5 && s < 7)) val = bone;
+                else if (s < 5) { val = diploe; t = M_DIPLOE; }
+                else if (s < 9) { val = csf; t = M_CSF; }
+                else {
+                    val = s < 13 ? gm : wm; t = M_BRAIN;
+                    if (sq(Math.abs(x) - 10) / 16 + sq(y / 30) + sq((z - 15) / 12) < 1) { val = csf; t = M_CSF; }   // lateral ventricles
+                }
+                if (!base && Math.abs(x) < 4 && z > 35 && s >= 7 && s < 12) { val = bright; t = t2 ? t : M_VESSEL; }      // superior sagittal sinus
+                for (int sgn = -1; sgn <= 1; sgn += 2)
+                    if (!base && s > 9 && tube(x, y, z, new double[]{sgn * 8, 0, -15}, new double[]{sgn * 50, 0, -8}) < 1.8) { val = bright; t = t2 ? t : M_VESSEL; }   // middle cerebral arteries
+            } else if (z < -31 && sq(x / 55) + sq((y - 5) / 62) < 1) {   // neck
+                double rn = Math.sqrt(sq(x / 55) + sq((y - 5) / 62));
+                val = rn > 0.94 ? fat : muscle; t = rn > 0.94 ? M_FAT : M_SCALP;
+                double rc = Math.sqrt(sq(x) + sq(y - 14));
+                if (rc < 6) { val = wm; t = 0; }                    // spinal cord
+                else if (rc < 9) { val = csf; t = 0; }
+                else if (rc < 13) { val = bone; t = 0; }
+            }
+            if (!t2 && (i == 3 || i == nx - 4) && k % 25 == 0 && j > 5 && j < ny - 5) { val = 900; t = M_FRAME; }   // frame round the image
+            int x0 = v.idx(i, j, k);
+            a[x0] = (float) val; f[x0] = (byte) t;
+        }
+        blurInto(v, a, 15, t2 ? 21 : 20);
+        return v;
+    }
+
+    static void mrTests() {
+        for (int t2 = 0; t2 <= 1; t2++) {
+            String w = t2 == 1 ? "head MRI T2: " : "head MRI T1 with gadolinium: ";
+            byte[] f = new byte[170 * 170 * 150];
+            Vol3D v = mrHead(t2 == 1, f);
+            Seg.Params p = Seg.estimate(v);
+            check(w + "brain found inside the skull", p.summary.startsWith("Brain found"), p.summary);
+            Seg.segment(v, p, null);
+            long[][] cnt = new long[8][8];
+            for (int x0 = 0; x0 < v.n(); x0++) cnt[f[x0]][v.labels[x0] & 0x7F]++;
+            java.util.function.BiFunction<Integer, Integer, Double> sh = (code, cls) -> { long tot = 0; for (long c : cnt[code]) tot += c; return cnt[code][cls] / (double) Math.max(1, tot); };
+            check(w + "brain is organ, not skin", sh.apply(M_BRAIN, Seg.ORGAN) >= 0.9, pct(sh.apply(M_BRAIN, Seg.ORGAN)) + " organ, " + pct(sh.apply(M_BRAIN, Seg.SKIN)) + " skin");
+            check(w + "scalp and neck are skin, apart from the brain", sh.apply(M_SCALP, Seg.SKIN) >= 0.9, pct(sh.apply(M_SCALP, Seg.SKIN)) + " skin, " + pct(sh.apply(M_SCALP, Seg.ORGAN)) + " organ");
+            check(w + "bright scalp fat is skin, not vessel", sh.apply(M_FAT, Seg.VESSEL) < 0.01 && sh.apply(M_FAT, Seg.SKIN) >= 0.8, pct(sh.apply(M_FAT, Seg.SKIN)) + " skin, " + pct(sh.apply(M_FAT, Seg.VESSEL)) + " vessel");
+            check(w + "bright marrow in the skull is not vessel", sh.apply(M_DIPLOE, Seg.VESSEL) < 0.01, pct(sh.apply(M_DIPLOE, Seg.VESSEL)) + " vessel");
+            if (t2 == 0) {
+                check(w + "enhancing sinus and arteries are vessels", sh.apply(M_VESSEL, Seg.VESSEL) >= 0.7, pct(sh.apply(M_VESSEL, Seg.VESSEL)) + " vessel");
+                check(w + "a frame drawn round the image is background", sh.apply(M_FRAME, Seg.BG) == 1.0, pct(sh.apply(M_FRAME, Seg.BG)) + " background");
+            } else {
+                long ves = 0; for (long[] row : cnt) ves += row[Seg.VESSEL];
+                check(w + "bright CSF is not taken for vessels", ves == 0 && sh.apply(M_CSF, Seg.ORGAN) >= 0.8, ves + " vessel voxels; CSF " + pct(sh.apply(M_CSF, Seg.ORGAN)) + " organ");
+            }
+        }
+        // An angiogram with its background removed: thin bright vessels on zero.
+        {
+            int nx = 120, ny = 120, nz = 80;
+            Vol3D v = new Vol3D(nx, ny, nz, 0.6, 0.6, 0.6, new double[]{-36, -36, -24}, false, 300, 600, 0, 1000);
+            float[] a = new float[v.n()];
+            byte[] f = new byte[v.n()];
+            double[][] arts = {{-25, 0, -20, -10, 0, 0, 2.0}, {25, 0, -20, 10, 0, 0, 2.0}, {0, 10, -24, 0, 5, 0, 1.4}, {-10, 0, 0, 10, 0, 0, 1.2}, {-10, 0, 0, -30, -5, 10, 1.0}, {10, 0, 0, 30, -5, 10, 1.0}};
+            for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+                double x = -36 + i * 0.6, y = -36 + j * 0.6, z = -24 + k * 0.6;
+                for (double[] r : arts) if (tube(x, y, z, new double[]{r[0], r[1], r[2]}, new double[]{r[3], r[4], r[5]}) < r[6]) { a[v.idx(i, j, k)] = 900; f[v.idx(i, j, k)] = 1; }
+            }
+            blurInto(v, a, 0, 1);
+            Seg.Params p = Seg.estimate(v);
+            Seg.segment(v, p, null);
+            long art = 0, ves = 0, other = 0;
+            for (int x0 = 0; x0 < v.n(); x0++) { if (f[x0] == 1) { art++; if (v.labels[x0] == Seg.VESSEL) ves++; } else if (v.labels[x0] != Seg.BG && v.labels[x0] != Seg.VESSEL) other++; }
+            check("MR angiogram without background: vessels are vessels", ves >= art * 0.95 && other == 0, pct(ves / (double) art) + " of vessel voxels; " + other + " voxels of other classes; " + p.summary);
+        }
+        // A thigh: muscle and fat round a femur whose fatty marrow sits inside dark cortex. Not a brain: plain bands.
+        {
+            int nx = 160, ny = 160, nz = 120;
+            Vol3D v = new Vol3D(nx, ny, nz, 1, 1, 1, new double[]{-79.5, -79.5, -59.5}, false, 400, 800, 0, 1200);
+            float[] a = new float[v.n()];
+            for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+                double r = Math.sqrt(sq(-79.5 + i) + sq(-79.5 + j)), rb = Math.sqrt(sq(-79.5 + i - 10) + sq(-79.5 + j));
+                a[v.idx(i, j, k)] = (float) (r > 72 ? 15 : r > 64 ? 900 : rb < 17 ? 900 : rb < 22 ? 40 : 450);
+            }
+            blurInto(v, a, 15, 3);
+            Seg.Params p = Seg.estimate(v);
+            Seg.segment(v, p, null);
+            check("thigh MRI: bone marrow inside cortex isn't taken for a brain (plain intensity bands)", p.summary.startsWith("Intensity bands") && Seg.classCount(v, Seg.SKIN) == 0, p.summary);
+        }
     }
 
     static double[] toD(float[] f) { double[] d = new double[f.length]; for (int i = 0; i < f.length; i++) d[i] = f[i]; return d; }

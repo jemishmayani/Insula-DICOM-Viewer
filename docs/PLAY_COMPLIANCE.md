@@ -1,6 +1,6 @@
 # Google Play and Android compliance review
 
-*Insula DICOM Viewer 1.9.2. Reviewed 30 September 2026 against Android 16 (API 36) and Android 17 (API 37, the current release since June 2026).*
+*Written for Insula DICOM Viewer 1.9.2 on 30 September 2026 and checked again for 1.22.2 on 21 December 2026. Reviewed against Android 16 (API 36) and Android 17 (API 37, the current release since June 2026).*
 
 ## Summary
 
@@ -12,7 +12,7 @@
 | Predictive back (`onBackPressed` no longer called when targeting 36 on Android 16+) | **Done** |
 | Large screens (orientation and resizability limits ignored at 36) | **Compatible**: no orientation or aspect-ratio locks; layouts adapt |
 | 16 KB memory page size | **Not applicable**: no native code |
-| Permissions | Internet only |
+| Permissions | Internet; the GitHub build also has `REQUEST_INSTALL_PACKAGES` for its own updates, which the Play build (`./build.sh --play`) leaves out |
 | Hardware features | OpenGL ES 2.0 required (all phones); OpenGL ES 3.0 used when present for 3D VRT, with a CPU fallback, so it isn't a store filter |
 | Android App Bundle (.aab) for Play uploads | **To do** |
 | Play Console: App Signing, health apps declaration, data safety, privacy policy URL | **To do** (answers prepared in [RELEASING.md](RELEASING.md)) |
@@ -20,7 +20,7 @@
 
 ## How compatibility with older Android is kept
 
-The app still compiles against the Android 6 (API 23) platform with Ubuntu's build tools, so nothing it calls directly can be missing on older phones. Newer platform features are called by reflection, guarded by version checks, in `Compat.java`. Their signatures were checked against the Android 16 platform, and the whole app is compile-checked against the API 36 platform to confirm that no API it uses has been removed.
+The app still compiles against the Android 6 (API 23) platform with Ubuntu's build tools, so nothing it calls directly can be missing on older phones. Newer platform features are called by reflection, guarded by version checks, in `Compat.java`. Their signatures were checked against the Android 16 platform when they were written. The repository has no automatic check that compiles the app against the API 36 platform, so that is done by hand before a Play release (see RELEASING.md). Three items need the newer platform to build and are not in the app yet: a declared foreground service type, data extraction rules for Android 12 backup, and a network security configuration file.
 
 ### Edge-to-edge
 
@@ -49,4 +49,4 @@ See [RELEASING.md](RELEASING.md). In brief: build an App Bundle, enrol in Play A
 
 ## In-app updates (1.14.0)
 
-The GitHub build updates itself from About › Check for updates: it downloads the APK from the GitHub release and hands it to Android's package installer, which asks the user and checks that the update is signed with the same key. This needs `REQUEST_INSTALL_PACKAGES`. Google Play doesn't allow apps to update themselves outside Play, and restricts that permission, so **a Play build must remove the permission from `AndroidManifest.xml`** (the update dialog then only offers the release page; Play delivers updates).
+The GitHub build updates itself from About › Check for updates: it downloads the APK from the GitHub release and hands it to Android's package installer, which asks the user and checks that the update is signed with the same key. This needs `REQUEST_INSTALL_PACKAGES`. Google Play doesn't allow apps to update themselves outside Play, and restricts that permission, so **a Play build must not have the permission**. `./build.sh --play` builds that variant (`-play.apk`): the permission is left out of the manifest, and About › Check for updates opens the app's Play page instead (Play delivers updates).

@@ -145,6 +145,8 @@ Tap the **pencil** on a viewport. The tools appear as a rail directly below it, 
 
 When a measurement is selected, a bar shows its value with **Edit label** (arrows only), **Duplicate**, **Delete**, and **Deselect**. In any drawing tool, touching an existing handle edits that measurement instead of starting a new one.
 
+**Scale.** The scale label at the bottom says where the scale comes from. On X-rays that give only the detector's pixel size, lengths and areas are marked **(at detector)**: the body part is magnified on the detector, so true sizes are smaller. When the file gives the magnification, Insula corrects for it and the label says **magnif. corrected**. Ultrasound images with panes at different scales get no scale, so measurements show pixels.
+
 Measurements and key images on stored series are **saved automatically** and included in study sets. Measurements on MPR planes last until the planes change.
 
 ### MPR in the viewer (1.14)
@@ -157,7 +159,7 @@ Measurements and key images on stored series are **saved automatically** and inc
 
 ### Spine and rib labels (Beta)
 
-On CT, **More › Spine and rib labels › Label vertebrae and ribs** finds the spinal canal, the vertebral bodies and discs, and the ribs, and numbers them. In the chest, each vertebra is found from the rib necks and transverse processes beside it, which stay clear on thick slices. Vertebrae with ribs are thoracic, counted from the last rib-bearing one (T12) or the first (T1), and the count is checked against the tracheal carina (usually level with the T4/T5 disc); a chest scan with ribs on every level is numbered from the carina. Without ribs, the count starts from the sacrum (L5). When nothing anchors the count, the labels carry a "?". Labels appear beside the vertebral bodies and where ribs cross the image at least 4 cm from the midline ("Rib 8R", "Rib 8L"), on axial, coronal, sagittal, and MPR images. Extra or missing ribs, transitional vertebrae, or a missed rib shift the count: **Move every label up / down one level** corrects it, and **How the numbering was made** says which anchor was used. These labels are assistive and not validated; count the levels yourself before reporting one.
+On CT, **More › Spine and rib labels › Label vertebrae and ribs** finds the spinal canal, the vertebral bodies and discs, and the ribs, and numbers them. In the chest, each vertebra is found from the rib necks and transverse processes beside it, which stay clear on thick slices. Vertebrae with ribs are thoracic, counted from the last rib-bearing one (T12) or the first (T1), and the count is checked against the tracheal carina (usually level with the T4/T5 disc); a chest scan with ribs on every level is numbered from the carina. Without ribs, the count starts from the sacrum (L5). Labels are shown without a "?" only when a second landmark agrees with the first: the carina agrees with the rib count, T1 and T12 are both found twelve levels apart, or the sacrum lies five rib-free levels below T12. Otherwise every label, ribs included, carries a "?", and **How the numbering was made** names the single landmark the count rests on. On public test scans, counts from one landmark were wrong more often than right. Labels appear beside the vertebral bodies and where ribs cross the image at least 4 cm from the midline ("Rib 8R", "Rib 8L"), on axial, coronal, sagittal, and MPR images. Extra or missing ribs, transitional vertebrae, or a missed rib shift the count: **Move every label up / down one level** corrects it, and **How the numbering was made** says which anchor was used. These labels are assistive and not validated; count the levels yourself before reporting one.
 
 ## 5. MPR and 3D
 
@@ -225,7 +227,7 @@ If the GPU runs out of memory, Insula drops a level automatically. You can choos
 
 ### Fusion, DSA, video (1.17)
 
-**PET/CT fusion.** More › Fusion (phone: More › Image › Fusion) lists the PET, SPECT, or other series of the study. The chosen series is drawn in colour over the viewport, on any plane, including MPR. Set the opacity, colours, and window (SUV 0–5 by default); the probe shows the SUV under the cursor. The two series must share a frame of reference (taken on the same scanner session); Insula doesn't register them.
+**PET/CT fusion.** More › Fusion (phone: More › Image › Fusion) lists the PET, SPECT, or other series of the study. The chosen series is drawn in colour over the viewport, on any plane, including MPR. Set the opacity, colours, and window (SUV 0–5 by default); the probe shows the SUV under the cursor. Only series that share the frame of reference (taken in the same scanner session) are listed; Insula doesn't register images from different sessions.
 
 **DSA.** **Magic mask** picks the mask frame for you: a frame before the contrast arrives, the one with the least movement, lined up with the frame shown. **Side by side** shows the native and subtracted runs next to each other, scrolling and playing together.
 
@@ -280,13 +282,13 @@ Search by patient name (a trailing `*` is added automatically), patient ID, date
 
 Many hospital PACS speak classic DICOM rather than DICOMweb. Add a PACS server with the address **dicom://PACS_AE@host:port**, for example dicom://PACS@10.1.2.3:104 (ask your PACS administrator for the AE title and port). Insula's AE title is INSULA; change it with ?calling=MYAE. The administrator must usually add Insula's AE title on the PACS.
 
-Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwise add **&retrieve=move&rxport=11112** and register this computer on the PACS (its AE title, address, and that port). On the computer, **Settings › PACS › Receive images** keeps a receiver running, so the PACS or a modality can also send studies to Insula at any time. Plain classic DICOM isn't encrypted: use it only on the hospital network.
+Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwise add **&retrieve=move&rxport=11112** and register this computer on the PACS (its AE title, address, and that port). On the computer, **Settings › PACS › Receive images** keeps a receiver running, so the PACS or a modality can also send studies to Insula at any time. Fill in **Accept images only from** with the AE titles or IP addresses of your PACS and modalities, so other computers on the network can't send you images. Plain classic DICOM isn't encrypted: use it only on the hospital network.
 
 **DICOM over TLS:** write the address with **dicoms://**, for example dicoms://PACS@pacs.hospital.org:2762 (2762 is used when no port is given). Add the hospital's CA certificate, and a client certificate if the PACS requires one, in the profile's Certificates section. Insula checks that the PACS's certificate is valid and is for the name in the address, and uses TLS 1.2 or 1.3. With C-MOVE over TLS, the PACS sends the images back over TLS too, to a receiver that Insula starts for the download with the client certificate as its own; it can't share a port with the plain receiver in Settings.
 
 ### CD and USB
 
-**Export to CD or USB** (study menu in the library) writes a standard DICOM file-set: a DICOMDIR and the images in a DICOM folder, which other viewers and PACS read directly. Its window lists the USB sticks and disc drives that are plugged in (or choose any folder), and lets you pick **Images only** or **Images with Insula viewer** (Windows app: adds a copy of Insula with START.BAT and autorun.inf, so the disc opens on a Windows PC without installing anything). Options: **Remove patient names and IDs** (de-identifies every image as for an anonymized ZIP; text burned into the pixels stays, except outside the scan area of uncompressed ultrasound), the disc name, a README, and opening the folder when done. A bar shows the size against a CD, a DVD, and the free space. Burn the folder's contents to the top level of a disc, or copy them to a USB stick. On the phone, the same file-set comes as a ZIP to unzip onto the stick.
+**Export to CD or USB** (study menu in the library) writes a standard DICOM file-set: a DICOMDIR and the images in a DICOM folder, which other viewers and PACS read directly. Its window lists the USB sticks and disc drives that are plugged in (or choose any folder), and lets you pick **Images only** or **Images with Insula viewer** (Windows app: adds a copy of Insula with START.BAT and autorun.inf, so the disc opens on a Windows PC without installing anything; that copy keeps nothing on the PC it runs on). Options: **Remove patient names and IDs** (de-identifies every image as for an anonymized ZIP; text burned into the pixels stays, except outside the scan area of uncompressed ultrasound), the disc name, a README, and opening the folder when done. A bar shows the size against a CD, a DVD, and the free space. Burn the folder's contents to the top level of a disc, or copy them to a USB stick. On the phone, the same file-set comes as a ZIP to unzip onto the stick.
 
 ## 7. Sharing and privacy
 
@@ -311,7 +313,7 @@ Downloads use C-GET when the PACS supports it (nothing else to set up). Otherwis
 | Group | Settings |
 |---|---|
 | Viewer | Default loop speed (1–60 fps), Remember window settings, Teacher mode |
-| Privacy and security | App lock, Block screenshots, Hide patient details in exports |
+| Privacy and security | App lock, Block screenshots (on by default), Hide patient details in exports |
 | PACS | PACS profiles |
 | Backup and transfer | Export/import settings; export/import study sets |
 | Help and legal | Guide; About Insula |
@@ -345,6 +347,12 @@ Insula isn't updated automatically. In **About Insula**, tap **Check for updates
 | PACS: "Can't find the server" or timeouts | The server may only be reachable on the hospital network or VPN |
 | MPR: "Slices have different orientations" | The series mixes a localizer with the stack; choose a single stack |
 | MPR: "reconstructed at reduced resolution" | The series was too large for the phone's memory; detail is reduced |
+| MPR: "The slices weren't evenly spaced" | Insula placed the slices at their true positions. If it also warns about a large gap (for example a missing slice), that part is filled in from its neighbours: don't measure there |
+| MPR: "Some slices share a position" | The series holds several phases or repeated scans; pick a series with one phase |
+| "Incomplete image: the file ends early" | The file was cut short when it was copied or sent. The missing part shows black; get the file again |
+| Spine labels with "?" | Only one landmark was found, so the count isn't confirmed. Count the levels yourself, or move the labels up or down |
+| Computer: a second Insula window doesn't open | Insula runs once per user. Opening a file or link sends it to the window already open, and brings that window to the front |
+| Computer: something failed without a message | About Insula › Error log shows what failed (no patient details); attach it to a problem report |
 | Computer (Linux): everything is tiny, or too big, on a high-resolution screen | Insula follows the desktop's scaling (KDE Plasma, GNOME, Hyprland, Xft.dpi, GDK_SCALE). Java on Linux can only scale by whole numbers, so 150% and 175% show at 200% and 125% at 100%. To choose yourself: Settings › Viewer › Interface size (100%, 200%, 300%), then restart. About › This copy shows the size in use and where it came from |
 | An update won't install over the old version | The APK is signed with a different key (for example a test build). Use the APK from Releases, or uninstall first (this deletes the library) |
 | Check for updates: "GitHub is limiting requests" | GitHub allows about 60 checks an hour per network. Try later, or open All releases in About |

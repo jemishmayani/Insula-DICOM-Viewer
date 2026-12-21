@@ -70,6 +70,9 @@ The installers aren't code-signed. Signing removes the SmartScreen and Gatekeepe
 | Requirement | Status |
 |---|---|
 | Target API level 36 (required for new apps and updates since 31 August 2026) | **Done in 1.7.0.** See [PLAY_COMPLIANCE.md](PLAY_COMPLIANCE.md) |
+| Play build without self-update | `./build.sh --play` makes `-play.apk` without `REQUEST_INSTALL_PACKAGES`; About then sends people to the Play listing for updates |
+| Compile check against API 36 | **By hand before each Play release:** compile `src/` and `core/src/` against the Android 16 platform jar from Google's SDK and fix anything removed. The Ubuntu build tools only have API 23, so CI cannot do this |
+| Foreground service type, data extraction rules, network security configuration | **To do.** Each needs the newer platform to build; see [PLAY_COMPLIANCE.md](PLAY_COMPLIANCE.md) |
 | Android App Bundle (.aab) | **To do.** The build currently produces an APK |
 | Play App Signing | Enrol when creating the app |
 | Privacy policy URL | `docs/PRIVACY.md` via GitHub Pages |

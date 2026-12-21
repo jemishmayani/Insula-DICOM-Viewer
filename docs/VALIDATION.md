@@ -192,31 +192,6 @@ The desktop smoke test opens the same kind of run in the viewer: it opens subtra
 
 **Viewer.** The desktop smoke test also checks dragging a series card onto a viewport, swapping viewports by dragging a header, a 3 × 3 layout, triangulation between two viewports (the other viewport moves to the same slice and marks the same point to within 0.6 pixel), the circle, freehand, and curve-length tools, and minimising a background task to the Transfers page.
 
-## 9. Not yet verified
-
-- Behaviour on physical devices across Android versions, screen sizes, and vendors (manual testing so far)
-- Touch-gesture usability
-- Interoperability with specific commercial PACS products
-- Rendering of JPEG Baseline through Android's BitmapFactory (device-only; the desktop decoder is verified above)
-- The desktop app on real Windows and macOS computers and on HiDPI screens: the automated smoke test (desktop/tests) runs on Linux on a virtual screen; Windows and macOS installers are built by CI but not driven automatically
-- 3D VRT on real graphics cards in computers (NVIDIA, AMD, Intel, Apple) and the Windows and macOS OpenGL paths: verified on Mesa only; the processor renderer takes over if the one-time GPU test fails
-- Performance on low-memory phones with very large series
-- 3D VRT on physical GPUs (Adreno, Mali, PowerVR): shader precision, memory limits, and frame rates. The shader is verified on Mesa only
-- Tissue separation on more real patient scans (four checked so far, see section 6)
-- Triangulation between series acquired in different planes on real scans (verified on one series shown twice)
-- DSA on real angiography runs from different vendors (masks, shifts, and log subtraction are verified on a synthetic run only); the Android DSA controls on physical devices
-
-## Reproducing
-
-```bash
-./build.sh
-pip install -r tests/requirements.txt
-tests/run_tests.sh
-```
-
-Reference-software versions are pinned in `tests/requirements.txt`.
-
-
 ## 9. Added in 1.14.0
 
 **JPEG-LS.** Insula's own decoder (written from ITU-T T.87) matches pydicom's reference decoders exactly on all five JPEG-LS files in pydicom's test set: 8-bit and 16-bit lossless, near-lossless, and colour in line- and sample-interleaved modes (0 pixels differ). Twelve extra images encoded with CharLS at 8, 12, and 16 bits (lossless and NEAR = 2, smooth and noisy) decoded exactly (lossless) or within NEAR (near-lossless). The decoders step of `tests/run_tests.sh` checks the five reference files on every run.
@@ -323,3 +298,47 @@ Not yet validated: the Windows link registration and receiver firewall prompts, 
 **Start-up index** (`IndexTest`): on 196 images (pydicom's test files plus synthetic mixed series, including enhanced multi-frame, JPEG, JPEG 2000, RLE, deflated, and big-endian files), every field of every image read from the index equals reading the file itself; the second start reads no files; a changed file is read again alone; a damaged index is ignored and rebuilt. Loading took 38 ms from files and 9 ms from the index (215 CT images: 58 ms and 8 ms, warm disk cache).
 
 **Phone video input** (`VideoUnitsTest`): H.264, HEVC, and MPEG-2 streams (24 frames, made with ffmpeg) are cut into parameter sets and exactly 24 pictures, losing no bytes. The decoding uses the phone's MediaCodec: confirmed on a OnePlus CPH2661 (Android 16) with the H.264 test video in 1.18.1, after 1.18.0's first attempt failed there.
+
+## 13. Audit fixes (unreleased)
+
+**Safety limits and audit fixes** (`AuditFixesTest`, 41 checks):
+
+- An image declared as 65535 × 65535 is refused before any memory is set aside. A deflated file of about 1 MB that expands to 1.1 GB is refused with a message once it passes the limit (1 GB, or a quarter of the app's memory if less), without running out of memory. Sequences nested deeper than 32 levels are skipped.
+- An image whose pixel data stops early opens with the missing part black and is marked as truncated, so the viewer shows a warning.
+- X-ray images with only Imager Pixel Spacing get the detector-plane label; with an Estimated Radiographic Magnification Factor the spacing is divided by it and labelled as corrected. Ultrasound files whose regions have different scales give no scale, in Explicit and Implicit VR.
+- Spine counts that rest on one landmark carry "?" on every label and on the ribs; a count where the carina agrees with the rib count does not.
+- Text in Japanese (ISO 2022 IR 87 with IR 13 katakana), Korean (IR 149) and Chinese (IR 58) character sets reads exactly as pydicom reads pydicom's own sample files.
+- PET SUV with an injection time and no date, compared with the series time, gives one hour of decay; full date-times are compared only when both are present.
+- Files without UIDs group by patient, date, series number and modality; studies whose files carry different patient IDs are flagged.
+- A settings file damaged on disk is restored from its backup copy and the damaged file is kept aside; the transfer log keeps retry details only for recent entries.
+
+**Spine labels.** Before the change, counts from a single landmark gave 72 wrong names against 55 right on the VerSe scans above, while counts where the carina agreed with the rib count were right on the scans that had both. Labels now carry "?" unless a second landmark agrees. The VerSe job has not been run on this change yet; its next run will give the new figures.
+
+**Uneven slices** (same test). Thirty CT slices 2 mm apart with one missing are resampled onto 31 evenly spaced planes covering 60 mm, with a note that the spacing was uneven; before, every gap between slices was taken to be the same. A series with two slices at the same position (for example two phases in one series) is refused for MPR with a message instead of a distorted volume.
+
+**Not checked here:** the computer app's GPU 3D code needs Java 22 to compile and was not built in this check (no change to how it renders); the Android changes were built and their permissions read back from the APK, not run on a phone.
+
+## Not yet verified
+
+- Behaviour on physical devices across Android versions, screen sizes, and vendors (manual testing so far)
+- Touch-gesture usability
+- Interoperability with specific commercial PACS products
+- Rendering of JPEG Baseline through Android's BitmapFactory (device-only; the desktop decoder is verified above)
+- The desktop app on real Windows and macOS computers and on HiDPI screens: the automated smoke test (desktop/tests) runs on Linux on a virtual screen; Windows and macOS installers are built by CI but not driven automatically
+- 3D VRT on real graphics cards in computers (NVIDIA, AMD, Intel, Apple) and the Windows and macOS OpenGL paths: verified on Mesa only; the processor renderer takes over if the one-time GPU test fails
+- Performance on low-memory phones with very large series
+- 3D VRT on physical GPUs (Adreno, Mali, PowerVR): shader precision, memory limits, and frame rates. The shader is verified on Mesa only
+- Tissue separation on more real patient scans (four checked so far, see section 6)
+- Triangulation between series acquired in different planes on real scans (verified on one series shown twice)
+- DSA on real angiography runs from different vendors (masks, shifts, and log subtraction are verified on a synthetic run only); the Android DSA controls on physical devices
+
+## Reproducing
+
+```bash
+./build.sh
+pip install -r tests/requirements.txt
+tests/run_tests.sh
+```
+
+Reference-software versions are pinned in `tests/requirements.txt`.
+

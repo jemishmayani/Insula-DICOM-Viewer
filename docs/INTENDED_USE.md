@@ -1,6 +1,6 @@
 # Intended use and limitations
 
-*Applies to Insula DICOM Viewer 1.9.2. Last updated 29 September 2026.*
+*Applies to Insula DICOM Viewer 1.22.2 and the unreleased changes in the change log. Last updated 21 December 2026.*
 
 ## Product description
 
@@ -40,13 +40,14 @@ Measurement shortcuts (for example ADI, BDI, canal diameter, midline shift, and 
 | Area | Limitation |
 |---|---|
 | Display | Phone, tablet, and ordinary computer screens are not calibrated to the DICOM Grayscale Standard Display Function. Brightness, ambient light, and screen size affect what is visible. |
-| Grayscale | Only linear window/level is applied. Modality LUT and VOI LUT sequences, and presentation states, are not applied. |
+| Grayscale | Window/level, Modality LUT, VOI LUT (including sigmoid curves) and Presentation LUT are applied. Presentation states are shown as text, not applied to the image. |
 | Compression | Lossy JPEG and JPEG 2000 images are shown as stored; lossy compression can hide or create detail. MPEG/H.264 video needs ffmpeg on the computer. |
-| Measurements | Distances and areas use Pixel Spacing, or Imager Pixel Spacing for projection radiographs. Imager Pixel Spacing is measured at the detector, so objects appear magnified and measurements over-estimate their true size. Uncalibrated images are measured in pixels. |
-| Reconstructions | MPR, MIP, curved MPR, and 3D are interpolated from the acquired slices. Uneven slice spacing, large gaps, or motion reduce accuracy; the app warns about uneven spacing. Very large series are reduced in resolution to fit in memory, and the app says so. |
-| Overlays | DICOM overlay planes (60xx), segmentation objects, and structured-report rendering are not displayed. Reports can be read in the DICOM tag browser. |
-| 3D VRT (Beta) | Automatic tissue separation is rule-based. It can leave parts of the table, colour dense contrast as bone, or merge touching organs. 3D views are for orientation and communication, not diagnosis. |
-| Anonymization | Anonymized export blanks common identifying attributes and all private tags, keeps UIDs and study dates, and does not remove text burned into image pixels. It is not a complete implementation of the DICOM PS3.15 de-identification profiles. Always check exported images. |
+| Measurements | Distances and areas use Pixel Spacing. On projection radiographs that give only Imager Pixel Spacing, the scale is measured at the detector, so objects appear magnified and measurements over-estimate their true size; such measurements are marked "(at detector)", and the scale label says so. When the file gives the magnification factor (Estimated Radiographic Magnification Factor), Insula corrects for it and says so. Ultrasound images whose regions have different scales get no scale. Uncalibrated images are measured in pixels. |
+| Reconstructions | MPR, MIP, curved MPR, and 3D are interpolated from the acquired slices. Series with uneven slice spacing are resampled onto even spacing, and the app says so; a large gap (for example a missing slice) is bridged by interpolation and the app warns about it. Series in which slices share a position are not reformatted. Motion reduces accuracy. Very large series are reduced in resolution to fit in memory, and the app says so. |
+| Overlays and reports | DICOM overlay planes (60xx) can be drawn over the image. Segmentation objects are not displayed. Structured reports, dose reports and presentation states are shown as text, not as graphics. |
+| Anonymization | Anonymized export follows the DICOM PS3.15 Basic Application Level Confidentiality Profile (see the DICOM conformance statement): identifying attributes and private tags are removed, UIDs are replaced and dates moved back. It does not remove text burned into image pixels (except outside the scan area of uncompressed ultrasound) or identifying features such as a face in a head CT. Always check exported images. |
+| Spine and rib labels (Beta) | Labels are numbered only when a second landmark agrees with the first (for example the carina agrees with the rib count). Otherwise every label carries a "?" and the app says which single landmark the count rests on. On public test scans, counts from a single landmark were often off by one or more levels. Count the levels yourself before reporting one. |
+| Truncated files | Images whose pixel data is shorter than declared are shown with the missing part black and an orange warning on the image. |
 | 3D VRT | Automatic tissue separation is rule-based (thresholds and connectivity), not a validated segmentation. It separates tissue types, not organs, and can mislabel structures such as dense contrast in veins, streak artefacts, or unusual anatomy. 3D volumes are resampled (down to about 160–320 voxels on the longest side, depending on the phone), so fine detail is reduced. Renderings are for orientation and communication; measure and assess on the source images. |
 | Network | PACS access uses DICOMweb only (QIDO-RS, WADO-RS). Traditional DICOM networking (C-FIND, C-MOVE, C-STORE) is not supported. |
 

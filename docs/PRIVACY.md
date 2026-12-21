@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Insula DICOM Viewer for Android, Windows, macOS, and Linux. Effective 29 September 2026 (updated for version 1.6.0: optional update check; version 1.10.0: computer app; version 1.22.0: hospital sign-in and certificates).*
+*Insula DICOM Viewer for Android, Windows, macOS, and Linux. Effective 29 September 2026 (updated for version 1.6.0: optional update check; version 1.10.0: computer app; version 1.22.0: hospital sign-in and certificates; 21 December 2026: screenshot blocking on by default, temporary export copies, the computer's error log and data folder).*
 
 Insula is designed so that your images stay on your device. This policy explains what the app does with data and what it does not do. It applies to the phone app and the computer app; the section *On a computer* describes where they differ.
 
@@ -21,6 +21,7 @@ Insula is designed so that your images stay on your device. This policy explains
 | Hospital sign-in (refresh token from the hospital's sign-in server) | Encrypted with a key held in the Android Keystore | Never: each device signs in itself |
 | Client certificates and their passwords | Encrypted with a key held in the Android Keystore | Only in a settings file with a passphrase you set |
 | Preferences (lock, teacher mode, loop speed) | App-private storage | Only inside a settings file you export |
+| Temporary copies made while exporting or sharing | App-private cache | Deleted when the export finishes or is cancelled; any left over (for example after the app was closed mid-export) are deleted the next time the app starts |
 
 App-private storage is inaccessible to other apps and is encrypted by Android on modern devices. The app opts out of Android cloud backup (`allowBackup="false"`), so its data is not copied to your Google account. Uninstalling the app deletes all of it.
 
@@ -52,9 +53,9 @@ The app is not directed at children and does not knowingly collect data from any
 
 ## Your rights
 
-Because the developer does not collect or hold your personal data, there is nothing for us to access, correct, or delete on our side. You control all data in the app and can delete it at any time: delete individual studies, use Settings › Delete all studies, or uninstall the app.
+Because the developer does not collect or hold your personal data, there is nothing for us to access, correct, or delete on our side. You control all data in the app and can delete it at any time: delete individual studies, use Settings › Delete all studies (which also removes annotations, the transfer log, received files and temporary export copies), or uninstall the app.
 
-If you handle other people's medical images, you may have your own obligations under data-protection law, such as India's Digital Personal Data Protection Act, 2023, the GDPR, or HIPAA. Use app lock, screenshot blocking, and anonymized export to help meet them.
+If you handle other people's medical images, you may have your own obligations under data-protection law, such as India's Digital Personal Data Protection Act, 2023, the GDPR, or HIPAA. Use app lock, screenshot blocking (on by default on the phone), and anonymized export to help meet them.
 
 ## Changes to this policy
 
@@ -70,9 +71,11 @@ The computer app follows the same rules: no accounts, analytics, advertising, or
 
 | Data | Where it is kept |
 |---|---|
-| Studies, measurements, annotations, key images, preferences, albums, transfer log | Your user account's application data folder: `%APPDATA%\Insula` (Windows), `~/Library/Application Support/Insula` (macOS), or `~/.local/share/insula` (Linux) |
+| Studies, measurements, annotations, key images, preferences, albums, transfer log | Your user account's application data folder: `%LOCALAPPDATA%\Insula` (Windows; installs that already used `%APPDATA%\Insula` keep it), `~/Library/Application Support/Insula` (macOS), or `~/.local/share/insula` (Linux) |
 | PACS passwords and access tokens, hospital sign-ins, client certificates | In the same folder, encrypted with AES-GCM using a random key in `secret.key`, which only your user account can read |
-| Exports | Only where you choose to save them in the save dialog, or the clipboard when you choose Copy |
+| Exports | Only where you choose to save them in the save dialog, or the clipboard when you choose Copy. A temporary copy made while exporting is deleted when the export finishes, and any left over are deleted the next time the app starts |
+| Error log | `logs/insula.log` in the same folder, under 1 MB: the kind of error and where in the program it happened, never file names or patient details. It stays on the computer; About Insula › Error log opens it so you can attach it to a report if you choose |
+| Insula run from a patient disc or a portable folder | A temporary folder, deleted when the app closes, so nothing is left on the computer it runs on |
 
 Other people who can sign in to your computer account, and administrators, can read this folder, so protect it with your computer's disk encryption (BitLocker, FileVault, or LUKS) and a screen lock. Uninstalling the app does not delete this folder; delete it yourself (Settings › Storage shows where it is) or use Settings › Delete all studies first. Files are opened only when you choose them in an open dialog, drop them onto the window, or open them with Insula from your file manager.
 

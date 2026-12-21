@@ -12,8 +12,9 @@ This statement follows the spirit of DICOM PS3.2. It describes which DICOM objec
 | Retrieve from PACS over DICOMweb (QIDO-RS search, WADO-RS retrieve) | Yes, as a client |
 | Create DICOM objects | Yes: derived MPR image series |
 | Traditional DICOM networking (DIMSE: C-ECHO, C-FIND, C-MOVE, C-GET, C-STORE) | Yes, plain or over TLS (section 6.1) |
-| DICOMweb STOW-RS (store to PACS), UPS-RS | No |
-| DICOMDIR | Not read; the referenced files are imported by scanning the folder |
+| DICOMweb STOW-RS (store to PACS) | Yes, as a client |
+| UPS-RS | No |
+| DICOMDIR | Written for CD/USB export; when reading, the referenced files are imported by scanning the folder |
 
 **Implementation identity** (in File Meta Information of created objects):
 
@@ -44,7 +45,7 @@ Insula reads files with or without a PS3.10 preamble and File Meta Information. 
 | JPEG 2000 Image Compression | 1.2.840.10008.1.2.4.91 | Yes (JJ2000) |
 | JPEG 2000 Part 2 Multi-component | 1.2.840.10008.1.2.4.92 / .93 | Not supported (Part 1 codestreams may decode) |
 | High-Throughput JPEG 2000 (Lossless, Lossless RPCL, lossy) | 1.2.840.10008.1.2.4.201 / .202 / .203 | Yes (JJ2000 with an HT block decoder ported from OpenJPH) |
-| MPEG-2, MPEG-4, HEVC video | 1.2.840.10008.1.2.4.100–.108 | No |
+| MPEG-2, MPEG-4 (H.264), HEVC video | 1.2.840.10008.1.2.4.100–.108 | Played: on the computer through ffmpeg when it is installed, on the phone through its own video decoder (Beta) |
 
 ### 2.2 Image pixel module support
 
@@ -70,7 +71,7 @@ Insula reads files with or without a PS3.10 preamble and File Meta Information. 
 
 ### 2.3 Specific character sets
 
-ISO_IR 100 (Latin-1, the default), ISO_IR 192 (UTF-8), GB18030 / GBK, ISO_IR 144 (Cyrillic), ISO_IR 127 (Arabic), ISO_IR 126 (Greek), and ISO_IR 138 (Hebrew). ISO 2022 code extensions are not supported.
+ISO_IR 100, 101, 109, 110, 148 and 203 (Latin), ISO_IR 192 (UTF-8), GB18030 / GBK, ISO_IR 144 (Cyrillic), ISO_IR 127 (Arabic), ISO_IR 126 (Greek), ISO_IR 138 (Hebrew), ISO_IR 166 (Thai), and ISO_IR 13 (Japanese katakana). With ISO 2022 code extensions: ISO 2022 IR 87 and IR 159 (Japanese kanji, with or without IR 13), ISO 2022 IR 149 (Korean), and ISO 2022 IR 58 (Chinese). Decoding is checked against pydicom's character set sample files. Terms not listed are read as Latin-1.
 
 ### 2.4 Non-image objects
 
@@ -151,9 +152,11 @@ Anonymized ZIP export, anonymized study sets, and anonymized CD/USB file-sets (E
 - **Descriptions:** Study Description, Series Description, and Protocol Name are kept only if they contain none of the patient's name parts, IDs, accession number, institution name, study ID, or anything that looks like a date; otherwise they are removed.
 - **Removed (X) or emptied (Z):** the other attributes of Table E.1-1, including Other Patient IDs and Names, Patient's Address, telephone numbers, Ethnic Group, Additional Patient History, Patient Comments, Accession Number, Study ID, Institution Name, Address and Department, all physician, operator, and observer names, Station Name, Device Serial Number, request and procedure step attributes, Image and Study Comments, Content Sequence (structured report content), Icon Image Sequence, digital signatures, text and graphic annotations, and RT plan and structure set labels.
 - **Generic rules:** any other Person Name (PN) is emptied; any other UI value is remapped; free-text LT, ST, UT, UR, and AE values are removed; curves (50xx), overlays (60xx), and group 4008 are removed; nested sequences, including sequences encoded as UN in Implicit VR files, are processed with the same rules.
+- **Unknown attributes:** public attributes that are not in the DICOM data dictionary (PS3.6, about 5,000 entries built into the app), including those read as UN from Implicit VR files, are removed, since their content can't be checked.
 - **Private tags:** all private elements are removed, except Insula's own `INSULA_VRT` block (3D settings and a tissue map, no patient data), whose series reference and time stamp are de-identified like the rest.
 - **Burned In Annotation (0028,0301):** kept. Images that declare YES, and ultrasound, screen capture, document, and photo images, are flagged before export, and the user can leave them out.
 - **Ultrasound:** for uncompressed ultrasound images with Sequence of Ultrasound Regions (0018,6011), every pixel outside the regions is set to black, where devices usually draw names and dates.
+- **Anonymized study sets:** besides the images, the set's own text is cleared: the set is named "Anonymized study set", albums become "Album 1", "Album 2" and so on, and free text typed into annotations is removed (shapes and measurements stay).
 - **Recorded:** Patient Identity Removed (0012,0062) = YES, De-identification Method (0012,0063), De-identification Method Code Sequence (0012,0064) with code 113100 and the options used (113107, 113108), with the description rule spelled out in the method text, and Longitudinal Temporal Information Modified (0028,0303) = MODIFIED.
 
 Not covered: text burned into the pixels of compressed images, or of any image other than ultrasound with defined regions; identifying features in the image itself (for example a face in a head CT volume). Files that aren't valid DICOM are left out of the export.
@@ -162,7 +165,8 @@ Not covered: text burned into the pixels of compressed images, or of any image o
 
 - Studies are stored in app-private storage (encrypted by Android on modern devices), with Android cloud backup disabled.
 - App lock uses the device credential (PIN, pattern, password, or biometrics).
-- Screenshots and screen recording can be blocked.
+- Screenshots and screen recording are blocked by default on the phone (Settings › Block screenshots), including in dialogs that show patient details.
+- The computer's always-on receiver can be limited to listed AE titles or IP addresses (Settings › PACS › Accept images only from); other callers are rejected (A-ASSOCIATE-RJ, reason 3). It takes at most 8 connections at a time, and refuses PDUs over 16 MB and objects larger than the app can hold in memory.
 - No audit trail (ATNA) is provided.
 
 ### 6.1 DICOM over TLS (PS3.15 Annex B, The Basic TLS Secure Transport Connection Profile)

@@ -114,6 +114,8 @@ def main():
     ap.add_argument("--min-correct", type=float, default=0.0)
     ap.add_argument("--title", default="Spine label accuracy")
     ap.add_argument("--details", action="store_true", help="print each scan's true and found levels (for debugging)")
+    ap.add_argument("--measure", action="store_true",
+                    help="a measurement of real scans: scans that fail are counted in the report, and the run fails only when every scan failed")
     a = ap.parse_args()
     preds = json.load(open(a.pred))
     res = []
@@ -200,7 +202,10 @@ def main():
     if a.json:
         json.dump(res, open(a.json, "w"), indent=1)
     share = C / N if N else 0
-    if E or share < a.min_correct:
+    if a.measure:
+        if not res or len(E) == len(res):
+            sys.exit(1)
+    elif E or share < a.min_correct:
         sys.exit(1)
 
 

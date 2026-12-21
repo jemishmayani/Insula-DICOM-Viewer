@@ -120,15 +120,16 @@ final class DimseLink {
             final int[] got = {0};
             Dimse.Sink sink = new Dimse.Sink() {
                 public boolean store(File f) throws Exception {
-                    dl.waitIfPaused();
-                    byte[] d = Library.readFile(f);
-                    bytes[0] += d.length;
-                    int[] local = new int[3];
-                    Library.importBytes(d, local);
-                    synchronized (stats) { stats[0] += local[0]; stats[1] += local[1]; stats[2] += local[2]; }
-                    f.delete();
-                    got[0]++;
-                    return true;
+                    try {
+                        dl.waitIfPaused();
+                        byte[] d = Library.readFile(f);
+                        bytes[0] += d.length;
+                        int[] local = new int[3];
+                        Library.importBytes(d, local);
+                        synchronized (stats) { stats[0] += local[0]; stats[1] += local[1]; stats[2] += local[2]; }
+                        got[0]++;
+                        return true;
+                    } finally { f.delete(); }   // the received copy holds patient data, kept or not
                 }
             };
             Dimse.Progress prog = new Dimse.Progress() { public void update(int done, int total, String msg) { dl.total = total; l.progress(got[0], total, bytes[0]); } };
@@ -147,9 +148,9 @@ final class DimseLink {
                             throw e;
                         }
                     }
-                    else Receiver.divert(sink);
+                    else Receiver.divert(studyUid, sink);
                     try { r = Dimse.move(c.node, studyUid, c.calling, prog, ctl); Thread.sleep(500); }
-                    finally { if (own == null) scp.stop(); else Receiver.divert(null); }
+                    finally { if (own == null) scp.stop(); else Receiver.divert(studyUid, null); }
                 } else r = Dimse.get(c.node, studyUid, tmp, sink, prog, ctl);
             } finally { watch.interrupt(); }
             l.progress(got[0], Math.max(got[0], r.completed + r.failed), bytes[0]);
@@ -180,25 +181,37 @@ final class DimseLink {
     /** The receiver started from Settings, shared so C-MOVE downloads can borrow it. */
     static final class Receiver {
         static Dimse.Scp scp;
-        static volatile Dimse.Sink diverted;
+        /** Downloads waiting for their study through this receiver, by Study Instance UID: two at once don't mix. */
+        static final Map<String, Dimse.Sink> diverted = new java.util.concurrent.ConcurrentHashMap<>();
         static Dimse.Scp running() { return scp != null && scp.isRunning() ? scp : null; }
-        static void divert(Dimse.Sink s) { diverted = s; }
+        static void divert(String studyUid, Dimse.Sink s) { if (s == null) diverted.remove(studyUid); else diverted.put(studyUid, s); }
 
         /** Starts receiving as ae on port; each image goes into the library (or to a download that's waiting for it). */
-        static synchronized void start(String ae, int port, final Dimse.ScpListener l) throws java.io.IOException {
+        static synchronized void start(String ae, int port, final Dimse.ScpListener l) throws java.io.IOException { start(ae, port, null, l); }
+
+        /** allowed: comma- or space-separated AE titles and IP addresses that may send here; empty for anyone. */
+        static synchronized void start(String ae, int port, String allowed, final Dimse.ScpListener l) throws java.io.IOException {
             stop();
             File tmp = new File(Library.exportDir.getParentFile(), "dimse-scp");
             tmp.mkdirs();
             scp = new Dimse.Scp(ae, port, tmp, new Dimse.Sink() {
                 public boolean store(File f) throws Exception {
-                    Dimse.Sink d = diverted;
-                    if (d != null) return d.store(f);
-                    int[] local = new int[3];
-                    Library.importBytes(Library.readFile(f), local);
-                    f.delete();
-                    return local[1] == 0;   // duplicates are fine; unreadable files are refused
+                    if (!diverted.isEmpty()) {
+                        String su = "";
+                        try { su = Dicom.parse(Library.readHead(f, 256 << 10)).str(0x0020000D); } catch (Exception ignored) { }
+                        Dimse.Sink d = diverted.get(su);
+                        if (d != null) return d.store(f);   // a download's own images; anything else is imported as usual
+                    }
+                    try {
+                        int[] local = new int[3];
+                        Library.importBytes(Library.readFile(f), local);
+                        return local[1] == 0;   // duplicates are fine; unreadable files are refused
+                    } finally { f.delete(); }
                 }
             }, l);
+            java.util.Set<String> set = new java.util.HashSet<>();
+            if (allowed != null) for (String t : allowed.split("[,;\\s]+")) if (!t.trim().isEmpty()) set.add(t.trim().toUpperCase(java.util.Locale.ROOT));
+            scp.allowed = set;
             scp.start();
         }
 

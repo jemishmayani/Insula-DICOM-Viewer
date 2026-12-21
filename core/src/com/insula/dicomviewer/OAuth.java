@@ -276,7 +276,7 @@ final class OAuth {
         catch (java.net.SocketTimeoutException e) { throw new Exception("The sign-in server didn't answer in time."); }
         catch (java.io.IOException e) { String m = DicomWeb.secureFailure(e, cfg.token, p); if (m == null) throw e; throw new Exception(m); }
         InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-        byte[] d = in == null ? new byte[0] : Library.readAll(in);
+        byte[] d = in == null ? new byte[0] : Library.readCapped(in, 4L << 20);
         if (in != null) in.close();
         JSONObject o;
         try { o = new JSONObject(new String(d, "UTF-8")); }
@@ -304,7 +304,7 @@ final class OAuth {
         catch (java.io.IOException e) { String m = DicomWeb.secureFailure(e, url, p); if (m == null) throw e; throw new Exception(m); }
         if (code >= 400) throw new Exception("HTTP " + code);
         InputStream in = c.getInputStream();
-        byte[] d = Library.readAll(in);
+        byte[] d = Library.readCapped(in, 4L << 20);
         in.close();
         return d;
     }

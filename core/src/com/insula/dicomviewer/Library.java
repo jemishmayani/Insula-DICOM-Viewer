@@ -655,10 +655,13 @@ public final class Library {
             int n = 0;
             while ((e = z.getNextEntry()) != null) {
                 if (e.isDirectory()) continue;
-                if (e.getSize() > 1024L * 1024 * 1024) continue;
+                if (e.getSize() > maxEntry()) { bump(stats, 1); continue; }
                 String nm = e.getName();
-                if (nm.endsWith(Backup.SET_MANIFEST)) { byte[] mf = readAll(z); if (manifests != null) manifests.add(mf); continue; }
-                byte[] d = readAll(z);
+                if (nm.endsWith(Backup.SET_MANIFEST)) { byte[] mf = readAll(z, 64L << 20); if (manifests != null && mf != null) manifests.add(mf); continue; }
+                // the size in a ZIP's header is often missing (-1), so the limit is applied while reading: a small
+                // "zip bomb" or one huge entry is skipped, not allowed to run the app out of memory
+                byte[] d = readAll(z, maxEntry());
+                if (d == null) { bump(stats, 1); continue; }
                 if (looksDicom(d, d.length)) importBytes(d, stats); else bump(stats, 1);
                 n++;
                 if (p != null && n % 5 == 0) p.update(stats[0], -1, "Importing ZIP");
@@ -666,7 +669,9 @@ public final class Library {
             return;
         }
         if (!looksDicom(head, r)) { bump(stats, 1); return; }
-        importBytes(readAll(b), stats);
+        byte[] d = readAll(b, maxEntry());
+        if (d == null) { bump(stats, 1); return; }
+        importBytes(d, stats);
     }
 
     static boolean looksDicom(byte[] h, int n) {
@@ -986,6 +991,30 @@ public final class Library {
             while (o < d.length) { int n = in.read(d, o, d.length - o); if (n < 0) break; o += n; }
             return d;
         } finally { in.close(); }
+    }
+
+    /** The largest single file read into memory on import: a third of the memory Java may use, at most 1 GB. */
+    static long maxEntry() { return Math.min(1L << 30, Runtime.getRuntime().maxMemory() / 3); }
+
+    /** Reads at most max bytes; returns null (and stops reading) when there are more. */
+    public static byte[] readAll(InputStream in, long max) throws IOException {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream(1 << 16);
+        byte[] b = new byte[1 << 16];
+        int n;
+        long total = 0;
+        while ((n = in.read(b)) > 0) {
+            total += n;
+            if (total > max) return null;
+            bo.write(b, 0, n);
+        }
+        return bo.toByteArray();
+    }
+
+    /** Like readAll(in, max), but a longer stream is an error (a server answer that big is broken or hostile). */
+    public static byte[] readCapped(InputStream in, long max) throws IOException {
+        byte[] d = readAll(in, max);
+        if (d == null) throw new IOException("The server's answer was larger than " + (max >> 20) + " MB.");
+        return d;
     }
 
     public static byte[] readAll(InputStream in) throws IOException {

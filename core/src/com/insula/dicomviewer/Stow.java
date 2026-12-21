@@ -133,7 +133,7 @@ final class Stow {
         catch (java.io.IOException e) { String m = DicomWeb.secureFailure(e, p.base(), p); if (m == null) throw e; throw new Exception(m); }
         byte[] body;
         InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-        body = in == null ? new byte[0] : Library.readAll(in);
+        body = in == null ? new byte[0] : Library.readCapped(in, 16L << 20);
         if (in != null) in.close();
         int[] counts = parse(body, batch.size(), code);
         if (code >= 400 && code != 409) { if (code == 401) OAuth.invalidate(p); throw new DicomWeb.HttpErr(code, code == 400 ? "HTTP 400: the server rejected the images." : DicomWeb.explain(code, p)); }

@@ -43,14 +43,29 @@ public final class Dimse {
     /** Transfer syntaxes Insula can read, in the order offered when receiving. */
     static final String[] READABLE = {EXPLICIT, IMPLICIT, "1.2.840.10008.1.2.4.70", "1.2.840.10008.1.2.4.57", "1.2.840.10008.1.2.4.50",
             "1.2.840.10008.1.2.4.51", "1.2.840.10008.1.2.4.90", "1.2.840.10008.1.2.4.91", "1.2.840.10008.1.2.4.80", "1.2.840.10008.1.2.4.81",
-            "1.2.840.10008.1.2.4.201", "1.2.840.10008.1.2.4.202", "1.2.840.10008.1.2.4.203", "1.2.840.10008.1.2.5", "1.2.840.10008.1.2.2"};
+            "1.2.840.10008.1.2.4.201", "1.2.840.10008.1.2.4.202", "1.2.840.10008.1.2.4.203", "1.2.840.10008.1.2.5", "1.2.840.10008.1.2.2",
+            "1.2.840.10008.1.2.1.99", "1.2.840.10008.1.2.4.100", "1.2.840.10008.1.2.4.101", "1.2.840.10008.1.2.4.102", "1.2.840.10008.1.2.4.103",
+            "1.2.840.10008.1.2.4.104", "1.2.840.10008.1.2.4.105", "1.2.840.10008.1.2.4.106"};
     /** Storage SOP classes offered for C-GET (the role-selected ones the SCP may send back). */
     static final String[] STORAGE = {"1.2.840.10008.5.1.4.1.1.2", "1.2.840.10008.5.1.4.1.1.2.1", "1.2.840.10008.5.1.4.1.1.4", "1.2.840.10008.5.1.4.1.1.4.1",
             "1.2.840.10008.5.1.4.1.1.1", "1.2.840.10008.5.1.4.1.1.1.1", "1.2.840.10008.5.1.4.1.1.1.2", "1.2.840.10008.5.1.4.1.1.6.1",
             "1.2.840.10008.5.1.4.1.1.3.1", "1.2.840.10008.5.1.4.1.1.12.1", "1.2.840.10008.5.1.4.1.1.12.2", "1.2.840.10008.5.1.4.1.1.20",
             "1.2.840.10008.5.1.4.1.1.128", "1.2.840.10008.5.1.4.1.1.7", "1.2.840.10008.5.1.4.1.1.88.11", "1.2.840.10008.5.1.4.1.1.88.22",
             "1.2.840.10008.5.1.4.1.1.88.33", "1.2.840.10008.5.1.4.1.1.88.67", "1.2.840.10008.5.1.4.1.1.104.1", "1.2.840.10008.5.1.4.1.1.1.2.1",
-            "1.2.840.10008.5.1.4.1.1.481.1", "1.2.840.10008.5.1.4.1.1.130", "1.2.840.10008.5.1.4.1.1.13.1.3", "1.2.840.10008.5.1.4.1.1.11.1"};
+            "1.2.840.10008.5.1.4.1.1.481.1", "1.2.840.10008.5.1.4.1.1.130", "1.2.840.10008.5.1.4.1.1.13.1.3", "1.2.840.10008.5.1.4.1.1.11.1",
+            // objects the viewer also shows or summarises: segmentation, key images, RT, enhanced XA/XRF, multi-frame
+            // screen captures, video, photographs, enhanced ultrasound, CDA documents, 3D SR, legacy enhanced CT
+            "1.2.840.10008.5.1.4.1.1.66.4", "1.2.840.10008.5.1.4.1.1.88.59", "1.2.840.10008.5.1.4.1.1.481.2", "1.2.840.10008.5.1.4.1.1.481.3",
+            "1.2.840.10008.5.1.4.1.1.481.5", "1.2.840.10008.5.1.4.1.1.12.1.1", "1.2.840.10008.5.1.4.1.1.12.2.1", "1.2.840.10008.5.1.4.1.1.7.1",
+            "1.2.840.10008.5.1.4.1.1.7.2", "1.2.840.10008.5.1.4.1.1.7.3", "1.2.840.10008.5.1.4.1.1.7.4", "1.2.840.10008.5.1.4.1.1.77.1.1.1",
+            "1.2.840.10008.5.1.4.1.1.77.1.4", "1.2.840.10008.5.1.4.1.1.77.1.4.1", "1.2.840.10008.5.1.4.1.1.6.2", "1.2.840.10008.5.1.4.1.1.104.2",
+            "1.2.840.10008.5.1.4.1.1.88.34", "1.2.840.10008.5.1.4.1.1.2.2"};
+    /** Transfer syntaxes offered for each storage class in C-GET. */
+    static final String[] GET_TS = {EXPLICIT, IMPLICIT, "1.2.840.10008.1.2.4.70", "1.2.840.10008.1.2.4.57", "1.2.840.10008.1.2.4.50", "1.2.840.10008.1.2.4.51",
+            "1.2.840.10008.1.2.4.90", "1.2.840.10008.1.2.4.91", "1.2.840.10008.1.2.4.80", "1.2.840.10008.1.2.4.81", "1.2.840.10008.1.2.4.201",
+            "1.2.840.10008.1.2.4.202", "1.2.840.10008.1.2.4.203", "1.2.840.10008.1.2.5", "1.2.840.10008.1.2.1.99", "1.2.840.10008.1.2.4.100",
+            "1.2.840.10008.1.2.4.101", "1.2.840.10008.1.2.4.102", "1.2.840.10008.1.2.4.103", "1.2.840.10008.1.2.4.104", "1.2.840.10008.1.2.4.105",
+            "1.2.840.10008.1.2.4.106"};
 
     // Command fields
     static final int C_STORE_RQ = 0x0001, C_STORE_RSP = 0x8001, C_GET_RQ = 0x0010, C_GET_RSP = 0x8010, C_FIND_RQ = 0x0020, C_FIND_RSP = 0x8020,
@@ -96,6 +111,10 @@ public final class Dimse {
         final List<PC> pcs = new ArrayList<>();
         int peerMax = 16384, msgId = 1;
         static final int OUR_MAX = 65536;
+        /** Retrieves wait patiently: a PACS may send no pending answers while it moves a big study (they're optional). */
+        Control patient;
+        /** The largest data set held in memory (a long ultrasound cine or tomosynthesis object is refused, not fatal). */
+        static final long MAX_DATA = Math.min(1L << 30, Runtime.getRuntime().maxMemory() / 3);
 
         Assoc(Socket s) throws IOException { sock = s; in = new DataInputStream(new java.io.BufferedInputStream(s.getInputStream(), 65536)); out = new java.io.BufferedOutputStream(s.getOutputStream(), 65536); }
 
@@ -206,11 +225,20 @@ public final class Dimse {
 
         byte[] readPdu(int[] type) throws IOException {
             int t;
-            try { t = in.read(); } catch (java.net.SocketTimeoutException e) { throw new DimseException("The PACS stopped answering (timed out)."); }
+            long waitStart = System.currentTimeMillis();
+            while (true) {
+                try { t = in.read(); break; }
+                catch (java.net.SocketTimeoutException e) {
+                    // during a retrieve, silence is normal for a while; stop at 30 minutes or when the user cancels
+                    if (patient != null && !patient.cancel && System.currentTimeMillis() - waitStart < 30 * 60 * 1000L) continue;
+                    throw new DimseException("The PACS stopped answering (timed out).");
+                }
+            }
             if (t < 0) throw new DimseException("The PACS closed the connection.");
             in.read();
             int len = in.readInt();
-            if (len < 0 || len > (64 << 20)) throw new DimseException("Damaged answer from the PACS (PDU length " + len + ").");
+            // we ask for PDUs of 64 KB; up to 16 MB is tolerated from peers that ignore that, anything larger is damage
+            if (len < 0 || len > (16 << 20)) throw new DimseException("Damaged answer from the PACS (PDU length " + len + ").");
             byte[] b = new byte[len];
             in.readFully(b);
             type[0] = t;
@@ -254,11 +282,16 @@ public final class Dimse {
                 int p = 0;
                 while (p + 6 <= body.length) {
                     int len = (int) be32(body, p);
+                    if (len < 2 || (long) p + 4 + len > body.length) throw new DimseException("Damaged message from the PACS (PDV length " + len + ").");
                     m.pc = body[p + 4] & 255;
                     int hdr = body[p + 5] & 255;
                     boolean isCmd = (hdr & 1) != 0, last = (hdr & 2) != 0;
                     if (isCmd) { cmd.write(body, p + 6, len - 2); if (last) cmdDone = true; }
-                    else { if (data == null) data = new ByteArrayOutputStream(); data.write(body, p + 6, len - 2); if (last) { m.cmd = parseCmd(cmd.toByteArray()); m.data = data.toByteArray(); return m; } }
+                    else {
+                        if (data == null) data = new ByteArrayOutputStream();
+                        if ((long) data.size() + len > MAX_DATA) throw new DimseException("An object from the PACS is larger than " + (MAX_DATA >> 20) + " MB, too large to receive on this device.");
+                        data.write(body, p + 6, len - 2);
+                        if (last) { m.cmd = parseCmd(cmd.toByteArray()); m.data = data.toByteArray(); return m; } }
                     p += 4 + len;
                 }
                 if (cmdDone && data == null) {
@@ -503,6 +536,7 @@ public final class Dimse {
         List<PC> want = new ArrayList<>();
         want.add(new PC(1, MOVE_STUDY, EXPLICIT, IMPLICIT));
         Assoc a = Assoc.open(n, want);
+        a.patient = ctl != null ? ctl : new Control();
         Retrieve res = new Retrieve();
         try {
             PC pc = a.accepted(MOVE_STUDY);
@@ -559,13 +593,13 @@ public final class Dimse {
         want.add(new PC(1, GET_STUDY, EXPLICIT, IMPLICIT));
         int id = 3;
         for (String sop : STORAGE) {
-            PC p = new PC(id, sop, EXPLICIT, IMPLICIT, "1.2.840.10008.1.2.4.70", "1.2.840.10008.1.2.4.50", "1.2.840.10008.1.2.4.90", "1.2.840.10008.1.2.4.91", "1.2.840.10008.1.2.4.80",
-                    "1.2.840.10008.1.2.4.201", "1.2.840.10008.1.2.4.203", "1.2.840.10008.1.2.5");
+            PC p = new PC(id, sop, GET_TS);
             p.scpRole = true;
             want.add(p);
             id += 2;
         }
         Assoc a = Assoc.open(n, want);
+        a.patient = ctl != null ? ctl : new Control();
         Retrieve res = new Retrieve();
         try {
             PC pc = a.accepted(GET_STUDY);
@@ -788,6 +822,14 @@ public final class Dimse {
 
         /** Receive over TLS (and require the sender's certificate) when set before start(). */
         javax.net.ssl.SSLServerSocketFactory tls;
+        /**
+         * Senders allowed to store here: calling AE titles (upper case) or IP addresses. Empty: anyone who uses the
+         * right called AE title, as classic DICOM does; a list stops other computers on the network adding studies.
+         */
+        public volatile java.util.Set<String> allowed = java.util.Collections.emptySet();
+        /** At most this many senders at once; more are turned away (a flood would otherwise start a thread each). */
+        static final int MAX_CONN = 8;
+        final java.util.concurrent.atomic.AtomicInteger conns = new java.util.concurrent.atomic.AtomicInteger();
 
         public Scp(String aeTitle, int port, File tmpDir, Sink sink, ScpListener l) { this.aeTitle = aeTitle; this.port = port; this.tmpDir = tmpDir; this.sink = sink; this.listener = l; }
 
@@ -807,7 +849,9 @@ public final class Dimse {
                     while (running) {
                         try {
                             final Socket s = server.accept();
-                            Thread w = new Thread(new Runnable() { public void run() { serve(s); } }, "insula-scp-conn");
+                            if (conns.get() >= MAX_CONN) { try { s.close(); } catch (IOException ignored) { } continue; }
+                            conns.incrementAndGet();
+                            Thread w = new Thread(new Runnable() { public void run() { try { serve(s); } finally { conns.decrementAndGet(); } } }, "insula-scp-conn");
                             w.setDaemon(true);
                             w.start();
                         } catch (IOException e) { if (running && listener != null) listener.error(e.getMessage()); }
@@ -831,6 +875,13 @@ public final class Dimse {
                 if (type[0] != 1) { a.close(); return; }
                 String called = str(rq, 4, 16), calling = str(rq, 20, 16);
                 if (!called.equalsIgnoreCase(aeTitle.trim())) { reject(a, 1, 1, 7); return; }
+                java.util.Set<String> ok = allowed;
+                String ip = s.getInetAddress() == null ? "" : s.getInetAddress().getHostAddress();
+                if (!ok.isEmpty() && !ok.contains(calling.trim().toUpperCase(java.util.Locale.ROOT)) && !ok.contains(ip)) {
+                    reject(a, 1, 1, 3);   // calling AE title not recognised
+                    if (listener != null) listener.error("Refused " + calling.trim() + " at " + ip + ": not in the list of allowed senders.");
+                    return;
+                }
                 accept(a, rq, called, calling);
                 while (true) {
                     Msg m = a.receive();

@@ -25,7 +25,7 @@ final class DeskScp {
         String ae = p().getString("scp_ae", "INSULA");
         int port = p().getInt("scp_port", 11112);
         try {
-            DimseLink.Receiver.start(ae, port, new Dimse.ScpListener() {
+            DimseLink.Receiver.start(ae, port, p().getString("scp_allow", ""), new Dimse.ScpListener() {
                 public void received(java.io.File f, String callingAe) {
                     received++;
                     // Refresh the library once things go quiet (and at most every few seconds while images stream in).

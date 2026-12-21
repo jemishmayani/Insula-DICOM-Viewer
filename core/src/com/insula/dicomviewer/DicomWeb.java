@@ -115,12 +115,12 @@ public final class DicomWeb {
         catch (java.io.IOException e) { String m = secureFailure(e, url, p); if (m == null) throw e; throw new Exception(m); }
         if (code == 204) return new byte[0];
         if (code >= 400) {
-            try { InputStream es = c.getErrorStream(); if (es != null) { Library.readAll(es); es.close(); } } catch (Exception ignored) { }
+            try { InputStream es = c.getErrorStream(); if (es != null) { Library.readAll(es, 1L << 20); es.close(); } } catch (Exception ignored) { }
             throw new HttpErr(code, explain(code, p));
         }
         if (ctOut != null) ctOut[0] = c.getContentType();
         InputStream in = c.getInputStream();
-        byte[] d = Library.readAll(in);
+        byte[] d = Library.readCapped(in, Library.maxEntry());
         in.close();   // closing (not disconnecting) keeps the connection alive for the next request
         return d;
     }

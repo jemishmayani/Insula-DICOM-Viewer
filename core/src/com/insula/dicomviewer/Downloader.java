@@ -67,7 +67,7 @@ final class Downloader {
         catch (java.net.SocketTimeoutException e) { throw e; }
         catch (IOException e) { String m = DicomWeb.secureFailure(e, url, p); if (m == null) throw e; throw new Exception(m); }
         if (code >= 400) {
-            try { InputStream e = c.getErrorStream(); if (e != null) { Library.readAll(e); e.close(); } } catch (Exception ignored) { }
+            try { InputStream e = c.getErrorStream(); if (e != null) { Library.readAll(e, 1L << 20); e.close(); } } catch (Exception ignored) { }
             if (code == 401 && OAuth.isOAuth(p) && !retried) { OAuth.invalidate(p); return open(p, url, accept, timeout, true); }
             throw new DicomWeb.HttpErr(code, DicomWeb.explain(code, p));
         }
@@ -174,7 +174,7 @@ final class Downloader {
         try {
             String b = boundary(c.getContentType());
             if (b == null) {
-                byte[] d = Library.readAll(in);
+                byte[] d = Library.readCapped(in, Library.maxEntry());
                 bytes.addAndGet(d.length);
                 importPart(d);
             } else {
@@ -203,7 +203,7 @@ final class Downloader {
                     InputStream in = c.getInputStream();
                     try {
                         String b = boundary(c.getContentType());
-                        if (b == null) { byte[] d = Library.readAll(in); bytes.addAndGet(d.length); importPart(d); }
+                        if (b == null) { byte[] d = Library.readCapped(in, Library.maxEntry()); bytes.addAndGet(d.length); importPart(d); }
                         else streamParts(new java.io.BufferedInputStream(in, 1 << 16), b, new Sink() { public void part(byte[] d) { importPart(d); } }, bytes, Downloader.this);
                     } finally { in.close(); }
                     return null;

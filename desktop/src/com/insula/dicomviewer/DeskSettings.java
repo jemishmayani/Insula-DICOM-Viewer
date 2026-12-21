@@ -220,12 +220,16 @@ final class DeskSettings {
                 JLabel state = DeskUi.label(DeskScp.status(), 12.5f, DeskUi.SUB);
                 c.add(DeskUi.settingRow("AE title of this computer", "At most 16 characters, usually capitals.", ae));
                 c.add(DeskUi.settingRow("Port", "11112 is the usual choice; below 1024 needs administrator rights on Mac and Linux.", port));
+                JTextField allow = DeskUi.field("Anyone on the network");
+                allow.setText(p().getString("scp_allow", ""));
+                allow.setColumns(18);
+                c.add(DeskUi.settingRow("Accept images only from", "AE titles or IP addresses of your PACS and modalities, separated by commas. Leave empty to accept any sender that uses this AE title.", allow));
                 c.add(DeskUi.settingRow("Receive images", null, new DeskUi.Toggle(p().getBoolean("scp_on", false), on -> {
                     String a2 = ae.getText().trim().toUpperCase(Locale.ROOT);
                     int pt;
                     try { pt = Integer.parseInt(port.getText().trim()); } catch (NumberFormatException e) { pt = 11112; }
                     if (a2.isEmpty() || a2.length() > 16) a2 = "INSULA";
-                    p().edit().putString("scp_ae", a2).putInt("scp_port", pt).putBoolean("scp_on", on).apply();
+                    p().edit().putString("scp_ae", a2).putInt("scp_port", pt).putString("scp_allow", allow.getText().trim()).putBoolean("scp_on", on).apply();
                     String err = DeskScp.apply();
                     state.setText(err != null ? err : DeskScp.status());
                 })));

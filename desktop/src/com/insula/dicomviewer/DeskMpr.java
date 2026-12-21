@@ -150,7 +150,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         render3D(false);
         buildPresetRow();
         if (vol.downsample > 1) DeskUi.toast(this, "Large series: reconstructed at 1/" + vol.downsample + " in-plane resolution to fit in memory.");
-        else if (vol.unevenSpacing) DeskUi.toast(this, "Slice spacing in this series is uneven, so reconstructions may be slightly distorted.");
+        if (vol.spacingNote != null) DeskUi.toast(this, vol.spacingNote + (vol.bigGap ? " Where slices are missing the picture is filled in from their neighbours: don't measure there." : ""));
         if (!DeskActions.prefs().getBoolean("desk_mpr_hint", false)) {
             DeskActions.prefs().edit().putBoolean("desk_mpr_hint", true).apply();
             SwingUtilities.invokeLater(this::help);

@@ -1330,9 +1330,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     Volume mprVol;
     Library.Series mprVolSeries;
 
-    static boolean reformattable(Library.Series se) {
-        return se != null && se.slices().size() >= 20 && !"US".equals(se.modality) && !"XA".equals(se.modality) && !"RF".equals(se.modality) && !"CR".equals(se.modality) && !"DX".equals(se.modality);
-    }
+    static boolean reformattable(Library.Series se) { return Volume.reformattable(se); }
 
     void setChips(DeskView v, Library.Series se, int plane) {
         v.planeChips = reformattable(se) && DeskActions.prefs().getBoolean("plane_chips", true);
@@ -1359,6 +1357,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
                 if (fe != null || fv == null) { DeskUi.info(this, "MPR", fe == null ? "This series can't be reformatted." : fe); return; }
                 mprVol = fv; mprVolSeries = se;
                 if (fv.downsample > 1) DeskUi.toast(this, "Large series: MPR at 1/" + fv.downsample + " in-plane resolution to fit in memory.");
+                if (fv.spacingNote != null) DeskUi.toast(this, fv.spacingNote + (fv.bigGap ? " Where slices are missing the picture is filled in from their neighbours: don't measure there." : ""));
                 then.accept(fv);
             });
         });

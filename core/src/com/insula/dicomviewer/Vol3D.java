@@ -61,6 +61,7 @@ final class Vol3D {
         double pix = Math.min(la, lb), gap = lc;
         if (gap > 2.5 * pix && gap > 1.6)
             r.spacingNote = String.format(java.util.Locale.ROOT, "Slices are %.1f mm apart but pixels are %.1f mm: 3D will look stepped along the body. A thin-slice series (1 mm or less) gives a smoother model.", gap, pix);
+        if (v.spacingNote != null) r.spacingNote = v.spacingNote + (r.spacingNote == null ? "" : " " + r.spacingNote);
         final double fs = s;
         final double[] step = v.dirVoxel(new double[]{s, 0, 0});
         Volume.parallelRows(nz, new Volume.RowTask() {

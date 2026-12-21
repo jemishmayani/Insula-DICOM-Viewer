@@ -236,7 +236,7 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
         updateCross();
         render3D(false);
         if (vol.downsample > 1) Ui.toast(this, "Large series: reconstructed at 1/" + vol.downsample + " in-plane resolution to fit in memory.");
-        else if (vol.unevenSpacing) Ui.toast(this, "Slice spacing in this series is uneven, so reconstructions may be slightly distorted.");
+        if (vol.spacingNote != null) Ui.toast(this, vol.spacingNote + (vol.bigGap ? " Where slices are missing the picture is filled in from their neighbours: don't measure there." : ""));
         if (!Ui.prefs(this).getBoolean("mpr_hint", false)) {
             new AlertDialog.Builder(this).setTitle("Using MPR")
                     .setMessage("Drag the crosshair center to move through the volume.\n\nDrag a colored dot on a line to tilt planes (oblique MPR). The link button in the toolbar chooses whether both other planes turn together or only the one you drag; Reset returns to axial, coronal, and sagittal.\n\nThe menu at the top right has slab MIP, layouts, the 3D view, and saving reformats as a new series.")

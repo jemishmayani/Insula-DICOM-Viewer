@@ -359,6 +359,17 @@ final class Volume {
         try { POOL.invokeAll(jobs); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
+    /**
+     * Whether plane chips and in-viewer MPR are offered: stacks of 20 or more slices, not projection images
+     * (ultrasound, angiography, fluoroscopy, radiographs, mammography and tomosynthesis). Shared by both apps so
+     * they can't drift apart again.
+     */
+    public static boolean reformattable(Library.Series se) {
+        if (se == null || se.slices().size() < 20) return false;
+        String m = se.modality == null ? "" : se.modality;
+        return !"US".equals(m) && !"XA".equals(m) && !"RF".equals(m) && !"CR".equals(m) && !"DX".equals(m) && !"MG".equals(m);
+    }
+
     /** Builds a volume from a sorted series, downsampling in-plane if needed to fit memory. */
     static Volume build(Library.Series series, Library.Progress prog) throws Exception {
         List<Library.SliceRef> sl = series.slices();
@@ -441,17 +452,60 @@ final class Volume {
         double wc = wcw[0], ww = wcw[1];
         String units = unitsOut[0];
         double[] O = g0.pos.clone();
-        Volume v = new Volume(vol, nx, ny, nz, O, mul(r, sx), mul(c, sy), slab);
+        // Each slice's true distance along the stack. Voxel k sits at O + k·step, so slices that aren't evenly spaced
+        // (a missing slice, multi-block helical scans) are resampled onto an even grid from their real positions:
+        // otherwise every distance, angle and area on the reformats, and STL exports, would be off.
+        double[] n = mul(slab, 1.0 / len(slab));
+        double[] t = new double[nz];
+        for (int k = 0; k < nz; k++) t[k] = dot(sub(sl.get(k).geo().pos, g0.pos), n);
+        double mean = len(slab), worst = 0, maxGap = 0;
+        java.util.List<Double> gaps = new ArrayList<>();
+        for (int k = 1; k < nz; k++) {
+            double gk = t[k] - t[k - 1];
+            if (gk < 1e-3) throw new Exception("Some slices share a position (several phases or repeated scans in one series), so MPR would mix them. Pick a series with one phase.");
+            worst = Math.max(worst, Math.abs(gk - mean));
+            maxGap = Math.max(maxGap, gk);
+            gaps.add(gk);
+        }
+        short[] data = vol;
+        int nzOut = nz;
+        double[] step = slab;
+        String note = null;
+        if (worst > 0.1 * mean) {
+            java.util.Collections.sort(gaps);
+            double st = gaps.get(gaps.size() / 2);                  // the usual spacing
+            double total = t[nz - 1];
+            long plane = (long) nx * ny;
+            nzOut = (int) Math.round(total / st) + 1;
+            long cap = Math.max(nz, budget / 2 / Math.max(1, plane));   // the even grid may not need much more memory
+            if (nzOut > cap) nzOut = (int) cap;
+            st = total / (nzOut - 1);
+            short[] out = new short[(int) (plane * nzOut)];
+            int j = 0;
+            for (int k = 0; k < nzOut; k++) {
+                double z = k * st;
+                while (j < nz - 2 && t[j + 1] < z) j++;
+                double f = Math.max(0, Math.min(1, (z - t[j]) / (t[j + 1] - t[j])));
+                int a = (int) (j * plane), b = (int) ((j + 1) * plane), o = (int) (k * plane);
+                for (int q = 0; q < plane; q++) out[o + q] = (short) Math.round(data[a + q] + f * (data[b + q] - data[a + q]));
+            }
+            data = out;
+            step = mul(n, st);
+            note = String.format(java.util.Locale.ROOT, "The slices weren't evenly spaced (largest gap %.1f mm, usual %.1f mm), so they were placed at their true positions.", maxGap, gaps.get(gaps.size() / 2));
+        }
+        Volume v = new Volume(data, nx, ny, nzOut, O, mul(r, sx), mul(c, sy), step);
         v.defWc = wc; v.defWw = ww; v.units = units;
         v.ct = "CT".equals(series.modality);
         v.downsample = ds;
-        // Uneven slice spacing check
-        double mean = len(slab), worst = 0;
-        for (int k = 1; k < nz; k++) worst = Math.max(worst, Math.abs(len(sub(sl.get(k).geo().pos, sl.get(k - 1).geo().pos)) - mean));
-        v.unevenSpacing = worst > 0.2 * mean;
+        v.unevenSpacing = note != null;
+        v.spacingNote = note;
+        // a gap of several slices is filled by blending its neighbours: fine for orientation, not for measuring there
+        v.bigGap = maxGap > 2.5 * (gaps.isEmpty() ? mean : gaps.get(gaps.size() / 2));
         return v;
     }
 
     int downsample = 1;
-    boolean unevenSpacing;
+    boolean unevenSpacing, bigGap;
+    /** Why and how the slices were resampled, for the user; null when they were evenly spaced. */
+    String spacingNote;
 }

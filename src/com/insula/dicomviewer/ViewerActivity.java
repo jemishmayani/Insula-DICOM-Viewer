@@ -2262,11 +2262,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     Volume mprVol;
     Library.Series mprVolSeries;
 
-    static boolean reformattable(Library.Series se) {
-        if (se == null || se.slices().size() < 20) return false;
-        String m = se.modality;
-        return !"US".equals(m) && !"XA".equals(m) && !"RF".equals(m) && !"CR".equals(m) && !"DX".equals(m) && !"MG".equals(m);
-    }
+    static boolean reformattable(Library.Series se) { return Volume.reformattable(se); }
 
     void setChips(DicomView v, Library.Series se, int plane) {
         v.planeChips = reformattable(se) && Ui.prefs(this).getBoolean("plane_chips", true);
@@ -2304,6 +2300,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                         if (fe != null || fv == null) { Ui.toast(ViewerActivity.this, fe == null ? "This series can't be reformatted." : fe); return; }
                         mprVol = fv; mprVolSeries = se;
                         if (fv.downsample > 1) Ui.toast(ViewerActivity.this, "Large series: MPR at 1/" + fv.downsample + " in-plane resolution to fit in memory.");
+                        if (fv.spacingNote != null) Ui.toast(ViewerActivity.this, fv.spacingNote + (fv.bigGap ? " Where slices are missing the picture is filled in from their neighbours: don't measure there." : ""));
                         then.ready(fv);
                     }
                 });

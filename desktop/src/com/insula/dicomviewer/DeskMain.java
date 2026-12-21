@@ -44,6 +44,7 @@ public final class DeskMain {
         // high-DPI screens: the desktop's scaling (Linux) or the size chosen in Settings, before any window opens
         try { DeskScale.apply(p.prefs("insula")); } catch (Throwable ignored) { }
         Platform.set(p);
+        DeskLog.install();
         darkTitleBars();
         // Windows: Direct3D drawing misplaces transformed images on some graphics drivers at fractional display scaling
         // (125%, 150%), so software drawing is the default. Settings › Viewer › Hardware-accelerated drawing turns it back on.
@@ -52,8 +53,20 @@ public final class DeskMain {
         Library.init(p.data, p.cache);
         Store.migrateLegacy(null);
         final DeskLaunch.Request req = DeskLaunch.parse(args);
-        // Already running? Hand files, links, and study requests to that window and stop here.
-        if (!req.isEmpty() && DeskLaunch.handOff(req)) { System.exit(0); return; }
+        // One Insula per data folder: two copies would each rewrite the settings from their own memory (losing PACS
+        // profiles and albums) and keep separate libraries. A later launch hands its files, links and study requests
+        // to the running window (or just brings it to the front) and stops here.
+        if (!DeskLaunch.acquireLock()) {
+            for (int i = 0; i < 40; i++) {   // the first copy may still be starting: give it up to 10 s to listen
+                if (DeskLaunch.handOff(req)) { System.exit(0); return; }
+                try { Thread.sleep(250); } catch (InterruptedException ignored) { }
+            }
+            javax.swing.JOptionPane.showMessageDialog(null, "Insula is already running, but its window isn't answering. Close it (or end it in Task Manager / Activity Monitor), then open Insula again.", "Insula DICOM Viewer", javax.swing.JOptionPane.WARNING_MESSAGE);
+            System.exit(1);
+            return;
+        }
+        // listen before building the window, so files opened together in Explorer all reach this copy
+        DeskLaunch.listen(r -> DeskLaunch.handle(DeskLibrary.instance, r));
         final List<File> open = req.files;
         if (Desktop.isDesktopSupported()) {
             try {
@@ -76,8 +89,6 @@ public final class DeskMain {
             if (Taskbar.isTaskbarSupported()) try { Taskbar.getTaskbar().setIconImage(logo(256)); } catch (Throwable ignored) { }
             DeskLibrary lib = new DeskLibrary();
             lib.setVisible(true);
-            // Later launches hand their files and links to this window (queued until the library is loaded).
-            DeskLaunch.listen(r -> DeskLaunch.handle(DeskLibrary.instance, r));
             Thread t = new Thread(() -> {
                 Library.scan((done, total, msg) -> { });
                 SwingUtilities.invokeLater(() -> {

@@ -635,8 +635,12 @@ final class DeskLibrary extends JFrame {
         if (sel.isEmpty()) return;
         String what = sel.size() == 1 ? "this study" : "these " + sel.size() + " studies";
         if (!DeskUi.confirm(this, "Delete", "Delete " + what + " from the library? Measurements on them are removed too. This can't be undone.", "Delete")) return;
-        for (Library.Study s : sel) { DeskViewer.closeFor(s); Library.deleteStudy(s); }
-        refresh();
+        for (Library.Study s : sel) DeskViewer.closeFor(s);
+        // deleting thousands of files can take a while: off the UI thread, the list updates when it's done
+        DeskActions.bg(() -> {
+            for (Library.Study s : sel) Library.deleteStudy(s);
+            DeskActions.ui(this::refresh);
+        });
     }
 
     void addToAlbum(List<Library.Study> sel) {

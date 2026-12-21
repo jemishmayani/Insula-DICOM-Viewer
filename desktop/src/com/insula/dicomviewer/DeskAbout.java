@@ -101,6 +101,10 @@ final class DeskAbout {
         c.add(row("export", "Source code", "github.com/" + Updates.REPO, () -> DeskActions.browse(Updates.REPO_URL)));
         c.add(row("download", "All releases", "Every version, for computers and Android", () -> DeskActions.browse(Updates.RELEASES_URL)));
         c.add(row("report", "Report a problem or suggest a feature", "Opens GitHub issues", () -> reportProblem(parent)));
+        c.add(row("file", "Error log", "Errors only, no patient details: attach it to a problem report", () -> {
+            java.io.File f = DeskLog.file();
+            if (f.isFile()) DeskActions.reveal(f); else DeskUi.toast(parent, "No errors have been logged.");
+        }));
         c.add(DeskUi.heading("Licences"));
         c.add(row("info", "GNU General Public License v3", "Insula is free software; see the terms", () -> showText(parent, "GNU General Public License v3", "/licenses/license_gpl3.txt")));
         c.add(row("info", "Copyright and additional permission", "NOTICE: copyright, warranty, JJ2000 permission", () -> showText(parent, "Notice", "/licenses/notice.txt")));

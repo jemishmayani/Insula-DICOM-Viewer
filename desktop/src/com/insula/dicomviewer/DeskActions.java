@@ -29,7 +29,26 @@ final class DeskActions {
 
     static KV prefs() { return Platform.get().prefs("insula"); }
 
-    static void bg(Runnable r) { Thread t = new Thread(r, "insula-task"); t.setDaemon(true); t.start(); }
+    /**
+     * Runs work off the UI thread. If it fails unexpectedly, the error is logged, the progress window it opened is
+     * closed (it would otherwise stay on screen for good), and a short message says so.
+     */
+    static void bg(Runnable r) {
+        long started = System.currentTimeMillis();
+        Thread t = new Thread(() -> {
+            try { r.run(); }
+            catch (Throwable e) {
+                DeskLog.error("background task", e);
+                ui(() -> {
+                    for (DeskUi.Busy b : DeskUi.Busy.ACTIVE) if (b.created >= started - 3000 && b.created <= started + 500) b.close();
+                    java.awt.Window w = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+                    if (w != null) DeskUi.toast(w, e instanceof OutOfMemoryError ? "Not enough memory for that. Close other windows and try again." : "Something went wrong and the task stopped. The details are in the log (About).");
+                });
+            }
+        }, "insula-task");
+        t.setDaemon(true);
+        t.start();
+    }
 
     static void ui(Runnable r) { SwingUtilities.invokeLater(r); }
 
@@ -209,22 +228,26 @@ final class DeskActions {
      * study if they all belong to one.
      */
     static void openFromSystem(DeskLibrary lib, List<File> files) {
-        java.util.Set<String> uids = new java.util.HashSet<>();
-        boolean known = true;
-        for (File f : files) {
-            if (!f.isFile()) { known = false; break; }
-            try {
-                Dicom.DataSet ds = Dicom.parse(f.length() < (64L << 20) ? Library.readFile(f) : Library.readHead(f, 1 << 20));
-                String u = ds.str(0x0020000D);
-                if (u.isEmpty()) { known = false; break; }
-                uids.add(u);
-            } catch (Throwable t) { known = false; break; }
-        }
-        String only = known && uids.size() == 1 ? uids.iterator().next() : null;
-        importFiles(lib, files, () -> {
-            lib.refresh();
-            Library.Study s = only == null ? null : Library.study(only);
-            if (s != null) lib.openStudy(s);
+        // Reading the study UIDs happens off the UI thread and only from each file's header (its first 256 KB), so
+        // opening hundreds of large files at once doesn't freeze the window.
+        bg(() -> {
+            java.util.Set<String> uids = new java.util.HashSet<>();
+            boolean known = true;
+            for (File f : files) {
+                if (!f.isFile()) { known = false; break; }
+                try {
+                    Dicom.DataSet ds = Dicom.parse(Library.readHead(f, 256 << 10));
+                    String u = ds.str(0x0020000D);
+                    if (u.isEmpty()) { known = false; break; }
+                    uids.add(u);
+                } catch (Throwable t) { known = false; break; }
+            }
+            String only = known && uids.size() == 1 ? uids.iterator().next() : null;
+            ui(() -> importFiles(lib, files, () -> {
+                lib.refresh();
+                Library.Study s = only == null ? null : Library.study(only);
+                if (s != null) lib.openStudy(s);
+            }));
         });
     }
 
@@ -490,8 +513,10 @@ final class DeskActions {
     static void showTags(Component parent, File f) {
         List<String> all = new ArrayList<>();
         try {
-            Dicom.DataSet ds = Dicom.parse(Library.readFile(f));
-            all.add("Transfer syntax: " + Dicom.tsName(ds.transferSyntax));
+            // a large multi-frame file (ultrasound cine) would be read whole on the UI thread: its tags are in the first megabytes
+            boolean big = f.length() > (64L << 20);
+            Dicom.DataSet ds = Dicom.parse(big ? Library.readHead(f, 8 << 20) : Library.readFile(f));
+            all.add("Transfer syntax: " + Dicom.tsName(ds.transferSyntax) + (big ? " (large file: tags from its first 8 MB)" : ""));
             addTags(all, ds, 0);
         } catch (Exception e) { all.add("Could not read file: " + DeskUi.friendly(e)); }
         JDialog d = new JDialog(DeskUi.owner(parent), "DICOM tags: " + f.getName(), Dialog.ModalityType.MODELESS);

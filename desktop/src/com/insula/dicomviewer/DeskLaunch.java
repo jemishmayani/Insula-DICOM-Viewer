@@ -73,7 +73,7 @@ final class DeskLaunch {
         return r;
     }
 
-    /** insula://open?study=…&accession=…&patient=…&file=… (values URL-encoded). */
+    /** insula://open?study=…&accession=…&patient=… (values URL-encoded). */
     static void link(String uri, Request r) {
         int q = uri.indexOf('?');
         if (q < 0) return;
@@ -87,7 +87,9 @@ final class DeskLaunch {
                 case "study": case "studyuid": case "studyinstanceuid": r.study = v; break;
                 case "accession": case "accessionnumber": r.accession = v; break;
                 case "patient": case "patientid": r.patient = v; break;
-                case "file": case "path": { File f = new File(v); if (f.exists()) r.files.add(f); break; }
+                // no file= or path=: a web page or an email could name any file or folder, or a network share
+                // (\\\\server\\share, which makes Windows send the user's sign-in to that server). Links only find
+                // studies already in the library; files open from the command line or Open With.
                 default: break;
             }
         }
@@ -95,6 +97,22 @@ final class DeskLaunch {
 
     // ---------------- single instance ----------------
     static File portFile() { return new File(((DeskPlatform) Platform.get()).data, ".instance"); }
+
+    static java.nio.channels.FileLock lock;
+
+    /** Takes the data folder's lock for this process; false if another Insula holds it. Released when the process ends. */
+    static boolean acquireLock() {
+        try {
+            java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(new File(((DeskPlatform) Platform.get()).data, ".lock").toPath(),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+            lock = ch.tryLock();
+            return lock != null;
+        } catch (java.nio.channels.OverlappingFileLockException e) {
+            return false;
+        } catch (Exception e) {
+            return true;   // a file system without locks (some network drives): run as before rather than not at all
+        }
+    }
 
     /** Sends the request to a running Insula; true if one took it (this launch should then exit). */
     static boolean handOff(Request r) {
@@ -183,7 +201,7 @@ final class DeskLaunch {
     }
 
     static void handle(DeskLibrary lib, Request r) {
-        if (r.isEmpty()) return;
+        if (r.isEmpty()) { if (lib != null) { lib.setExtendedState(lib.getExtendedState() & ~java.awt.Frame.ICONIFIED); lib.toFront(); lib.requestFocus(); } return; }
         if (lib == null || !Library.scanned) { pending.add(r); return; }
         lib.toFront();
         if (!r.files.isEmpty()) { DeskActions.openFromSystem(lib, r.files); return; }

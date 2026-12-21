@@ -319,18 +319,26 @@ public final class Library {
             uid = i.studyUid; patientName = i.patientName; patientId = i.patientId; birthDate = i.birthDate; sex = i.sex; age = i.age;
             date = i.studyDate; time = i.studyTime; desc = i.studyDesc; accession = i.accession; institution = i.institution;
         }
+        // Imports add series and images under the Library lock while the study list reads these on the UI thread,
+        // so they read under the same lock (briefly) instead of risking a ConcurrentModificationException.
         public String modalities() {
             LinkedHashSet<String> m = new LinkedHashSet<>();
-            for (Series s : series) if (!s.modality.isEmpty()) m.add(s.modality);
+            synchronized (Library.class) { for (Series s : series) if (!s.modality.isEmpty()) m.add(s.modality); }
             StringBuilder sb = new StringBuilder();
             for (String s : m) { if (sb.length() > 0) sb.append('/'); sb.append(s); }
             return sb.toString();
         }
-        public int imageCount() { int n = 0; for (Series s : series) n += s.images.size(); return n; }
-        long size = -1;
+        public int imageCount() { int n = 0; synchronized (Library.class) { for (Series s : series) n += s.images.size(); } return n; }
+        volatile long size = -1;
 
-        public synchronized long bytes() {
-            if (size < 0) { long b = 0; for (Series s : series) for (ImageInfo i : s.images) b += i.file.length(); size = b; }
+        public long bytes() {
+            if (size < 0) {
+                List<File> fs = new ArrayList<>();
+                synchronized (Library.class) { for (Series s : series) for (ImageInfo i : s.images) fs.add(i.file); }
+                long b = 0;
+                for (File f : fs) b += f.length();
+                size = b;
+            }
             return size;
         }
 
@@ -430,6 +438,7 @@ public final class Library {
         // Exports (PDFs with names, study sets, disc copies, videos) are written here before they are saved or shared.
         // A share hands another app a link to the file for a short while; anything older is left over and removed.
         sweepExports(10 * 60 * 1000L);
+        finishPendingDeletes();
         maxCache = Runtime.getRuntime().maxMemory() / 4;
         AnnStore.init(files);
     }
@@ -670,7 +679,7 @@ public final class Library {
     }
 
     public static synchronized void deleteSeries(Series se) {
-        for (ImageInfo i : new ArrayList<>(se.images)) { i.file.delete(); bySop.remove(i.sopUid); AnnStore.removeSop(i.sopUid); }
+        for (ImageInfo i : new ArrayList<>(se.images)) { del(i.file); bySop.remove(i.sopUid); AnnStore.removeSop(i.sopUid); }
         seriesMap.remove(se.uid);
         se.study.series.remove(se);
         if (se.study.series.isEmpty()) { studies.remove(se.study); studyMap.remove(se.study.uid); }
@@ -680,7 +689,7 @@ public final class Library {
 
     /** Deletes one object, for example a saved 3D state; its series and study go too if they become empty. */
     public static synchronized void deleteImage(ImageInfo i) {
-        i.file.delete();
+        del(i.file);
         bySop.remove(i.sopUid);
         AnnStore.removeSop(i.sopUid);
         for (Study st : new ArrayList<>(studies)) for (Series se : new ArrayList<>(st.series)) {
@@ -711,6 +720,33 @@ public final class Library {
         AnnStore.clearAll();
         clearCache();
         thumbs.clear();
+    }
+
+    /**
+     * Deletes a library file. On Windows a file another program (or a preview still decoding it) has open can't be
+     * deleted yet; it is listed and deleted at the next start, before the library is read, so it can't come back.
+     */
+    static void del(File f) {
+        if (f.delete() || !f.exists()) return;
+        f.deleteOnExit();
+        try {
+            java.io.FileOutputStream o = new java.io.FileOutputStream(new File(dir.getParentFile(), "pending-deletes.txt"), true);
+            try { o.write((f.getAbsolutePath() + "\n").getBytes("UTF-8")); } finally { o.close(); }
+        } catch (IOException ignored) { }
+    }
+
+    /** Finishes deletions that couldn't be done last time. */
+    static void finishPendingDeletes() {
+        File l = new File(dir.getParentFile(), "pending-deletes.txt");
+        if (!l.isFile()) return;
+        try {
+            String root = dir.getCanonicalPath() + File.separator;
+            for (String p : new String(readFile(l), "UTF-8").split("\n")) {
+                File f = new File(p.trim());
+                if (!p.trim().isEmpty() && f.getCanonicalPath().startsWith(root)) f.delete();   // only inside the library
+            }
+        } catch (IOException ignored) { }
+        l.delete();
     }
 
     /** Deletes exports older than maxAgeMs (0: all of them). */

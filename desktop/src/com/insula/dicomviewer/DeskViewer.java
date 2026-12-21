@@ -148,7 +148,15 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         t.start();
     }
 
-    static void closeFor(Library.Study s) { DeskViewer v = OPEN.remove(s.uid); if (v != null) v.dispose(); }
+    /** Closes every window showing the study (viewer, MPR and 3D), so none saves captures back into a deleted study. */
+    static void closeFor(Library.Study s) {
+        DeskViewer v = OPEN.remove(s.uid);
+        if (v != null) v.dispose();
+        for (java.awt.Window w : java.awt.Window.getWindows()) {
+            Library.Series se = w instanceof DeskMpr ? ((DeskMpr) w).series : w instanceof DeskVrt ? ((DeskVrt) w).series : null;
+            if (se != null && se.study == s) w.dispose();
+        }
+    }
 
     DeskViewer(Library.Study s, String startSeries) {
         super(s.displayName(false));

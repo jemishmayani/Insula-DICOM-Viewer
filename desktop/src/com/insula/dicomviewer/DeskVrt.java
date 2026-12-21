@@ -495,15 +495,20 @@ final class DeskVrt extends JFrame {
         int w = stage.getWidth(), hh = stage.getHeight();
         stage.busy("Finding the structure…");
         VrtState s = snapshot();
-        worker.submit(() -> {
-            int seed = new CpuVrt(vol, s).pick(x, y, w, hh);
-            Seg.IntList comp = seed < 0 ? null : Seg.component(vol, seed);
-            int cls = seed < 0 ? -1 : vol.labels[seed] & 0x7F;
-            DeskActions.ui(() -> {
-                stage.busy(null);
-                if (comp == null || comp.size == 0) { DeskUi.toast(this, "Nothing visible there. Click directly on a structure."); return; }
-                pickMenu(comp, cls);
-            });
+        worker.execute(() -> {
+            try {
+                int seed = new CpuVrt(vol, s).pick(x, y, w, hh);
+                Seg.IntList comp = seed < 0 ? null : Seg.component(vol, seed);
+                int cls = seed < 0 ? -1 : vol.labels[seed] & 0x7F;
+                DeskActions.ui(() -> {
+                    stage.busy(null);
+                    if (comp == null || comp.size == 0) { DeskUi.toast(this, "Nothing visible there. Click directly on a structure."); return; }
+                    pickMenu(comp, cls);
+                });
+            } catch (Throwable e) {
+                DeskLog.error("3D pick", e);
+                DeskActions.ui(() -> { stage.busy(null); DeskUi.toast(this, e instanceof OutOfMemoryError ? "Not enough memory to find that structure." : "Couldn't find that structure."); });
+            }
         });
     }
 

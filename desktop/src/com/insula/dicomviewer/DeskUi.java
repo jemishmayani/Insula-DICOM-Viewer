@@ -896,6 +896,7 @@ final class DeskUi {
      */
     static final class Busy extends JDialog {
         static final java.util.List<Busy> ACTIVE = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final long created = System.currentTimeMillis();
         static final java.util.List<Runnable> WATCHERS = new java.util.concurrent.CopyOnWriteArrayList<>();
         static final Pattern P = Pattern.compile("(\\d{1,3})\\s*%");
 

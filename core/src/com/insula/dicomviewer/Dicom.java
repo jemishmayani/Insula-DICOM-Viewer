@@ -377,7 +377,7 @@ public final class Dicom {
             "00180087DSMagnetic Field Strength;00180088DSSpacing Between Slices;00180091ISEcho Train Length;00181000LODevice Serial Number;" +
             "00181020LOSoftware Versions;00181030LOProtocol Name;00181063DSFrame Time;00181088ISHeart Rate;00181100DSReconstruction Diameter;" +
             "00181110DSDistance Source to Detector;00181111DSDistance Source to Patient;00181120DSGantry/Detector Tilt;00181130DSTable Height;" +
-            "00181150ISExposure Time;00181151ISX-Ray Tube Current;00181152ISExposure;00181160SHFilter Type;00181164DSImager Pixel Spacing;" +
+            "00181150ISExposure Time;00181151ISX-Ray Tube Current;00181152ISExposure;00181160SHFilter Type;00181114DSEstimated Radiographic Magnification Factor;00181164DSImager Pixel Spacing;" +
             "00181210SHConvolution Kernel;00181314DSFlip Angle;00185100CSPatient Position;00185101CSView Position;0020000DUIStudy Instance UID;" +
             "0020000EUISeries Instance UID;00200010SHStudy ID;00200011ISSeries Number;00200012ISAcquisition Number;00200013ISInstance Number;" +
             "00200020CSPatient Orientation;00200032DSImage Position (Patient);00200037DSImage Orientation (Patient);00200052UIFrame of Reference UID;" +

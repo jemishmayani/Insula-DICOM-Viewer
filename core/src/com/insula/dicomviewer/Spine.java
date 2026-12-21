@@ -97,7 +97,9 @@ final class Spine {
             String vn = r.levels.get(b.level).name;
             String side = b.left ? "L" : "R";
             // "Rib 8R": written so a left rib can't be read as a lumbar vertebra (L8)
-            b.name = vn.startsWith("T") ? "Rib " + vn.substring(1) + side : "Rib " + side + " (" + vn + ")";
+            String q = vn.endsWith("?") ? "?" : "";
+            vn = vn.replace("?", "");
+            b.name = vn.startsWith("T") ? "Rib " + vn.substring(1) + side + q : "Rib " + side + " (" + vn + q + ")";
         }
     }
 
@@ -830,6 +832,10 @@ final class Spine {
             if (t1ok) cands.add(new Object[]{top, ordinal("T1"), "First rib-bearing vertebra below one without ribs (C7): T1."});
             Object[] pick = null;
             double off = Double.NaN;
+            // A count is shown without a question mark only when a second, independent landmark confirms it. On 35
+            // VerSe CTs, every count resting on one landmark alone (the last rib, the first rib or the carina) was
+            // wrong on more scans than it was right, while counts the carina confirmed were right level for level.
+            boolean confirmed = false;
             for (Object[] c : cands) {
                 double d = Double.isNaN(carPos) ? 0 : Math.abs((Integer) c[1] + carPos - (Integer) c[0] - target);
                 if (pick == null || d < off) { pick = c; off = d; }
@@ -842,6 +848,7 @@ final class Spine {
             } else if (pick != null && (Double.isNaN(carPos) || off <= 1.6)) {
                 name(r, (Integer) pick[0], (Integer) pick[1]);
                 r.anchor = (String) pick[2] + (Double.isNaN(carPos) ? "" : " The tracheal carina agrees.");
+                confirmed = !Double.isNaN(carPos);
             } else if (pick != null && r.carinaAbove) {
                 // Air tubes in the first slices are weaker evidence than a change from ribs to none: the carina
                 // above the scan is only seen as two tubes at its edge, so here it checks the ribs but doesn't overrule them.
@@ -858,6 +865,20 @@ final class Spine {
             } else { r.uncertain = true; name(r, bot, ordinal("T12")); r.anchor = "Every vertebra in the scan carries ribs and neither the first rib, the last rib, nor the carina is in it, so the numbers are a guess (marked ?)."; }
             int count = 0;
             for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) count++;
+            if (!confirmed && !r.uncertain && r.anchorLevel >= 0) {
+                // second landmarks that don't come from the carina: both rib boundaries 12 levels apart, or the
+                // sacrum five rib-free levels below the last rib
+                boolean ribsAgree = t12 >= 0 && t1ok && count == 12 && t12 - top == 11 && r.anchorOrd + (t12 - r.anchorLevel) == ordinal("T12");
+                boolean sacrumAgrees = t12 >= 0 && r.sacrumLevel >= 1 && r.sacrumLevel - t12 - 1 == 5 && r.anchorOrd + (t12 - r.anchorLevel) == ordinal("T12");
+                confirmed = ribsAgree || sacrumAgrees;
+                if (ribsAgree && !r.anchor.contains("First rib")) r.anchor += " The first rib agrees.";
+                if (sacrumAgrees) r.anchor += " The sacrum agrees.";
+                if (!confirmed) {
+                    r.uncertain = true;
+                    name(r, r.anchorLevel, r.anchorOrd);
+                    r.anchor += " No second landmark confirms this count, so every name carries a question mark: count the vertebrae yourself.";
+                }
+            }
             List<String> notes = new ArrayList<>();
             if (t12 >= 0 && t1ok && count != 12)
                 notes.add(count + " rib-bearing vertebrae were found instead of 12 (an extra or missing rib, a transitional vertebra, or a rib that wasn't detected). Check the numbering.");

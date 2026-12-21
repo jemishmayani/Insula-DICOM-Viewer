@@ -196,7 +196,19 @@ public final class Library {
         g.pos = ds.getDoubles(0x00200032);
         g.orient = ds.getDoubles(0x00200037);
         double[] ps = ds.getDoubles(0x00280030);
-        if (ps == null) ps = ds.getDoubles(0x00181164);
+        boolean detector = false;
+        if (ps == null) {
+            // Imager Pixel Spacing is measured at the detector, which lies further from the X-ray tube than the patient,
+            // so lengths at the patient are smaller by the magnification factor (often 1.1 to 1.5). Corrected when the
+            // file gives the factor, otherwise labelled so a reader knows the length is at the detector plane.
+            ps = ds.getDoubles(0x00181164);
+            if (ps != null) {
+                detector = true;
+                double m = ds.getDouble(0x00181114, 0);
+                if (m > 1.0 && m < 5.0) { ps = new double[]{ps[0] / m, ps.length > 1 ? ps[1] / m : ps[0] / m}; g.calib = "magnification corrected"; }
+                else g.calib = "detector plane";
+            }
+        }
         g.thick = ds.getDouble(0x00180050, 0);
         g.slope = ds.getDouble(0x00281053, 1);
         g.intercept = ds.getDouble(0x00281052, 0);
@@ -214,7 +226,7 @@ public final class Library {
             if (it != null) { double[] a = it.getDoubles(0x00281050), b = it.getDoubles(0x00281051); if (a != null) wc = a; if (b != null) ww = b; }
         }
         if (ps != null && ps.length >= 2 && ps[0] > 0 && ps[1] > 0) { g.rowSp = ps[0]; g.colSp = ps[1]; }
-        else usRegion(ds, g);
+        else { if (detector) g.calib = null; usRegion(ds, g); }
         if (wc != null && ww != null && wc.length > 0 && ww.length > 0 && ww[0] > 0) { g.wc = wc[0]; g.ww = ww[0]; }
         if (g.pos != null && g.pos.length < 3) g.pos = null;
         if (g.orient != null && g.orient.length < 6) g.orient = null;

@@ -15,6 +15,8 @@ public final class RawImage {
     public double slope = 1, intercept = 0, rowSp, colSp, wc = Double.NaN, ww = Double.NaN;
     /** Where the pixel size came from when not Pixel Spacing ("ultrasound region", "your calibration"), or null. */
     public String calib;
+    /** The file ends before the image does: the missing part is shown as zero, so the viewer warns about it. */
+    public boolean truncated;
     /** DICOM overlay planes (60xx) for this frame: w × h, 1 = overlay pixel; null when there are none. */
     public byte[] overlay;
     public int min, max;

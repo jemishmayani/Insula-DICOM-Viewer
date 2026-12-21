@@ -53,6 +53,16 @@ public final class Measure {
         return best;
     }
 
+    /** Where the pixel size came from, for the scale bar: empty for Pixel Spacing in the patient plane. */
+    public static String calibNote(RawImage img) {
+        if (img == null || img.calib == null) return "";
+        if (img.calib.startsWith("your")) return " · calibrated";
+        if (img.calib.startsWith("ultrasound")) return " · US region";
+        if (img.calib.startsWith("detector")) return " · at detector";
+        if (img.calib.startsWith("magnification")) return " · magnif. corrected";
+        return "";
+    }
+
     static String scaleLabel(double mm) { return mm >= 10 ? Measure.fmt1(mm / 10) + " cm" : Measure.fmt1(mm) + " mm"; }
 
     static String fmt1(double v) { return Math.abs(v - Math.rint(v)) < 1e-9 ? String.valueOf((long) Math.rint(v)) : String.format(java.util.Locale.US, "%.1f", v); }
@@ -97,10 +107,13 @@ public final class Measure {
     static String fmtLen(RawImage img, float x1, float y1, float x2, float y2) {
         if (calibrated(img)) {
             double d = Math.hypot((x2 - x1) * sx(img), (y2 - y1) * sy(img));
-            return d >= 100 ? String.format("%.1f cm", d / 10) : String.format("%.1f mm", d);
+            return (d >= 100 ? String.format("%.1f cm", d / 10) : String.format("%.1f mm", d)) + atDetector(img);
         }
         return String.format("%.1f px", Math.hypot(x2 - x1, y2 - y1));
     }
+
+    /** Lengths from Imager Pixel Spacing with no magnification factor are at the detector, larger than at the patient. */
+    static String atDetector(RawImage img) { return img != null && img.calib != null && img.calib.startsWith("detector") ? " (at detector)" : ""; }
 
     static double angleAt(RawImage img, float ax, float ay, float vx, float vy, float bx, float by) {
         double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
@@ -142,7 +155,7 @@ public final class Measure {
         double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
         double area;
         if (a.type == Ann.T_ELLIPSE) area = Math.PI * rx * ry; else area = (x1 - x0) * (y1 - y0);
-        if (calibrated(img)) { double mm2 = area * sx(img) * sy(img); out.add(mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2)); }
+        if (calibrated(img)) { double mm2 = area * sx(img) * sy(img); out.add((mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2)) + atDetector(img)); }
         else out.add(String.format("Area %.0f px²", area));
         if (img == null || img.rgb) return out;
         int ix0 = Math.max(0, (int) Math.floor(x0)), ix1 = Math.min(img.w - 1, (int) Math.ceil(x1)),
@@ -168,7 +181,7 @@ public final class Measure {
     }
 
     static String fmtArea(RawImage img, double px2) {
-        if (calibrated(img)) { double mm2 = px2 * sx(img) * sy(img); return mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2); }
+        if (calibrated(img)) { double mm2 = px2 * sx(img) * sy(img); return (mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2)) + atDetector(img); }
         return String.format("Area %.0f px²", px2);
     }
 

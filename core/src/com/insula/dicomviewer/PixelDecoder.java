@@ -13,9 +13,14 @@ import java.util.List;
 
 public final class PixelDecoder {
 
+    static final long MAX_PIXELS = 150_000_000L;
+
     public static RawImage decode(Dicom.DataSet ds, int frame) throws Exception {
         int rows = ds.getInt(0x00280010, 0), cols = ds.getInt(0x00280011, 0);
         if (rows <= 0 || cols <= 0) throw new Exception("This object has no image (rows/columns missing).");
+        // A damaged or hostile header can claim any size; refuse before allocating (the largest real images,
+        // whole-slide tiles and digital mammograms aside, are well under 100 megapixels)
+        if ((long) rows * cols > MAX_PIXELS) throw new Exception("This image claims " + rows + " × " + cols + " pixels, too large to open.");
         int spp = ds.getInt(0x00280002, 1), ba = ds.getInt(0x00280100, 16), bs = ds.getInt(0x00280101, ba);
         int pr = ds.getInt(0x00280103, 0), planar = ds.getInt(0x00280006, 0);
         String photo = ds.getString(0x00280004);
@@ -102,6 +107,11 @@ public final class PixelDecoder {
             }
         } else {
             comps = decodeNative(ds, pe, frame, n, spp, ba, planar, photo);
+            if (ba > 1) {
+                long need = (long) n * spp * Math.max(1, ba / 8);
+                long have = (long) pe.length - (long) frame * need;
+                if (have < need) r.truncated = true;   // the end of the image is missing and shows as zero
+            }
         }
 
         if (fromJpegRgb) { r.computeRange(); return r; }

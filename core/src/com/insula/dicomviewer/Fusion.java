@@ -155,6 +155,12 @@ public final class Fusion {
         return p;
     }
 
+    static String frameOf(Library.Series s) {
+        if (s == null || s.slices().isEmpty()) return "";
+        String f = s.slices().get(0).info.frameOfRef;
+        return f == null ? "" : f.trim();
+    }
+
     static int[] hsv(double h, double s, double v) {
         double hh = (h * 6) % 6;
         int i = (int) hh;
@@ -164,11 +170,17 @@ public final class Fusion {
         return new int[]{(int) (r * 255), (int) (g * 255), (int) (b * 255)};
     }
 
-    /** Series of the same study (or patient) that can be fused onto base: PET/NM first, then others in the same frame of reference. */
+    /**
+     * Series of the same study that can be fused onto base: PET/NM first, then others. Only series in the base's frame
+     * of reference are offered: fusion blends in patient coordinates, so a series from another session or another
+     * registration would be drawn out of place with nothing to show it.
+     */
     public static List<Library.Series> candidates(Library.Study st, Library.Series base) {
         List<Library.Series> out = new java.util.ArrayList<>();
+        String baseFor = frameOf(base);
         for (Library.Series s : Library.displaySeries(st)) {
             if (s == base || s.slices().size() < 2) continue;
+            if (base != null && (baseFor.isEmpty() || !baseFor.equals(frameOf(s)))) continue;
             if ("PT".equals(s.modality) || "NM".equals(s.modality)) out.add(0, s);
             else if (!s.modality.equals(base == null ? "" : base.modality) && !"SR".equals(s.modality) && !"PR".equals(s.modality) && !"KO".equals(s.modality)) out.add(s);
         }

@@ -2139,7 +2139,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             labels.add("Stop fusion");
             acts.add(new Runnable() { public void run() { v.fusion = null; v.render(); v.invalidate(); } });
         }
-        if (labels.isEmpty()) { Ui.toast(this, "This study has no PET, SPECT, or other series to fuse."); return; }
+        if (labels.isEmpty()) { Ui.toast(this, "No PET, SPECT, or other series in this study shares this series' frame of reference, so none can be fused."); return; }
         Ui.sheetList(this, v.fusion == null ? "Fuse with" : "Fusion: " + v.fusion.name, labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) { acts.get(w).run(); }
         });

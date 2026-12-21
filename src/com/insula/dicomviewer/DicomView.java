@@ -1010,6 +1010,14 @@ public class DicomView extends View {
             if (img != null) drawOrientation(c);
             if (planeChips && img != null && !exporting) drawPlaneChips(c, pad, lh);
             if (scaleBar && img != null && !exporting) drawScaleBar(c, W, H);
+            if (img != null && img.truncated) {
+                orientP.setTextAlign(Paint.Align.CENTER);
+                int oc = orientP.getColor();
+                orientP.setColor(0xFFFFB74D);
+                c.drawText("Incomplete image: the file ends early, the missing part shows black", W / 2f, topInset + pad + 2.2f * lh, orientP);
+                orientP.setColor(oc);
+                orientP.setTextAlign(Paint.Align.LEFT);
+            }
             Set<Integer> keys = prov.keyImages();
             if (keys != null && keys.contains(index)) {
                 orientP.setTextAlign(Paint.Align.CENTER);
@@ -1353,7 +1361,7 @@ public class DicomView extends View {
         float ts = text.getTextSize();
         text.setTextSize(ts * 0.85f);
         text.setTextAlign(Paint.Align.RIGHT);
-        c.drawText(Measure.scaleLabel(mm) + (img.calib == null ? "" : img.calib.startsWith("your") ? " · calibrated" : " · US region"), x + 2 * dp, y1 + text.getTextSize() + 3 * dp, text);
+        c.drawText(Measure.scaleLabel(mm) + Measure.calibNote(img), x + 2 * dp, y1 + text.getTextSize() + 3 * dp, text);
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(ts);
     }

@@ -2337,7 +2337,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         JMenu fm = DeskLibrary.menu(v.fusion == null ? "Fusion (PET/CT)" : "Fusion: " + v.fusion.name);
         Library.Series base = v.prov == null ? null : seriesOf(v);
         List<Library.Series> cands = study == null ? new ArrayList<>() : Fusion.candidates(study, base);
-        if (cands.isEmpty()) { JMenuItem none = new JMenuItem("No PET, SPECT, or other series to fuse in this study"); none.setEnabled(false); fm.add(none); }
+        if (cands.isEmpty()) { JMenuItem none = new JMenuItem("No PET, SPECT, or other series in the same frame of reference"); none.setEnabled(false); fm.add(none); }
         for (Library.Series c : cands) {
             fm.add(DeskLibrary.item((v.fusion != null && v.fusion.name.equals(c.desc) ? "✓ " : "") + c.modality + " · " + (c.desc.isEmpty() ? "Series " + c.number : c.desc) + " (" + c.slices().size() + ")", (KeyStroke) null, e -> startFusion(v, c)));
         }

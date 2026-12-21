@@ -974,6 +974,10 @@ class DeskView extends JComponent {
             if (cornerInfo) drawCorners(c, W, pad, lh);
             if (planeChips && img != null) drawPlaneChips(c, pad, lh);
             if (scaleBar && img != null && !exporting) drawScaleBar(c, W, H);
+            if (img != null && img.truncated) {
+                String tw = "Incomplete image: the file ends early, the missing part shows black";
+                shadowText(c, tw, (W - c.getFontMetrics().stringWidth(tw)) / 2f, topInset + pad + 2.2f * lh, new Color(255, 183, 77));
+            }
             float by = H - pad;
             if (img != null && !img.rgb && activeVoiLut(img) != null) segs(c, pad, by, false, "VOI LUT: ", img.voiLutName(voiLut));
             else if (img != null && !img.rgb) {
@@ -1097,7 +1101,7 @@ class DeskView extends JComponent {
             line(c, x, y0, x, y1); line(c, x - t, y0, x, y0); line(c, x - t, y1, x, y1);
             for (int k = 1; k < 10 && mm >= 10; k++) { float yy = y0 + len * k / 10f; line(c, x - t * (k == 5 ? 0.8f : 0.45f), yy, x, yy); }
         }
-        String s = Measure.scaleLabel(mm) + (img.calib == null ? "" : img.calib.startsWith("your") ? " · calibrated" : " · US region");
+        String s = Measure.scaleLabel(mm) + Measure.calibNote(img);
         Font f = c.getFont();
         c.setFont(f.deriveFont(f.getSize2D() * 0.85f));
         FontMetrics fm = c.getFontMetrics();

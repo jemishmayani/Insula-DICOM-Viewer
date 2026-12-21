@@ -36,6 +36,39 @@ final class DeskPlatform extends Platform {
         cache = cacheDir(data);
         data.mkdirs();
         cache.mkdirs();
+        ownerOnly(data);
+        ownerOnly(cache);
+        if (portable) {
+            // the copy of Insula on a patient's disc or in a portable folder keeps nothing on the computer it runs on
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> Library.deleteTree(data)));
+        }
+    }
+
+    /** True when Insula runs from a disc, a read-only folder or a folder marked portable, so data goes to a temporary folder. */
+    static boolean portable;
+
+    /** Library DICOM files and settings (transfer history with patient names) are for the user's eyes only. */
+    static void ownerOnly(File f) {
+        try {
+            java.nio.file.Files.setPosixFilePermissions(f.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString(f.isDirectory() ? "rwx------" : "rw-------"));
+        } catch (Exception ignored) { /* Windows: the user's profile folder already limits access */ }
+    }
+
+    /** The folder holding the running JAR, or null. */
+    static File appDir() {
+        try {
+            File j = new File(DeskPlatform.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return j.isFile() ? j.getParentFile() : null;
+        } catch (Exception e) { return null; }
+    }
+
+    static File portableDir() {
+        File app = appDir();
+        if (app == null) return null;
+        boolean marked = new File(app, "insula-portable").exists() || new File(app.getParentFile() == null ? app : app.getParentFile(), "insula-portable").exists();
+        boolean readOnly = !java.nio.file.Files.isWritable(app.toPath());
+        if (!marked && !readOnly) return null;
+        try { return java.nio.file.Files.createTempDirectory("insula-portable-").toFile(); } catch (Exception e) { return null; }
     }
 
     static String os() { return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT); }
@@ -46,10 +79,16 @@ final class DeskPlatform extends Platform {
     static File dataDir() {
         String o = System.getProperty("insula.data");
         if (o != null && !o.isEmpty()) return new File(o);
+        File p = portableDir();
+        if (p != null) { portable = true; System.setProperty("insula.data", p.getPath()); return p; }
         String home = System.getProperty("user.home");
         if (isWindows()) {
-            String a = System.getenv("APPDATA");
-            return new File(a != null ? a : home, "Insula");
+            // the library stays on this computer (Local), not in the roaming profile that syncs to servers; a library
+            // that already lives in Roaming is kept where it is
+            String a = System.getenv("APPDATA"), l = System.getenv("LOCALAPPDATA");
+            File roaming = new File(a != null ? a : home, "Insula");
+            if (roaming.isDirectory() || l == null) return roaming;
+            return new File(l, "Insula");
         }
         if (isMac()) return new File(home, "Library/Application Support/Insula");
         String x = System.getenv("XDG_DATA_HOME");
@@ -94,12 +133,17 @@ final class DeskPlatform extends Platform {
         byte[] k;
         if (f.length() == 32) k = Library.readFile(f);
         else {
+            // a damaged key is kept aside (never overwritten), so it can still be recovered by hand
+            if (f.exists()) f.renameTo(new File(data, "secret.key.damaged-" + System.currentTimeMillis()));
             k = new byte[32];
             new SecureRandom().nextBytes(k);
-            FileOutputStream o = new FileOutputStream(f);
-            try { o.write(k); } finally { o.close(); }
-            f.setReadable(false, false); f.setReadable(true, true);
-            f.setWritable(false, false); f.setWritable(true, true);
+            File tmp = new File(data, "secret.key.tmp");
+            FileOutputStream o = new FileOutputStream(tmp);
+            try { o.write(k); o.getFD().sync(); } finally { o.close(); }
+            ownerOnly(tmp);
+            tmp.setReadable(false, false); tmp.setReadable(true, true);
+            tmp.setWritable(false, false); tmp.setWritable(true, true);
+            java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         }
         return key = new SecretKeySpec(k, "AES");
     }
@@ -116,7 +160,7 @@ final class DeskPlatform extends Platform {
             System.arraycopy(iv, 0, all, 0, iv.length);
             System.arraycopy(ct, 0, all, iv.length, ct.length);
             return "k1:" + B64.encode(all);
-        } catch (Exception e) { return ""; }
+        } catch (Exception e) { return null; }   // null tells the caller it wasn't saved (kept for this session only)
     }
 
     public String decrypt(String s) {
@@ -133,7 +177,7 @@ final class DeskPlatform extends Platform {
     static volatile String ffmpeg;
     static volatile boolean ffmpegLooked;
 
-    /** ffmpeg on the PATH or in the usual places (Homebrew, C:\\ffmpeg), or null. */
+    /** ffmpeg on the PATH or in the usual places (Homebrew, Program Files, WinGet), or null. */
     static String ffmpeg() {
         if (ffmpegLooked) return ffmpeg;
         String exe = isWindows() ? "ffmpeg.exe" : "ffmpeg";
@@ -141,7 +185,8 @@ final class DeskPlatform extends Platform {
         String path = System.getenv("PATH");
         if (path != null) for (String d : path.split(File.pathSeparator)) dirs.add(d);
         dirs.add("/opt/homebrew/bin"); dirs.add("/usr/local/bin"); dirs.add("/usr/bin");
-        dirs.add("C:\\ffmpeg\\bin"); dirs.add(System.getenv("ProgramFiles") + "\\ffmpeg\\bin");
+        // not C:\\ffmpeg: any user of a shared Windows computer can create that folder and put a program there
+        if (System.getenv("ProgramFiles") != null) dirs.add(System.getenv("ProgramFiles") + "\\ffmpeg\\bin");
         String local = System.getenv("LOCALAPPDATA");
         if (local != null) dirs.add(local + "\\Microsoft\\WinGet\\Links");
         for (String d : dirs) {

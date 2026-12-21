@@ -842,7 +842,7 @@ public class MainActivity extends BaseActivity {
         if (!src.isEmpty()) sb.append("Downloaded from: ").append(src).append('\n');
         sb.append(s.series.size()).append(" series, ").append(s.imageCount()).append(" files, ").append(Library.fmtSize(s.bytes())).append("\n\nSeries:\n");
         for (Library.Series se : s.series) sb.append("  ").append(se.number).append("  ").append(se.desc.isEmpty() ? se.modality : se.desc).append("  (").append(se.slices().size()).append(")\n");
-        new AlertDialog.Builder(c).setTitle("Study details").setMessage(sb.toString().trim()).setPositiveButton("Close", null).show();
+        Ui.secure(new AlertDialog.Builder(c).setTitle("Study details").setMessage(sb.toString().trim()).setPositiveButton("Close", null).show());
     }
 
     void addToAlbum(final Library.Study s) {
@@ -1043,7 +1043,7 @@ public class MainActivity extends BaseActivity {
         final String[] keys = {"lock", "secure", "hidephi"};
         final String[] labels = {"Lock app with device PIN or biometrics", "Block screenshots and screen recording", "Hide patient details in exported images"};
         final boolean[] v = new boolean[3];
-        for (int i = 0; i < 3; i++) v[i] = Ui.prefs(this).getBoolean(keys[i], false);
+        for (int i = 0; i < 3; i++) v[i] = i == 1 ? Ui.secure(this) : Ui.prefs(this).getBoolean(keys[i], false);
         final boolean oldSecure = v[1];
         new AlertDialog.Builder(this).setTitle("Settings")
                 .setMultiChoiceItems(labels, v, new DialogInterface.OnMultiChoiceClickListener() { public void onClick(DialogInterface d, int w, boolean c) { v[w] = c; } })

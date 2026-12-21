@@ -22,13 +22,24 @@ public final class FileKV implements KV {
 
     public FileKV(File file) {
         this.file = file;
+        File bak = new File(file.getPath() + ".bak");
+        if (!load(file) && (file.exists() || bak.exists())) {
+            // A damaged file (cut short by a crash or a full disk) is kept aside rather than overwritten by the next
+            // save, and the last good copy is used instead, so PACS profiles and settings aren't lost silently.
+            if (file.exists()) file.renameTo(new File(file.getPath() + ".damaged-" + System.currentTimeMillis()));
+            map.clear();
+            load(bak);
+        }
+    }
+
+    private boolean load(File f) {
+        if (!f.exists()) return false;
         try {
-            if (file.exists()) {
-                JSONObject o = new JSONObject(new String(Library.readFile(file), "UTF-8"));
-                Iterator<String> it = o.keys();
-                while (it.hasNext()) { String k = it.next(); map.put(k, o.get(k)); }
-            }
-        } catch (Exception ignored) { }
+            JSONObject o = new JSONObject(new String(Library.readFile(f), "UTF-8"));
+            Iterator<String> it = o.keys();
+            while (it.hasNext()) { String k = it.next(); map.put(k, o.get(k)); }
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     public synchronized String getString(String k, String d) { Object v = map.get(k); return v == null ? d : String.valueOf(v); }
@@ -70,8 +81,22 @@ public final class FileKV implements KV {
             File tmp = new File(file.getPath() + ".tmp");
             FileOutputStream o = new FileOutputStream(tmp);
             try { o.write(new JSONObject(map).toString().getBytes("UTF-8")); o.getFD().sync(); } finally { o.close(); }
-            if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) return false; }
-            return true;
+            return replace(tmp, file);
         } catch (Exception e) { return false; }
+    }
+
+    /**
+     * Puts tmp in place of dst. Where a plain rename can't replace an existing file (Windows), the old file is first
+     * kept as dst.bak, so a crash between the two steps leaves a good copy to read back.
+     */
+    static boolean replace(File tmp, File dst) {
+        File bak = new File(dst.getPath() + ".bak");
+        if (dst.exists()) {
+            bak.delete();
+            if (!dst.renameTo(bak)) return tmp.renameTo(dst);   // couldn't move the old file aside: try in place
+        }
+        if (tmp.renameTo(dst)) return true;
+        bak.renameTo(dst);   // put the old one back
+        return false;
     }
 }

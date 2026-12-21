@@ -44,6 +44,14 @@ final class Ui {
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("insula", Context.MODE_PRIVATE); }
 
+    /** Screenshot and recents blocking: on unless turned off, because screens show patient names. */
+    static boolean secure(Context c) { return prefs(c).getBoolean("secure", true); }
+
+    /** Applies screenshot blocking to a dialog window too (dialogs are separate windows and don't inherit it). */
+    static void secure(android.app.Dialog d) {
+        if (d != null && d.getWindow() != null && secure(d.getContext())) d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
     static GradientDrawable rounded(int color, float radiusPx) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);

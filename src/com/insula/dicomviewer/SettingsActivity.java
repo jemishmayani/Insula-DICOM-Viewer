@@ -144,7 +144,7 @@ public class SettingsActivity extends BaseActivity {
         updateLabels();
     }
 
-    boolean pref(String k) { return Ui.prefs(this).getBoolean(k, false); }
+    boolean pref(String k) { return "secure".equals(k) ? Ui.secure(this) : Ui.prefs(this).getBoolean(k, false); }
     void put(String k, boolean v) { Ui.prefs(this).edit().putBoolean(k, v).apply(); }
 
     static int indexOf(int[] a, int v) { for (int i = 0; i < a.length; i++) if (a[i] == v) return i; return 0; }

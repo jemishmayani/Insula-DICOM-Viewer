@@ -222,15 +222,16 @@ final class Backup {
             if (anon) remapManifest(m, sess);
             m.put("type", "insula-studyset");
             m.put("version", 1);
-            m.put("name", name);
+            m.put("name", anon ? "Anonymized study set" : name);   // the set's name often names the patient
             m.put("created", System.currentTimeMillis());
             m.put("anonymized", anon);
             m.put("studies", list);
             JSONObject albums = new JSONObject();
+            int albumNo = 0;
             for (Map.Entry<String, List<String>> e : Store.albums(c).entrySet()) {
                 JSONArray a = new JSONArray();
                 for (String u : e.getValue()) if (uids.contains(u)) a.put(anon ? sess.uid(u) : u);
-                if (a.length() > 0) albums.put(e.getKey(), a);
+                if (a.length() > 0) albums.put(anon ? "Album " + (++albumNo) : e.getKey(), a);   // album names are free text too
             }
             m.put("albums", albums);
             z.putNextEntry(new ZipEntry(SET_MANIFEST));
@@ -246,7 +247,19 @@ final class Backup {
         if (a != null) {
             JSONObject b = new JSONObject();
             Iterator<String> it = a.keys();
-            while (it.hasNext()) { String k = it.next(); b.put(remapKey(k, sess), a.get(k)); }
+            while (it.hasNext()) {
+                String k = it.next();
+                Object v = a.get(k);
+                if (v instanceof JSONArray) {
+                    // typed notes and labels are free text and often hold a name: only Insula's own measurement data stays
+                    JSONArray arr = (JSONArray) v;
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject j = arr.optJSONObject(i);
+                        if (j != null && j.has("x") && !j.optString("x").matches("C=[0-9.]+")) j.remove("x");
+                    }
+                }
+                b.put(remapKey(k, sess), v);
+            }
             m.put("annotations", b);
         }
         JSONArray k = m.optJSONArray("keys");

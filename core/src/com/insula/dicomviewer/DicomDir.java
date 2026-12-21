@@ -56,7 +56,7 @@ public final class DicomDir {
             try {
                 if (anon != null) data = anon.apply(data);
                 ds = Dicom.parse(data);
-            } catch (Exception e) { continue; }
+            } catch (Exception | StackOverflowError | OutOfMemoryError e) { continue; }
             if (ds.deflated) continue;
             String pid = ds.str(0x00100020), pname = ds.str(0x00100010), stu = ds.str(0x0020000D), ser = ds.str(0x0020000E);
             String sop = ds.str(0x00080018), cls = ds.str(0x00080016);

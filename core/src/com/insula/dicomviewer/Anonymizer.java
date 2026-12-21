@@ -184,7 +184,7 @@ public final class Anonymizer {
         String sop = i.sopClass == null ? "" : i.sopClass;
         if (desc.contains("dose") || desc.contains("patient protocol") || desc.contains("exam summary")) return "dose report or protocol screen";
         if (mod.equals("US") || mod.equals("IVUS")) return "ultrasound";
-        if (sop.startsWith("1.2.840.10008.5.1.4.1.1.104")) return "document (PDF)";
+        if (sop.startsWith("1.2.840.10008.5.1.4.1.1.104")) return "document (PDF, report or model) copied as it is";
         if (sop.startsWith("1.2.840.10008.5.1.4.1.1.7") || mod.equals("SC") || mod.equals("OT")) return "screen capture";
         if (mod.equals("XC") || mod.equals("ES") || mod.equals("GM") || mod.equals("DOC")) return "photograph or document";
         return null;
@@ -214,7 +214,8 @@ public final class Anonymizer {
     public static String burnedInQuestion(int risky, int total, String summary) {
         return risky + " of " + total + " images may show patient details drawn into the picture (" + summary + "). "
                 + "Anonymization removes the details stored in the files and blacks out the area around the scan on uncompressed "
-                + "ultrasound images, but it can't find text elsewhere in the pixels.";
+                + "ultrasound images, but it can't find text elsewhere in the pixels."
+                + (summary != null && summary.contains("document") ? " Documents are copied as they are, with any names or dates written inside them." : "");
     }
 
     // ---------------- ZIP export ----------------
@@ -237,7 +238,7 @@ public final class Anonymizer {
             for (File f : files) {
                 i++;
                 byte[] data;
-                try { data = s.apply(Library.readFile(f)); } catch (Exception e) { continue; }
+                try { data = s.apply(Library.readFile(f)); } catch (Exception | StackOverflowError | OutOfMemoryError e) { continue; }
                 String name = String.format(Locale.ROOT, "IMG%05d.dcm", ++n);
                 if (aes) az.put(name, data);
                 else { z.putNextEntry(new ZipEntry(name)); z.write(data); z.closeEntry(); }
@@ -366,6 +367,9 @@ public final class Anonymizer {
             String v = e.length > 0 && e.length <= 1024 && ds.printable(e) ? Dicom.trim(new String(ds.buf, e.offset, e.length, Dicom.LATIN1)) : "";
             if (uidList(v)) vr = "UI";
             else if (v.matches("(18|19|20|21)\\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])")) vr = "DA";
+            // anything else not even the full PS3.6 dictionary knows can't be judged safe (a date with a time, a
+            // name, free text), so it is left out rather than copied
+            else return;
         }
         switch (vr) {
             case "PN": { Node n = new Node(tag, vr); n.val = new byte[0]; out.add(n); return; }

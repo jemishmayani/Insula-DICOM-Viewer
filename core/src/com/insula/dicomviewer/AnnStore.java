@@ -72,7 +72,7 @@ final class AnnStore {
                     FileOutputStream fo = new FileOutputStream(tmp);
                     fo.write(json.getBytes("UTF-8"));
                     fo.close();
-                    tmp.renameTo(file);
+                    FileKV.replace(tmp, file);
                 } catch (Exception ignored) { }
             }
         });
@@ -145,6 +145,12 @@ final class AnnStore {
         }
         if (save) changed();
         return added;
+    }
+
+    /** Forgets every measurement, note and key image (Delete all studies). */
+    static void clearAll() {
+        synchronized (AnnStore.class) { map.clear(); keys.clear(); }
+        changed();
     }
 
     static void removeSop(String sop) {

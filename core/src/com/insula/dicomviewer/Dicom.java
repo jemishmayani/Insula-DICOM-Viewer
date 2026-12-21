@@ -204,13 +204,15 @@ public final class Dicom {
         if (ts.equals(TS_DEFLATED)) {
             Inflater inf = new Inflater(true);
             inf.setInput(data, pos, data.length - pos);
-            ByteArrayOutputStream bo = new ByteArrayOutputStream(data.length * 3);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream((int) Math.min(64L << 20, data.length * 3L));
             bo.write(data, 0, pos);
             byte[] tmp = new byte[65536];
             while (!inf.finished()) {
                 int n = inf.inflate(tmp);
                 if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break;
                 bo.write(tmp, 0, n);
+                // a few kilobytes of deflated zeros can claim gigabytes: stop before running out of memory
+                if (bo.size() > MAX_INFLATED) { inf.end(); throw new IllegalArgumentException("This deflated file expands to more than " + (MAX_INFLATED >> 20) + " MB."); }
             }
             inf.end();
             buf = bo.toByteArray();
@@ -231,6 +233,10 @@ public final class Dicom {
         }
         return ds;
     }
+
+    static final int MAX_INFLATED = 1 << 30;
+    /** Sequences nest this deep at most; deeper (only in damaged or hostile files) is skipped, never followed. */
+    static final int MAX_DEPTH = 32;
 
     static final class Parser {
         final byte[] b; final boolean big, explicit;
@@ -253,7 +259,9 @@ public final class Dicom {
                 if (group == 0xFFFE) {
                     if (el == 0xE00D || el == 0xE0DD) return pos + 8;
                     int l = s32(pos + 4);
-                    pos += 8 + (l > 0 ? l : 0);
+                    long np = (long) pos + 8 + (l > 0 ? l : 0);
+                    if (np > end) return end;
+                    pos = (int) np;
                     continue;
                 }
                 Element e = new Element();
@@ -273,6 +281,7 @@ public final class Dicom {
                 e.vr = vr;
                 if (len == -1) {
                     e.offset = pos;
+                    if (depth >= MAX_DEPTH) return end;   // nesting this deep is damage, not data: stop here
                     if (tag == PIXEL_DATA) {
                         e.fragments = new ArrayList<>();
                         pos = parseFragments(e, pos, end);
@@ -283,10 +292,10 @@ public final class Dicom {
                     }
                     e.length = pos - e.offset;
                 } else {
-                    if (len < 0 || pos + len > end) len = Math.max(0, end - pos);
+                    if (len < 0 || (long) pos + len > end) len = Math.max(0, end - pos);
                     e.offset = pos;
                     e.length = len;
-                    if (vr.equals("SQ") && depth < 32) {
+                    if (vr.equals("SQ") && depth < MAX_DEPTH) {
                         e.items = new ArrayList<>();
                         parseItems(e, ds, pos, pos + len, depth);
                     }
@@ -307,7 +316,7 @@ public final class Dicom {
                 item.buf = b; item.bigEndian = big; item.explicit = explicit;
                 item.root = parent.root != null ? parent.root : parent;
                 if (len == -1) pos = parse(item, pos, end, false, depth + 1);
-                else { int ie = Math.min(end, pos + Math.max(0, len)); parse(item, pos, ie, false, depth + 1); pos = ie; }
+                else { int ie = (int) Math.min(end, (long) pos + Math.max(0, len)); parse(item, pos, ie, false, depth + 1); pos = ie; }
                 e.items.add(item);
             }
             return pos;
@@ -320,7 +329,7 @@ public final class Dicom {
                 if (g == 0xFFFE && el == 0xE0DD) break;
                 if (g != 0xFFFE || el != 0xE000) break;
                 if (len < 0) len = 0;
-                if (pos + len > end) len = end - pos;
+                if ((long) pos + len > end) len = end - pos;
                 e.fragments.add(new int[]{pos, len});
                 pos += len;
             }
@@ -405,6 +414,7 @@ public final class Dicom {
         }
         public static String vr(int tag) {
             String[] e = M.get(tag);
+            if (e == null) e = DicomDict.M.get(tag);
             if (e != null) return e[0];
             if ((tag & 0xFFFF) == 0) return "UL";
             int g = tag >>> 16, el = tag & 0xFFFF;
@@ -416,6 +426,7 @@ public final class Dicom {
         }
         public static String name(int tag) {
             String[] e = M.get(tag);
+            if (e == null) e = DicomDict.M.get(tag);
             if (e != null) return e[1];
             if ((tag & 0xFFFF) == 0) return "Group Length";
             if (((tag >>> 16) & 1) == 1) return "Private tag";

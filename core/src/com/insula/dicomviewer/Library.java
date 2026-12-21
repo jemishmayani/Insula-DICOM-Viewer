@@ -427,6 +427,9 @@ public final class Library {
         dir.mkdirs();
         exportDir = new File(cache, "exports");
         exportDir.mkdirs();
+        // Exports (PDFs with names, study sets, disc copies, videos) are written here before they are saved or shared.
+        // A share hands another app a link to the file for a short while; anything older is left over and removed.
+        sweepExports(10 * 60 * 1000L);
         maxCache = Runtime.getRuntime().maxMemory() / 4;
         AnnStore.init(files);
     }
@@ -699,7 +702,36 @@ public final class Library {
     public static synchronized void deleteAll() {
         for (Study st : new ArrayList<>(studies)) deleteStudy(st);
         File[] fs = dir.listFiles();
-        if (fs != null) for (File f : fs) f.delete();
+        if (fs != null) for (File f : fs) deleteTree(f);
+        // everything else that names a patient or a study: exports waiting in the cache, DICOM receive folders,
+        // the transfer history (titles carry patient names), albums, sources, saved windows and calibrations
+        sweepExports(0);
+        if (exportDir != null) { deleteTree(new File(exportDir.getParentFile(), "dimse-rx")); deleteTree(new File(exportDir.getParentFile(), "dimse-scp")); }
+        Store.forgetStudies(null);
+        AnnStore.clearAll();
+        clearCache();
+        thumbs.clear();
+    }
+
+    /** Deletes exports older than maxAgeMs (0: all of them). */
+    public static void sweepExports(long maxAgeMs) {
+        if (exportDir == null) return;
+        File[] fs = exportDir.listFiles();
+        if (fs == null) return;
+        long now = System.currentTimeMillis();
+        for (File f : fs) if (maxAgeMs <= 0 || now - f.lastModified() > maxAgeMs) deleteTree(f);
+    }
+
+    /** Deletes a file, or a folder and everything in it (never following links out of it). */
+    public static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        try {
+            if (f.isDirectory() && f.getCanonicalPath().equals(f.getAbsolutePath())) {
+                File[] k = f.listFiles();
+                if (k != null) for (File c : k) deleteTree(c);
+            }
+        } catch (java.io.IOException ignored) { }
+        f.delete();
     }
 
     // ---- Frame cache ----

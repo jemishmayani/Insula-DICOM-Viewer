@@ -95,11 +95,15 @@ final class DeskActions {
     /** Asks where to save a finished export, copies it there, and offers to show it. */
     static void saveExport(Component parent, File made, String name) {
         File to = saveDialog(parent, "Save " + name, name);
-        if (to == null) return;
         try {
+            if (to == null) return;
             Files.copy(made.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
             DeskUi.toast(parent, "Saved " + to.getName() + ".");
         } catch (IOException e) { DeskUi.info(parent, "Couldn't save", DeskUi.friendly(e)); }
+        finally {
+            // the working copy in the cache holds patient data: it goes whether the save worked, failed or was cancelled
+            if (made != null && !made.equals(to)) Library.deleteTree(made);
+        }
     }
 
     static void saveBytes(Component parent, byte[] data, String name) {

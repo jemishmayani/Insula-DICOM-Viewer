@@ -123,6 +123,15 @@ final class Store {
 
     static void clearTransfers(Object c) { sp(c).edit().remove("transfers").apply(); }
 
+    /** For "Delete all studies": forgets every per-study record (PACS profiles and app settings stay). */
+    static synchronized void forgetStudies(Object c) {
+        sp(c).edit().remove("transfers").remove("albums").remove("sources").remove("wl").apply();
+        KV p = Platform.get().prefs("insula");
+        KV.Editor ed = p.edit();
+        for (String k : p.getAll().keySet()) if (k.startsWith("calib_")) ed.remove(k);
+        ed.apply();
+    }
+
     /** Retry specs: files to send to a PACS profile, a study to download again, files to import again. */
     static JSONObject retrySend(String profileId, List<java.io.File> files) {
         try {

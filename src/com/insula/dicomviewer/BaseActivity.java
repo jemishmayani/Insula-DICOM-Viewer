@@ -37,7 +37,8 @@ public class BaseActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (Ui.prefs(this).getBoolean("secure", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (Ui.secure(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (b != null) { String pf = b.getString("insula.pendingFile"); if (pf != null) pendingFile = new File(pf); }
         Compat.edgeToEdge(this);
         Compat.registerBack(this, new Runnable() { public void run() { if (!handleBack()) defaultBack(); } });
     }
@@ -103,13 +104,30 @@ public class BaseActivity extends Activity {
             return;
         }
         if (req == REQ_SAVE) {
-            if (res == RESULT_OK && data != null && data.getData() != null) writePending(data.getData());
+            final File f = pendingFile;
             pendingBytes = null; pendingFile = null;
+            if (res == RESULT_OK && data != null && data.getData() != null) writePending(data.getData(), f);
+            else if (f != null) Library.deleteTree(f);   // cancelled: the working copy holds patient data
         }
+    }
+
+    /** The export waiting for the picker outlives the app being closed while the picker is open. */
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (pendingFile != null) out.putString("insula.pendingFile", pendingFile.getPath());
     }
 
     /** Opens the system "save as" picker; the content is written when the user picks a location. */
     void saveAs(String name, String mime, byte[] bytes, File file) {
+        if (bytes != null && file == null) {
+            // kept as a file, not in memory, so it survives the app being closed while the picker is open
+            try {
+                file = new File(Library.exportDir, "pending-" + System.currentTimeMillis() + "-" + name.replaceAll("[^A-Za-z0-9._-]", "_"));
+                java.io.FileOutputStream fo = new java.io.FileOutputStream(file);
+                try { fo.write(bytes); } finally { fo.close(); }
+                bytes = null;
+            } catch (Exception e) { file = null; }
+        }
         pendingBytes = bytes; pendingFile = file;
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -118,22 +136,50 @@ public class BaseActivity extends Activity {
         startActivityForResult(i, REQ_SAVE);
     }
 
-    void writePending(Uri uri) {
-        try {
-            OutputStream os = getContentResolver().openOutputStream(uri);
-            if (pendingBytes != null) os.write(pendingBytes);
-            else if (pendingFile != null) {
-                InputStream in = new FileInputStream(pendingFile);
-                byte[] b = new byte[65536];
-                int n;
-                while ((n = in.read(b)) > 0) os.write(b, 0, n);
-                in.close();
-            }
-            os.close();
-            Ui.toast(this, "Saved.");
-        } catch (Exception e) {
-            Ui.toast(this, "Could not save: " + e.getMessage());
+    /**
+     * Copies the export to the picked location on a background thread (a study set can be gigabytes, and the location
+     * may be a cloud folder), then deletes the working copy. Refuses, and removes the empty file the picker made, when
+     * the export is gone: it never reports "Saved." for an empty file.
+     */
+    void writePending(final Uri uri, final File src) {
+        if (src == null || !src.isFile()) {
+            try { android.provider.DocumentsContract.deleteDocument(getContentResolver(), uri); } catch (Exception ignored) { }
+            Ui.toast(this, "Nothing was saved: the export is no longer here. Please export it again.");
+            return;
         }
+        final Ui.Busy pd = new Ui.Busy(this);
+        pd.setMessage("Saving…");
+        pd.setCancelable(false);
+        pd.show();
+        new Thread() {
+            public void run() {
+                String err = null;
+                OutputStream os = null;
+                InputStream in = null;
+                try {
+                    os = getContentResolver().openOutputStream(uri);
+                    if (os == null) throw new Exception("the location can't be written to");
+                    in = new FileInputStream(src);
+                    byte[] b = new byte[65536];
+                    int n;
+                    while ((n = in.read(b)) > 0) os.write(b, 0, n);
+                } catch (Throwable e) {
+                    err = e.getMessage() == null ? e.toString() : e.getMessage();
+                } finally {
+                    try { if (in != null) in.close(); } catch (Exception ignored) { }
+                    try { if (os != null) os.close(); } catch (Exception e) { if (err == null) err = e.getMessage(); }
+                    Library.deleteTree(src);
+                }
+                final String fe = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (isDestroyed()) return;
+                        try { pd.dismiss(); } catch (Exception ignored) { }
+                        Ui.toast(BaseActivity.this, fe == null ? "Saved." : "Could not save: " + fe);
+                    }
+                });
+            }
+        }.start();
     }
 
     void share(File f, String mime) {
@@ -200,7 +246,7 @@ public class BaseActivity extends Activity {
                 } catch (Exception e) { Ui.toast(BaseActivity.this, "Couldn't save: " + Ui.friendly(e)); }
             }
         });
-        b.show();
+        Ui.secure(b.show());
     }
 
     // ---------------- study sets ----------------

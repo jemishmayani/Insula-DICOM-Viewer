@@ -361,6 +361,8 @@ final class DeskDisc {
                 if (withViewer) {
                     File dst = new File(out, "VIEWER");
                     DeskActions.copyTree(viewer, dst, (dn, t) -> pd.setMessage("Adding the viewer " + dn + " of " + t, 70 + dn * 30 / Math.max(1, t)));
+                    // marks the copy as portable: on another computer it shows the disc without saving anything there
+                    try (FileOutputStream fo = new FileOutputStream(new File(dst, "insula-portable"))) { fo.write("Insula keeps no data on the computer when started from here.\r\n".getBytes(StandardCharsets.US_ASCII)); }
                     String exe = new File(System.getProperty("jpackage.app-path")).getName();
                     String autorun = "[autorun]\r\nopen=VIEWER\\" + exe + " DICOMDIR\r\nicon=VIEWER\\" + exe + ",0\r\nlabel=" + discName + "\r\naction=View medical images (Insula)\r\n";
                     try (FileOutputStream fo = new FileOutputStream(new File(out, "AUTORUN.INF"))) { fo.write(autorun.getBytes(StandardCharsets.US_ASCII)); }

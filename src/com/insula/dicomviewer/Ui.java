@@ -44,6 +44,12 @@ final class Ui {
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("insula", Context.MODE_PRIVATE); }
 
+    /** Closes a progress dialog without crashing when its screen has already gone (a minimised transfer). */
+    static void close(android.app.Dialog d) {
+        if (d == null) return;
+        try { if (d.isShowing()) d.dismiss(); } catch (Exception ignored) { }
+    }
+
     /** Screenshot and recents blocking: on unless turned off, because screens show patient names. */
     static boolean secure(Context c) { return prefs(c).getBoolean("secure", true); }
 
@@ -893,6 +899,8 @@ final class Ui {
             if (w == null) return;
             if (on) {
                 w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+                // not focusable either, so Back and the keyboard go to the screen behind while the bar is minimised
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
                 w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                 w.setGravity(Gravity.BOTTOM);
                 android.view.WindowManager.LayoutParams lp = w.getAttributes();
@@ -900,6 +908,7 @@ final class Ui {
                 w.setAttributes(lp);
             } else {
                 w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
                 w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                 w.setGravity(Gravity.CENTER);
                 android.view.WindowManager.LayoutParams lp = w.getAttributes();

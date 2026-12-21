@@ -91,6 +91,7 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (needsLibrary()) return;
         series = Library.series(getIntent().getStringExtra("series"));
         if (series == null) { finish(); return; }
         pd = new Ui.Busy(this);

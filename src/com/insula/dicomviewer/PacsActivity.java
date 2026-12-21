@@ -666,9 +666,9 @@ public class PacsActivity extends BaseActivity {
                         err == null && !dl.cancel, Store.retryDownload(r.p.id, r.uid, label));
                 h.post(new Runnable() {
                     public void run() {
-                        if (pd != null) pd.dismiss();
-                        if (err != null) Ui.toast(PacsActivity.this, "Download stopped: " + err + " (" + st[0] + " images saved)");
-                        else Ui.toast(PacsActivity.this, (dl.cancel ? "Cancelled. " : "") + st[0] + " images downloaded" + (st[2] > 0 ? ", " + st[2] + " already in library" : "") + " (" + speed + ").");
+                        Ui.close(pd);   // safe if this screen was closed while the download ran minimised
+                        if (err != null) Ui.toast(getApplicationContext(), "Download stopped: " + err + " (" + st[0] + " images saved)");
+                        else Ui.toast(getApplicationContext(), (dl.cancel ? "Cancelled. " : "") + st[0] + " images downloaded" + (st[2] > 0 ? ", " + st[2] + " already in library" : "") + " (" + speed + ").");
                     }
                 });
             }

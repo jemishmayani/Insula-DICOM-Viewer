@@ -473,6 +473,13 @@ public final class Library {
     /** Where the start-up index lives (next to the library folder). */
     static File indexFile() { return dir == null ? null : new File(dir.getParentFile(), "library.idx"); }
 
+    static final Object SCAN_LOCK = new Object();
+
+    /** Scans once per process, whoever asks first (the study list, or a viewer reopened after the app was closed). */
+    public static void ensureScanned(Progress p) {
+        synchronized (SCAN_LOCK) { if (!scanned) scan(p); }
+    }
+
     public static void scan(final Progress p) {
         File[] all = dir.listFiles();
         final File[] fs = all == null ? new File[0] : all;

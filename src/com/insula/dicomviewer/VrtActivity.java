@@ -86,6 +86,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (needsLibrary()) return;
         String uid = getIntent().getStringExtra(EXTRA_SERIES);
         synchronized (Library.class) { series = uid == null ? null : Library.seriesMap.get(uid); }
         if (series == null) { Ui.toast(this, "Series not found."); finish(); return; }
@@ -149,7 +150,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
 
     void makeStage() {
         if (gl != null) { stage.removeView(gl); gl = null; }
-        if (cpu != null) { stage.removeView(cpu); cpu = null; }
+        if (cpu != null) { stage.removeView(cpu); cpu.ex.shutdownNow(); cpu = null; }   // its render thread goes with it
         View v;
         if (gpu) {
             gl = new GlVrt(this, this);
@@ -175,6 +176,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     // ---------------- building the volume ----------------
     /** Builds the volume and separates tissues in the background. keepState keeps the current view settings. */
     void build(final boolean keepState) {
+        if (gone()) return;   // Back pressed while building: nothing more to start
         busyNow = true;
         showBusy("Reading the series…");
         worker.submit(new Runnable() {
@@ -200,6 +202,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
                 h.post(new Runnable() {
                     public void run() {
                         busyNow = false;
+                        if (gone()) return;   // the screen was closed while the volume was built
                         if (fe != null) {
                             showBusy(null);
                             if (tier < 2 && fe.contains("memory")) { tier++; Ui.toast(VrtActivity.this, "Retrying at " + Vol3D.TIER_NAMES[tier] + " quality."); build(keepState); return; }
@@ -334,7 +337,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     }
 
     public void onGpuFailure(String why) {
-        if (!gpu) return;
+        if (!gpu || gone()) return;
         if (tier < 2) {
             tier++;
             Ui.toast(this, "The GPU couldn't hold this volume (" + why + "). Switching to " + Vol3D.TIER_NAMES[tier] + " quality.");
@@ -351,7 +354,17 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
 
     @Override protected void onPause() { super.onPause(); if (gl != null) gl.onPause(); stopSpin(); }
     @Override protected void onResume() { super.onResume(); if (gl != null) gl.onResume(); }
-    @Override protected void onDestroy() { super.onDestroy(); worker.shutdownNow(); }
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        destroyed = true;
+        worker.shutdownNow();
+        if (cpu != null) cpu.ex.shutdownNow();
+    }
+
+    volatile boolean destroyed;
+
+    /** True once the screen is closing: posted results and retries must not open dialogs or start work then. */
+    boolean gone() { return destroyed || isFinishing() || isDestroyed(); }
 
     /** Renders with CpuVrt on a background thread; used when the phone has no OpenGL ES 3.0. */
     final class CpuStage extends View {

@@ -132,6 +132,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (needsLibrary()) return;
         study = Library.study(getIntent().getStringExtra("study"));
         String startSeries = getIntent().getStringExtra("seriesUid");
         hang = startSeries == null && b == null;
@@ -2017,47 +2018,89 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         } catch (Exception e) { Ui.toast(this, "Could not share: " + e.getMessage()); }
     }
 
+    /**
+     * Key images as a PDF. Each image is decoded on a background thread first, then drawn onto its page on the UI
+     * thread one page at a time, and the file is written in the background, so 30 compressed images don't freeze the
+     * screen (or trip Android's "not responding" dialog).
+     */
     void exportPdf() {
-        DicomView v = views[active];
+        final DicomView v = views[active];
         if (v.prov == null) return;
-        List<Integer> idx = new ArrayList<>(v.prov.keyImages());
+        final List<Integer> idx = new ArrayList<>(v.prov.keyImages());
         Collections.sort(idx);
         if (idx.isEmpty()) { idx.add(v.index); Ui.toast(this, "No key images marked, so the current image is exported. Mark key images with the pencil tools."); }
-        int keep = v.index;
-        PdfDocument doc = new PdfDocument();
-        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final int keep = v.index;
+        final PdfDocument doc = new PdfDocument();
+        final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setTextSize(10);
-        Library.Series se = activeSeries();
-        int page = 1;
-        for (int i : idx) {
-            v.setIndexNow(i);
-            Bitmap b = v.snapshot(noPhi());
-            PdfDocument.Page pg = doc.startPage(new PdfDocument.PageInfo.Builder(595, 842, page++).create());
-            Canvas c = pg.getCanvas();
-            float y = 40;
-            if (se != null) {
-                if (!noPhi()) { c.drawText(se.study.patientName + "   " + se.study.patientId + "   " + se.study.ageSex(), 36, y, tp); y += 14; }
-                c.drawText(Library.fmtDateLong(se.study.date) + "   " + se.study.desc, 36, y, tp); y += 14;
-                c.drawText(se.modality + "   " + se.label() + "   Image " + (i + 1) + " of " + v.count(), 36, y, tp); y += 14;
+        final Library.Series se = activeSeries();
+        final SliceProvider prov = v.prov;
+        final boolean hide = noPhi();
+        final Ui.Busy pd = new Ui.Busy(this);
+        pd.setMessage("Making the PDF…");
+        pd.setCancelable(false);
+        pd.show();
+        new Thread() {
+            public void run() {
+                String err = null;
+                File f = null;
+                try {
+                    for (int k = 0; k < idx.size(); k++) {
+                        final int i = idx.get(k), page = k + 1;
+                        try { prov.image(i); } catch (Throwable ignored) { }   // decoded here, so the UI step finds it ready
+                        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+                        final Throwable[] fail = new Throwable[1];
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                try {
+                                    if (isDestroyed() || v.prov != prov) throw new Exception("the viewer changed");
+                                    pd.setMessage("Making the PDF… page " + page + " of " + idx.size());
+                                    v.setIndexNow(i);
+                                    Bitmap b = v.snapshot(hide);
+                                    PdfDocument.Page pg = doc.startPage(new PdfDocument.PageInfo.Builder(595, 842, page).create());
+                                    Canvas c = pg.getCanvas();
+                                    float y = 40;
+                                    if (se != null) {
+                                        if (!hide) { c.drawText(se.study.patientName + "   " + se.study.patientId + "   " + se.study.ageSex(), 36, y, tp); y += 14; }
+                                        c.drawText(Library.fmtDateLong(se.study.date) + "   " + se.study.desc, 36, y, tp); y += 14;
+                                        c.drawText(se.modality + "   " + se.label() + "   Image " + (i + 1) + " of " + v.count(), 36, y, tp); y += 14;
+                                    }
+                                    float maxW = 523, maxH = 842 - y - 50;
+                                    float sc = Math.min(maxW / b.getWidth(), maxH / b.getHeight());
+                                    int w = (int) (b.getWidth() * sc), hh = (int) (b.getHeight() * sc);
+                                    c.drawBitmap(b, null, new Rect(36, (int) y + 8, 36 + w, (int) y + 8 + hh), new Paint(Paint.FILTER_BITMAP_FLAG));
+                                    c.drawText("Insula DICOM Viewer — not for primary diagnosis", 36, 820, tp);
+                                    doc.finishPage(pg);
+                                    b.recycle();
+                                } catch (Throwable t) { fail[0] = t; }
+                                done.countDown();
+                            }
+                        });
+                        done.await();
+                        if (fail[0] != null) throw fail[0];
+                    }
+                    f = new File(Library.exportDir, "insula_key_images_" + stamp() + ".pdf");
+                    FileOutputStream fo = new FileOutputStream(f);
+                    try { doc.writeTo(fo); } finally { fo.close(); }
+                } catch (Throwable t) {
+                    err = t instanceof OutOfMemoryError ? "not enough memory" : t.getMessage();
+                    if (f != null) Library.deleteTree(f);
+                    f = null;
+                } finally { doc.close(); }
+                final String fe = err;
+                final File ff = f;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        Ui.close(pd);
+                        if (isDestroyed()) { if (ff != null) Library.deleteTree(ff); return; }
+                        if (v.prov == prov) v.setIndexNow(keep);
+                        if (fe != null || ff == null) { Ui.toast(ViewerActivity.this, "PDF export failed: " + fe); return; }
+                        Store.log(ViewerActivity.this, "share", "Key images PDF", idx.size() + " page" + (idx.size() == 1 ? "" : "s"), true);
+                        saveOrShare(ff.getName(), "application/pdf", ff);
+                    }
+                });
             }
-            float maxW = 523, maxH = 842 - y - 50;
-            float s = Math.min(maxW / b.getWidth(), maxH / b.getHeight());
-            int w = (int) (b.getWidth() * s), hh = (int) (b.getHeight() * s);
-            c.drawBitmap(b, null, new Rect(36, (int) y + 8, 36 + w, (int) y + 8 + hh), new Paint(Paint.FILTER_BITMAP_FLAG));
-            c.drawText("Insula DICOM Viewer — not for primary diagnosis", 36, 820, tp);
-            doc.finishPage(pg);
-            b.recycle();
-        }
-        v.setIndexNow(keep);
-        try {
-            File f = new File(Library.exportDir, "insula_key_images_" + stamp() + ".pdf");
-            FileOutputStream fo = new FileOutputStream(f);
-            doc.writeTo(fo);
-            fo.close();
-            doc.close();
-            Store.log(this, "share", "Key images PDF", idx.size() + " page" + (idx.size() == 1 ? "" : "s"), true);
-            saveOrShare(f.getName(), "application/pdf", f);
-        } catch (Exception e) { Ui.toast(this, "PDF export failed: " + e.getMessage()); }
+        }.start();
     }
 
     void tags() {

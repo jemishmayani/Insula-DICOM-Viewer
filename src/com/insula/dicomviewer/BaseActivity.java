@@ -43,6 +43,27 @@ public class BaseActivity extends Activity {
         Compat.registerBack(this, new Runnable() { public void run() { if (!handleBack()) defaultBack(); } });
     }
 
+    /**
+     * When Android closes the app in the background and the user comes back to a viewer, MPR or 3D screen, the
+     * process starts again with an empty library. Rather than closing the screen, this loads the library (from its
+     * index, usually well under a second) and opens the screen again. Returns true if the caller should stop onCreate.
+     */
+    boolean needsLibrary() {
+        if (Library.scanned) return false;
+        TextView t = new TextView(this);
+        t.setText("Loading your library…");
+        t.setTextColor(0xFFBBBBBB);
+        t.setGravity(android.view.Gravity.CENTER);
+        setContentView(t);
+        new Thread() {
+            public void run() {
+                try { Library.ensureScanned(null); } catch (Throwable ignored) { }
+                runOnUiThread(new Runnable() { public void run() { if (!isDestroyed()) recreate(); } });
+            }
+        }.start();
+        return true;
+    }
+
     /** Screens override this to close panels, sheets, or modes first. Return true if Back was used. */
     protected boolean handleBack() { return false; }
 

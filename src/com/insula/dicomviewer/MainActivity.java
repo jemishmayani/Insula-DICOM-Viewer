@@ -77,7 +77,6 @@ public class MainActivity extends BaseActivity {
     List<Store.Transfer> transfers = new ArrayList<>();
     StudyAdapter studyAdapter;
     BaseAdapter albumAdapter, transferAdapter;
-    Ui.Busy pd;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -448,7 +447,7 @@ public class MainActivity extends BaseActivity {
     void scanAsync() {
         new Thread() {
             public void run() {
-                Library.scan(new Library.Progress() {
+                Library.ensureScanned(new Library.Progress() {
                     public void update(final int done, final int total, String msg) {
                         h.post(new Runnable() { public void run() { emptyView.setText("Loading library… " + done + " / " + total); } });
                     }
@@ -495,7 +494,7 @@ public class MainActivity extends BaseActivity {
 
     /** Creates the synthetic demo studies (prior and current) and opens the current one. */
     void loadDemo() {
-        pd = progress("Creating the demo study…");
+        final Ui.Busy pd = progress("Creating the demo study…");
         new Thread() {
             public void run() {
                 String err = null;
@@ -514,7 +513,7 @@ public class MainActivity extends BaseActivity {
                 final String fe = err;
                 h.post(new Runnable() {
                     public void run() {
-                        if (pd != null) { pd.dismiss(); pd = null; }
+                        Ui.close(pd); if (isDestroyed()) return;   // closed while the job ran
                         refresh();
                         if (fe != null) { Ui.toast(MainActivity.this, "Couldn't create the demo: " + fe); return; }
                         Library.Study cur = Library.study(DemoStudy.studyUid(1));
@@ -578,7 +577,7 @@ public class MainActivity extends BaseActivity {
     }
 
     void importUris(final List<Uri> given, final Uri tree) {
-        pd = progress(tree != null ? "Scanning folder…" : "Importing…");
+        final Ui.Busy pd = progress(tree != null ? "Scanning folder…" : "Importing…");
         pd.allowMinimise();
         new Thread() {
             public void run() {
@@ -606,7 +605,7 @@ public class MainActivity extends BaseActivity {
                 Store.log(MainActivity.this, tree != null ? "folder" : "file", name, summary(st), st[0] > 0 || st[2] > 0);
                 h.post(new Runnable() {
                     public void run() {
-                        if (pd != null) { pd.dismiss(); pd = null; }
+                        Ui.close(pd); if (isDestroyed()) return;   // closed while the job ran
                         refresh();
                         Ui.toast(MainActivity.this, summary(st) + "." + extra);
                     }
@@ -647,7 +646,7 @@ public class MainActivity extends BaseActivity {
     }
 
     void download(final String url) {
-        pd = progress("Connecting…");
+        final Ui.Busy pd = progress("Connecting…");
         new Thread() {
             public void run() {
                 final int[] st = new int[3];
@@ -681,7 +680,7 @@ public class MainActivity extends BaseActivity {
                 Store.log(MainActivity.this, "download", "Download from " + host, fe != null ? "Failed: " + fe : summary(st), fe == null && st[0] + st[2] > 0);
                 h.post(new Runnable() {
                     public void run() {
-                        if (pd != null) { pd.dismiss(); pd = null; }
+                        Ui.close(pd); if (isDestroyed()) return;   // closed while the job ran
                         refresh();
                         if (fe != null) Ui.toast(MainActivity.this, "Download failed: " + fe);
                         else if (st[0] + st[2] == 0) Ui.toast(MainActivity.this, "The link didn't contain DICOM files. Check that it points to a DICOM file or a ZIP, not a web page.");
@@ -718,7 +717,7 @@ public class MainActivity extends BaseActivity {
      * a CD on a computer: other viewers and PACS read it directly once unzipped. Images are not anonymized.
      */
     void exportDisc(final Library.Study s) {
-        pd = progress("Preparing the disc files…");
+        final Ui.Busy pd = progress("Preparing the disc files…");
         new Thread() {
             public void run() {
                 String err = null;
@@ -741,7 +740,7 @@ public class MainActivity extends BaseActivity {
                 final File fz = zip;
                 h.post(new Runnable() {
                     public void run() {
-                        if (pd != null) { pd.dismiss(); pd = null; }
+                        Ui.close(pd); if (isDestroyed()) return;   // closed while the job ran
                         if (fe != null) { Ui.toast(MainActivity.this, fe); return; }
                         share(fz, "application/zip");
                     }
@@ -954,7 +953,9 @@ public class MainActivity extends BaseActivity {
                 Store.log(a, "server", "Sent " + what + " to " + prof.name, detail, ok, ok ? null : Store.retrySend(prof.id, r.failedFiles));
                 a.ui.post(new Runnable() {
                     public void run() {
-                        pd.dismiss();
+                        Ui.close(pd);
+                        // the screen that started the send may have been closed while it ran minimised
+                        if (a.isDestroyed() || a.isFinishing()) { Ui.toast(a.getApplicationContext(), ok ? r.sent + " images sent to " + prof.name + "." : "Some images weren't sent to " + prof.name + ". Retry them from Transfers."); return; }
                         if (a instanceof MainActivity) ((MainActivity) a).refresh();
                         if (ok) Ui.toast(a, r.sent + " images sent to " + prof.name + ".");
                         else new AlertDialog.Builder(a).setTitle(ctl.cancel ? "Sending stopped" : "Some images weren't sent").setMessage(detail + (r.failedFiles.isEmpty() ? "" : "\n\nRetry them from Transfers.")).setPositiveButton("OK", null).show();
@@ -1010,7 +1011,7 @@ public class MainActivity extends BaseActivity {
     }
 
     void runAnon(final List<File> files, final char[] pw) {
-        pd = progress("Anonymizing…");
+        final Ui.Busy pd = progress("Anonymizing…");
         new Thread() {
             public void run() {
                 final boolean[] warn = {false};
@@ -1023,7 +1024,7 @@ public class MainActivity extends BaseActivity {
                 Store.log(MainActivity.this, "share", "Anonymized export", fe == null ? fn + " images, " + Library.fmtSize(out.length()) : "Failed: " + fe, fe == null && fn > 0);
                 h.post(new Runnable() {
                     public void run() {
-                        if (pd != null) { pd.dismiss(); pd = null; }
+                        Ui.close(pd); if (isDestroyed()) return;   // closed while the job ran
                         if (fe != null || fn == 0) { Ui.toast(MainActivity.this, "Export failed" + (fe != null ? ": " + fe : ".")); return; }
                         if (warn[0]) Ui.notice(MainActivity.this, Notices.BURNED_IN, null, null);
                         saveOrShare(out.getName(), "application/zip", out);

@@ -436,7 +436,7 @@ final class Volume {
                 }
             });
         }
-        try { POOL.invokeAll(jobs); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+        try { POOL.invokeAll(jobs); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw new Exception("Stopped."); }
         if (failure[0] != null) throw new Exception(failure[0]);
         double wc = wcw[0], ww = wcw[1];
         String units = unitsOut[0];

@@ -116,7 +116,13 @@ final class Store {
             o.put("k", kind); o.put("t", title); o.put("d", detail); o.put("time", System.currentTimeMillis()); o.put("ok", ok);
             if (retry != null && !ok) o.put("r", retry.toString());
             n.put(o);
-            for (int i = 0; i < a.length() && i < 99; i++) n.put(a.get(i));
+            for (int i = 0; i < a.length() && i < 99; i++) {
+                // only the 10 newest failures keep their Retry list (up to 5,000 file paths each): the log is one
+                // setting read and rewritten on every transfer, and must stay small
+                JSONObject e = a.optJSONObject(i);
+                if (e != null && i >= 9) e.remove("r");
+                n.put(e != null ? e : a.get(i));
+            }
             sp(c).edit().putString("transfers", n.toString()).apply();
         } catch (Exception ignored) { }
     }

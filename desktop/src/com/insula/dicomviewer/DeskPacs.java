@@ -165,6 +165,7 @@ final class DeskPacs extends JFrame {
 
     void editProfile(Store.Profile existing) {
         Store.Profile p = existing == null ? new Store.Profile() : existing.copy();
+        final String openedSecret = p.secret;
         JPanel l = DeskUi.col();
         JTextField nm = DeskUi.field("Profile name, e.g. City Hospital"), inst = DeskUi.field("Institution (optional)"),
                 url = DeskUi.field("https://pacs.example.org/dicom-web"), user = DeskUi.field("Username"),
@@ -345,6 +346,7 @@ final class DeskPacs extends JFrame {
                 p.oauthIssuer = issuer.getText().trim(); p.oauthClient = client.getText().trim(); p.oauthScope = scope.getText().trim();
                 if (a.equals("oauth")) {
                     if (!signedFor[0].equals(p.oauthIssuer + "\n" + p.oauthClient)) { p.secret = ""; p.user = ""; }
+                    else p.secret = OAuth.tokenToSave(p, openedSecret);
                 } else {
                     p.user = a.equals("basic") ? user.getText().trim() : "";
                     p.secret = a.equals("none") ? "" : new String(secret.getPassword());

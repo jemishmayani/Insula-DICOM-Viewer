@@ -240,6 +240,7 @@ public class PacsActivity extends BaseActivity {
 
     void editProfile(final Store.Profile existing) {
         final Store.Profile p = existing == null ? new Store.Profile() : existing.copy();
+        final String openedSecret = p.secret;
         LinearLayout l = Ui.col(this);
         int pad = Ui.dp(this, 20);
         l.setPadding(pad, pad / 2, pad, 0);
@@ -297,6 +298,7 @@ public class PacsActivity extends BaseActivity {
                     public void run() {
                         try {
                             final OAuth.Flow f = OAuth.begin(t, OAuth.ANDROID_REDIRECT);
+                            OAuth.persistPending(f);
                             h.post(new Runnable() {
                                 public void run() {
                                     signReturn = new SignReturn() {
@@ -307,6 +309,7 @@ public class PacsActivity extends BaseActivity {
                                                 public void run() {
                                                     try {
                                                         final String who = OAuth.finish(f, redirect);
+                                                        OAuth.clearPending();
                                                         h.post(new Runnable() {
                                                             public void run() {
                                                                 p.secret = t.secret; p.user = who;
@@ -478,6 +481,7 @@ public class PacsActivity extends BaseActivity {
                 p.oauthIssuer = issuer.getText().toString().trim(); p.oauthClient = client.getText().toString().trim(); p.oauthScope = scope.getText().toString().trim();
                 if (a.equals("oauth")) {
                     if (!signedFor[0].equals(p.oauthIssuer + "\n" + p.oauthClient)) { p.secret = ""; p.user = ""; }
+                    else p.secret = OAuth.tokenToSave(p, openedSecret);
                 } else {
                     p.user = a.equals("basic") ? user.getText().toString().trim() : "";
                     p.secret = a.equals("none") ? "" : secret.getText().toString();
@@ -533,8 +537,18 @@ public class PacsActivity extends BaseActivity {
     void takeSignIn() {
         String d = OAuth.takeDelivered();
         if (d == null) return;
-        if (signReturn != null) signReturn.got(d);
-        else Ui.toast(this, "The sign-in was interrupted. Open the profile and tap Sign in again.");
+        if (signReturn != null) { signReturn.got(d); return; }
+        // the app was closed while the browser was open: finish from what was kept, then save to the profile
+        final String redirect = d;
+        new Thread() {
+            public void run() {
+                String msg;
+                try { msg = "Signed in to " + OAuth.resume(redirect) + "."; }
+                catch (Exception e) { msg = String.valueOf(e.getMessage()); }
+                final String fm = msg;
+                h.post(new Runnable() { public void run() { if (!isDestroyed()) { Ui.toast(PacsActivity.this, fm); updateProfileCard(); } } });
+            }
+        }.start();
     }
 
     TextView label(String s) {

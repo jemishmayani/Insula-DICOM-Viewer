@@ -130,6 +130,40 @@ final class OAuth {
 
     static synchronized void deliver(String uri) { delivered = uri; }
 
+    /**
+     * Keeps what's needed to finish the phone's sign-in (profile, PKCE verifier, state) in the app's private
+     * settings for 15 minutes: Android often closes the app while the user signs in, with two-factor, in the browser.
+     */
+    static void persistPending(Flow f) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("id", f.p.id); o.put("iss", f.p.oauthIssuer); o.put("cli", f.p.oauthClient); o.put("scope", f.p.oauthScope);
+            o.put("verifier", f.verifier); o.put("state", f.state); o.put("redirect", f.redirect); o.put("t", System.currentTimeMillis());
+            Platform.get().prefs("insula").edit().putString("oauth_pending", o.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    static void clearPending() { Platform.get().prefs("insula").edit().remove("oauth_pending").apply(); }
+
+    /** Finishes a sign-in whose screen was closed meanwhile, for a saved profile. Returns the profile's name. */
+    static String resume(String redirect) throws Exception {
+        String js = Platform.get().prefs("insula").getString("oauth_pending", "");
+        clearPending();
+        if (js.isEmpty()) throw new Exception("The sign-in was interrupted. Open the profile and tap Sign in again.");
+        JSONObject o = new JSONObject(js);
+        if (System.currentTimeMillis() - o.optLong("t") > 15 * 60 * 1000L) throw new Exception("The sign-in took too long. Open the profile and tap Sign in again.");
+        Store.Profile stored = Store.profile(null, o.optString("id"));
+        if (stored == null) throw new Exception("The app was closed before this profile was saved. Open it, save it, then tap Sign in again.");
+        Flow f = new Flow();
+        f.p = stored.copy();
+        f.p.auth = "oauth"; f.p.oauthIssuer = o.optString("iss"); f.p.oauthClient = o.optString("cli"); f.p.oauthScope = o.optString("scope");
+        f.cfg = discover(f.p);
+        f.verifier = o.optString("verifier"); f.state = o.optString("state"); f.redirect = o.optString("redirect");
+        finish(f, redirect);
+        Store.updateProfile(null, f.p);
+        return f.p.name;
+    }
+
     static synchronized String takeDelivered() { String d = delivered; delivered = null; return d; }
 
     /**
@@ -224,9 +258,24 @@ final class OAuth {
         if (s != null) synchronized (s) { s.access = null; }
     }
 
+    /** Signs out now: the session, the editor's copy and the stored refresh token (not only after Save). */
     static void signOut(Store.Profile p) {
         synchronized (sessions) { sessions.remove(key(p)); }
         p.secret = ""; p.user = "";
+        clearStored(p);
+    }
+
+    /**
+     * The refresh token to save from a profile editor. Servers that rotate tokens replace the stored one while the
+     * editor is open (each renewal saves the new token); writing back the copy the editor opened with would replay an
+     * old token, which servers with reuse detection answer by revoking the whole sign-in. So unless the editor itself
+     * signed in again, the stored token wins.
+     */
+    static String tokenToSave(Store.Profile edited, String openedWith) {
+        if (!edited.secret.equals(openedWith)) return edited.secret;   // signed in again in this editor
+        try { Store.Profile stored = Store.profile(null, edited.id); if (stored != null && "oauth".equals(stored.auth)) return stored.secret; }
+        catch (Exception ignored) { }
+        return edited.secret;
     }
 
     static void clearStored(Store.Profile p) {

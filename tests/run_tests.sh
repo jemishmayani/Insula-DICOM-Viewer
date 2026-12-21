@@ -118,6 +118,11 @@ index() {
 }
 step "Start-up index: same images as reading every file, changed files re-read" index
 step "Study types, presets, measurements, quality" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmartToolsTest
+audit_fixes() {
+  local cs; cs=$(python3 -c "import pydicom.data,os;print(os.path.dirname(pydicom.data.get_charset_files('chrH31.dcm')[0]))" 2>/dev/null)
+  $JAVA -Xmx2g -Dwork="$WORK/audit" -Dcharsets="$cs" -cp "$CP" com.insula.dicomviewer.AuditFixesTest
+}
+step "Safety limits, measurement scales, spine labels, character sets, PET timing" audit_fixes
 step "Update checker (version compare, release parsing, download verification)" $JAVA -cp "$CP" com.insula.dicomviewer.UpdateCheckTest
 step "PACS: two institutions, password and token" with_server $T/python/mock_two_hospitals.py com.insula.dicomviewer.PacsProfilesTest
 step "PACS: HTTP 406 recovery and path discovery" with_server $T/python/mock_406_portal.py com.insula.dicomviewer.Pacs406Test

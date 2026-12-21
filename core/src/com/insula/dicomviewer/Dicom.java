@@ -203,19 +203,27 @@ public final class Dicom {
         byte[] buf = data;
         if (ts.equals(TS_DEFLATED)) {
             Inflater inf = new Inflater(true);
-            inf.setInput(data, pos, data.length - pos);
-            ByteArrayOutputStream bo = new ByteArrayOutputStream((int) Math.min(64L << 20, data.length * 3L));
-            bo.write(data, 0, pos);
-            byte[] tmp = new byte[65536];
-            while (!inf.finished()) {
-                int n = inf.inflate(tmp);
-                if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break;
-                bo.write(tmp, 0, n);
-                // a few kilobytes of deflated zeros can claim gigabytes: stop before running out of memory
-                if (bo.size() > MAX_INFLATED) { inf.end(); throw new IllegalArgumentException("This deflated file expands to more than " + (MAX_INFLATED >> 20) + " MB."); }
+            long cap = maxInflated();
+            try {
+                inf.setInput(data, pos, data.length - pos);
+                ByteArrayOutputStream bo = new ByteArrayOutputStream((int) Math.min(64L << 20, data.length * 3L));
+                bo.write(data, 0, pos);
+                byte[] tmp = new byte[65536];
+                while (!inf.finished()) {
+                    int n = inf.inflate(tmp);
+                    if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break;
+                    bo.write(tmp, 0, n);
+                    // a few kilobytes of deflated zeros can claim gigabytes: stop well before running out of memory
+                    if (bo.size() > cap) throw new IllegalArgumentException("This deflated file expands to more than " + (cap >> 20) + " MB.");
+                }
+                buf = bo.toByteArray();
+            } catch (OutOfMemoryError e) {
+                throw new IllegalArgumentException("This deflated file is too large to open on this device.");
+            } catch (java.util.zip.DataFormatException e) {
+                throw new IllegalArgumentException("This deflated file is damaged.");
+            } finally {
+                inf.end();
             }
-            inf.end();
-            buf = bo.toByteArray();
             ds.deflated = true;
         }
         ds.buf = buf;
@@ -228,6 +236,8 @@ public final class Dicom {
     }
 
     static final int MAX_INFLATED = 1 << 30;
+    /** Largest inflated size allowed: 1 GB, or a quarter of the memory this process may use if that is less. */
+    static long maxInflated() { return Math.min(MAX_INFLATED, Runtime.getRuntime().maxMemory() / 4); }
     /** Sequences nest this deep at most; deeper (only in damaged or hostile files) is skipped, never followed. */
     static final int MAX_DEPTH = 32;
 

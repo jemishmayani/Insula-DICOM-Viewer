@@ -370,6 +370,38 @@ final class Volume {
         return !"US".equals(m) && !"XA".equals(m) && !"RF".equals(m) && !"CR".equals(m) && !"DX".equals(m) && !"MG".equals(m);
     }
 
+    static final java.util.Map<String, java.lang.ref.WeakReference<Volume>> SHARED = new java.util.HashMap<>();
+    static final java.util.Map<String, Object> BUILDING = new java.util.HashMap<>();
+
+    /**
+     * The series' volume, shared by every window that shows it (the viewer's MPR, the MPR window, 3D, spine labels):
+     * built once while any of them holds it, instead of once per window. Two windows asking at the same time wait for
+     * one build. Volumes are never changed after they are built, so sharing is safe.
+     */
+    static Volume shared(Library.Series series, Library.Progress prog) throws Exception {
+        String key = series.uid + "#" + series.slices().size();
+        Object lock;
+        synchronized (SHARED) {
+            java.lang.ref.WeakReference<Volume> r = SHARED.get(key);
+            Volume v = r == null ? null : r.get();
+            if (v != null) return v;
+            lock = BUILDING.get(key);
+            if (lock == null) { lock = new Object(); BUILDING.put(key, lock); }
+        }
+        synchronized (lock) {
+            synchronized (SHARED) {
+                java.lang.ref.WeakReference<Volume> r = SHARED.get(key);
+                Volume v = r == null ? null : r.get();
+                if (v != null) return v;
+            }
+            try {
+                Volume v = build(series, prog);
+                synchronized (SHARED) { SHARED.put(key, new java.lang.ref.WeakReference<>(v)); }
+                return v;
+            } finally { synchronized (SHARED) { BUILDING.remove(key); } }
+        }
+    }
+
     /** Builds a volume from a sorted series, downsampling in-plane if needed to fit memory. */
     static Volume build(Library.Series series, Library.Progress prog) throws Exception {
         List<Library.SliceRef> sl = series.slices();

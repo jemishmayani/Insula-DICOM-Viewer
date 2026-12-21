@@ -102,7 +102,7 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
             public void run() {
                 String err = null;
                 try {
-                    vol = Volume.build(series, new Library.Progress() {
+                    vol = Volume.shared(series, new Library.Progress() {
                         public void update(final int done, final int total, String msg) {
                             h.post(new Runnable() { public void run() { if (pd != null) pd.setMessage("Building volume… " + (done * 100 / Math.max(1, total)) + "%"); } });
                         }

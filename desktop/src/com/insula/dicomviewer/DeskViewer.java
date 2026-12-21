@@ -1347,7 +1347,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         DeskActions.bg(() -> {
             Volume v = null;
             String err = null;
-            try { v = Volume.build(se, (d, t, m) -> pd.setMessage("Preparing MPR: reading " + d + " of " + t + " " + (d * 100 / Math.max(1, t)) + "%")); }
+            try { v = Volume.shared(se, (d, t, m) -> pd.setMessage("Preparing MPR: reading " + d + " of " + t + " " + (d * 100 / Math.max(1, t)) + "%")); }
             catch (OutOfMemoryError oom) { err = "Not enough memory for this series."; }
             catch (Exception e) { err = e.getMessage(); }
             Volume fv = v;

@@ -185,7 +185,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
                 Vol3D v = null;
                 Seg.Params p = null;
                 try {
-                    Volume full = Volume.build(series, new Library.Progress() {
+                    Volume full = Volume.shared(series, new Library.Progress() {
                         public void update(int done, int total, String msg) { showBusy("Reading the series… " + (total > 0 ? done * 100 / total : 0) + "%"); }
                     });
                     showBusy("Preparing the 3D volume…");

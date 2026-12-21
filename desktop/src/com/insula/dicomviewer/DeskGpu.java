@@ -32,16 +32,35 @@ final class DeskGpu {
 
     static String key() { return DeskMain.version() + "|" + System.getProperty("java.home") + "|" + Runtime.version().feature(); }
 
+    /**
+     * Written while the graphics card draws 3D and removed when the 3D window closes normally. If it's still there
+     * at the next check, Insula ended while the driver was drawing (a driver crash takes the whole app with it), so
+     * the GPU is switched off until the user tests it again in Settings.
+     */
+    static File marker() { return new File(((DeskPlatform) Platform.get()).data, "gpu-in-use"); }
+
+    static void inUse(boolean on) {
+        try { if (on) marker().createNewFile(); else marker().delete(); } catch (Exception ignored) { }
+    }
+
     /** The GPU's name if the check passed (running it once if needed), else null. Call off the UI thread. */
     static String check() {
+        if (marker().exists() && DeskVrt.openCount() == 0) {
+            marker().delete();
+            DeskActions.prefs().edit().putString(PROBE, key() + "|fail:Insula closed unexpectedly while the graphics card was drawing 3D, so 3D uses the processor. Turn the GPU on again here to test it once more.").apply();
+            return null;
+        }
         String cached = DeskActions.prefs().getString(PROBE, "");
         String k = key();
+        // a passed check is redone after 30 days: graphics drivers change with system updates
+        long when = DeskActions.prefs().getLong(PROBE + "_time", 0);
+        if (cached.startsWith(k + "|ok:") && System.currentTimeMillis() - when > 30L * 24 * 3600 * 1000) cached = "";
         if (cached.startsWith(k + "|")) {
             String r = cached.substring(k.length() + 1);
             return r.startsWith("ok:") ? r.substring(3) : null;
         }
         String r = runProbe();
-        DeskActions.prefs().edit().putString(PROBE, k + "|" + r).apply();
+        DeskActions.prefs().edit().putString(PROBE, k + "|" + r).putLong(PROBE + "_time", System.currentTimeMillis()).apply();
         return r.startsWith("ok:") ? r.substring(3) : null;
     }
 

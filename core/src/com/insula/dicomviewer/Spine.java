@@ -1415,7 +1415,7 @@ final class Spine {
     static Result run(Library.Series se, final Progress p) throws Exception {
         if (!"CT".equals(se.modality)) throw new Exception("Spine and rib labels need a CT series.");
         if (se.slices().size() < 20) throw new Exception("Spine labels need a stack of at least 20 slices.");
-        Volume full = Volume.build(se, new Library.Progress() { public void update(int d, int t, String m) { if (p != null) p.update("Reading the series", t > 0 ? d * 30 / t : 0); } });
+        Volume full = Volume.shared(se, new Library.Progress() { public void update(int d, int t, String m) { if (p != null) p.update("Reading the series", t > 0 ? d * 30 / t : 0); } });
         Vol3D v = Vol3D.from(full, 2);
         full = null;
         Result r = label(v, p);

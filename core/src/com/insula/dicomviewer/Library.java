@@ -825,7 +825,14 @@ public final class Library {
     static final ExecutorService UI_DECODE = Executors.newSingleThreadExecutor(daemon("insula-decode", Thread.NORM_PRIORITY + 1));
     static final ExecutorService THUMB = Executors.newSingleThreadExecutor(daemon("insula-thumbs"));
     static volatile int gen;
-    static final Map<String, Object> thumbs = Collections.synchronizedMap(new HashMap<String, Object>());
+    /** Series thumbnails, the most recently used 300 (about 100 KB each), so scrolling a big library can't fill memory. */
+    static final Map<String, Object> thumbs = Collections.synchronizedMap(new LinkedHashMap<String, Object>(64, 0.75f, true) {
+        protected boolean removeEldestEntry(Map.Entry<String, Object> e) { return size() > 300; }
+    });
+    /** Callers waiting for a thumbnail that's being made (each is told when it's ready, not only the first). */
+    static final Map<String, List<ThumbCallback>> thumbWaiters = new HashMap<>();
+    /** Series whose thumbnail failed, and when: tried again after a minute rather than never. */
+    static final Map<String, Long> thumbFailed = Collections.synchronizedMap(new HashMap<String, Long>());
 
     /**
      * Memory budget for one large job (an MPR or 3D volume) that wants about want bytes: what is free now, at most
@@ -974,19 +981,32 @@ public final class Library {
     /** The series thumbnail as a platform image (Android Bitmap or desktop BufferedImage), or null while it's made. */
     public static Object thumbnail(final Series se, final ThumbCallback cb) {
         Object b = thumbs.get(se.uid);
-        if (b != null || thumbs.containsKey(se.uid)) return b;
-        thumbs.put(se.uid, null);
+        if (b != null) return b;
+        Long failed = thumbFailed.get(se.uid);
+        if (failed != null && System.currentTimeMillis() - failed < 60000) return null;
+        synchronized (thumbWaiters) {
+            List<ThumbCallback> w = thumbWaiters.get(se.uid);
+            if (w != null) { if (cb != null) w.add(cb); return null; }   // already being made: told when it's ready
+            w = new ArrayList<>();
+            if (cb != null) w.add(cb);
+            thumbWaiters.put(se.uid, w);
+        }
         THUMB.submit(new Runnable() {
             public void run() {
                 try {
                     List<SliceRef> sl = se.slices();
-                    if (sl.isEmpty()) return;
+                    if (sl.isEmpty()) { thumbFailed.put(se.uid, System.currentTimeMillis()); return; }
                     RawImage r = load(sl.get(sl.size() / 2));
                     int[] wh = new int[2];
                     int[] px = r.thumbPixels(160, wh);
                     thumbs.put(se.uid, Platform.get().makeImage(px, wh[0], wh[1]));
-                    cb.done();
-                } catch (Throwable ignored) { }
+                    thumbFailed.remove(se.uid);
+                } catch (Throwable t) { thumbFailed.put(se.uid, System.currentTimeMillis()); }
+                finally {
+                    List<ThumbCallback> w;
+                    synchronized (thumbWaiters) { w = thumbWaiters.remove(se.uid); }
+                    if (w != null && thumbs.get(se.uid) != null) for (ThumbCallback c : w) { try { c.done(); } catch (Throwable ignored) { } }
+                }
             }
         });
         return null;

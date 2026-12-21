@@ -243,9 +243,12 @@ final class GlDesk implements DeskGpu.Renderer {
         String version = str(VERSION);
         name = str(RENDERER).trim();
         if (name.isEmpty()) throw new IllegalStateException("The OpenGL driver did not start");
-        int major = 0;
-        try { major = Integer.parseInt(version.replaceAll("^\\D*(\\d+)\\..*$", "$1")); } catch (Exception ignored) { }
-        if (major < 3) throw new IllegalStateException("OpenGL 3.3 is needed; this driver has " + version);
+        int major = 0, minor = 0;
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\.(\\d+)").matcher(version);
+            if (m.find()) { major = Integer.parseInt(m.group(1)); minor = Integer.parseInt(m.group(2)); }
+        } catch (Exception ignored) { }
+        if (major < 3 || (major == 3 && minor < 3)) throw new IllegalStateException("OpenGL 3.3 is needed; this driver has " + version);
         MemorySegment m = arena.allocate(4);
         gl("glGetIntegerv", V_IA).invokeExact(MAX_3D, m);
         if (m.get(I, 0) < 256) throw new IllegalStateException("3D textures are too small on this GPU");
@@ -448,5 +451,7 @@ final class GlDesk implements DeskGpu.Renderer {
                 eglDpy = null;
             }
         } catch (Throwable ignored) { }
+        // the native memory and the GL libraries this window loaded go with it (they leaked with every 3D window)
+        try { arena.close(); } catch (Throwable ignored) { }
     }
 }

@@ -61,6 +61,7 @@ final class DeskVrt extends JFrame {
 
     DeskVrt(Library.Series se, String preset) {
         super("3D VRT (Beta): " + se.label());
+        OPEN.incrementAndGet();
         series = se;
         wantPreset = preset;
         setIconImages(DeskMain.icons());
@@ -121,7 +122,7 @@ final class DeskVrt extends JFrame {
         addWindowListener(new WindowAdapter() {
             public void windowClosed(WindowEvent e) {
                 spin.stop(); worker.shutdownNow();
-                renderer.submit(() -> { if (gpu != null) { gpu.close(); gpu = null; } });
+                renderer.submit(() -> { if (gpu != null) { gpu.close(); gpu = null; } if (OPEN.decrementAndGet() <= 0) DeskGpu.inUse(false); });
                 renderer.shutdown();
                 vol = null;
             }
@@ -165,7 +166,7 @@ final class DeskVrt extends JFrame {
             Vol3D v = null;
             Seg.Params p = null;
             try {
-                Volume full = Volume.build(series, (d, t, m) -> stage.busy("Reading the series… " + (t > 0 ? d * 100 / t : 0) + "%"));
+                Volume full = Volume.shared(series, (d, t, m) -> stage.busy("Reading the series… " + (t > 0 ? d * 100 / t : 0) + "%"));
                 stage.busy("Preparing the 3D volume…");
                 v = Vol3D.from(full, tier);
                 full = null;
@@ -268,6 +269,10 @@ final class DeskVrt extends JFrame {
     void redraw(boolean dragging) { stage.request(dragging); }
 
     // GPU renderer (DeskGpu): created and used only on the renderer thread; null means the processor renders.
+    /** 3D windows open now (the GPU crash marker is cleared when the last one closes). */
+    static final java.util.concurrent.atomic.AtomicInteger OPEN = new java.util.concurrent.atomic.AtomicInteger();
+    static int openCount() { return OPEN.get(); }
+
     volatile DeskGpu.Renderer gpu;
     volatile String gpuName;
     boolean gpuTried;
@@ -276,7 +281,7 @@ final class DeskVrt extends JFrame {
         if (!gpuTried) {
             gpuTried = true;
             if (DeskGpu.wanted() && DeskGpu.check() != null) {
-                try { gpu = DeskGpu.create(); gpuName = gpu.name(); }
+                try { gpu = DeskGpu.create(); gpuName = gpu.name(); DeskGpu.inUse(true); }
                 catch (Throwable t) { gpu = null; DeskActions.ui(() -> DeskUi.toast(this, "The graphics card couldn't start, so 3D uses the processor.")); }
             }
         }

@@ -167,12 +167,19 @@ final class DeskScale {
         try {
             Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
             StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = r.readLine()) != null && sb.length() < 200000) sb.append(line).append('\n');
-            }
+            // read on another thread, so a command that hangs (a stuck desktop service) can't hold up start-up:
+            // the 1.5 s limit counts from the start, not from when its output ends
+            Thread reader = new Thread(() -> {
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null && sb.length() < 200000) synchronized (sb) { sb.append(line).append('\n'); }
+                } catch (Exception ignored) { }
+            }, "insula-scale-probe");
+            reader.setDaemon(true);
+            reader.start();
             if (!p.waitFor(1500, TimeUnit.MILLISECONDS)) { p.destroyForcibly(); return null; }
-            return p.exitValue() == 0 ? sb.toString() : null;
+            reader.join(300);
+            synchronized (sb) { return p.exitValue() == 0 ? sb.toString() : null; }
         } catch (Exception e) { return null; }
     }
 }

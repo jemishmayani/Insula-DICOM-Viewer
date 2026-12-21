@@ -2285,7 +2285,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 String err = null;
                 try {
                     mprVol = null; mprVolSeries = null;
-                    v = Volume.build(se, new Library.Progress() {
+                    v = Volume.shared(se, new Library.Progress() {
                         public void update(final int done, final int total, String msg) {
                             h.post(new Runnable() { public void run() { b.setMessage("Preparing MPR: reading " + done + " of " + total + "  " + (done * 100 / Math.max(1, total)) + "%"); } });
                         }

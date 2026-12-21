@@ -67,7 +67,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         DeskActions.bg(() -> {
             Volume v = null;
             String err = null;
-            try { v = Volume.build(se, (d, t, m) -> pd.setMessage("Building volume… " + (d * 100 / Math.max(1, t)) + "%")); }
+            try { v = Volume.shared(se, (d, t, m) -> pd.setMessage("Building volume… " + (d * 100 / Math.max(1, t)) + "%")); }
             catch (OutOfMemoryError e) { Library.clearCache(); err = "Not enough memory to build this volume. Close other windows, or start Insula with more memory."; }
             catch (Exception e) { err = DeskUi.friendly(e); }
             Volume fv = v;

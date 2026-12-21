@@ -28,8 +28,9 @@ rm -rf gen obj out && mkdir -p gen obj out
 MANIFEST=AndroidManifest.xml
 SUFFIX=""
 if [ "${1:-}" = "--play" ]; then
-  grep -v 'REQUEST_INSTALL_PACKAGES' AndroidManifest.xml > out/AndroidManifest-play.xml
-  MANIFEST=out/AndroidManifest-play.xml
+  mkdir -p out/play   # aapt wants the file to be called AndroidManifest.xml
+  grep -v 'REQUEST_INSTALL_PACKAGES' AndroidManifest.xml > out/play/AndroidManifest.xml
+  MANIFEST=out/play/AndroidManifest.xml
   SUFFIX="-play"
 fi
 cp CHANGELOG.md res/raw/changelog.md   # for "What's new" after an update (generated; not in git)

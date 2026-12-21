@@ -71,9 +71,11 @@ public final class Library {
             i.sopUid = ds.str(0x00080018);
             i.sopClass = ds.str(0x00080016);
             i.studyUid = ds.str(0x0020000D);
-            if (i.studyUid.isEmpty()) i.studyUid = "unknown-study";
+            // Files without a Study or Series UID (some screen captures and scans) are grouped by patient, date and
+            // series number: one shared "unknown" study would put two patients' files under the first one's name.
+            if (i.studyUid.isEmpty()) i.studyUid = "unknown-study." + Integer.toHexString((ds.str(0x00100020) + "|" + ds.str(0x00100010) + "|" + ds.str(0x00080020)).hashCode());
             i.seriesUid = ds.str(0x0020000E);
-            if (i.seriesUid.isEmpty()) i.seriesUid = i.studyUid + ".unknown-series";
+            if (i.seriesUid.isEmpty()) i.seriesUid = i.studyUid + ".unknown-series." + ds.str(0x00200011) + "." + ds.str(0x00080060);
             i.frameOfRef = ds.getString(0x00200052);
             i.patientName = pn(ds.str(0x00100010));
             i.patientId = ds.str(0x00100020);
@@ -170,15 +172,21 @@ public final class Library {
     static void usRegion(Dicom.DataSet ds, Geo g) {
         Dicom.Element e = ds.get(0x00186011);
         if (e == null || e.items == null) return;
-        double best = 0;
+        double best = 0, sx0 = 0, sy0 = 0;
+        boolean differ = false;
         for (Dicom.DataSet r : e.items) {
             int ux = r.getInt(0x00186024, 0), uy = r.getInt(0x00186026, 0), fmt = r.getInt(0x00186012, 1);
             if (ux != 3 || uy != 3 || (fmt != 1 && fmt != 0)) continue;   // 3 = cm; 1 = 2D tissue
             double dx = r.getDouble(0x0018602C, 0), dy = r.getDouble(0x0018602E, 0);
             if (!(dx > 0) || !(dy > 0)) continue;
+            if (sx0 == 0) { sx0 = dx; sy0 = dy; }
+            else if (Math.abs(dx - sx0) > 0.01 * sx0 || Math.abs(dy - sy0) > 0.01 * sy0) differ = true;
             double area = (double) (r.getInt(0x0018601C, 0) - r.getInt(0x00186018, 0)) * (r.getInt(0x0018601E, 0) - r.getInt(0x0018601A, 0));
             if (area > best || best == 0) { best = Math.max(area, 1); g.colSp = dx * 10; g.rowSp = dy * 10; g.calib = "ultrasound region"; }
         }
+        // Two panes at different depths have different scales, and one scale for the whole image would measure the
+        // other pane wrongly: such images measure in pixels (or with your calibration) instead.
+        if (differ) { g.colSp = 0; g.rowSp = 0; g.calib = null; }
     }
 
     /** Pixel size you set by measuring something of known length (mm per pixel), per series; 0 = none. */
@@ -300,8 +308,17 @@ public final class Library {
             };
             if (geo) {
                 final double[] n = cross(o0);
+                // slices at the same position (several phases or echoes kept together) are ordered by acquisition time
+                // and then instance number, the same way every time, not by whichever import thread came first
                 Collections.sort(l, new Comparator<SliceRef>() {
-                    public int compare(SliceRef a, SliceRef b) { return Double.compare(dot(a.geo().pos, n), dot(b.geo().pos, n)); }
+                    public int compare(SliceRef a, SliceRef b) {
+                        int c = Double.compare(Math.round(dot(a.geo().pos, n) * 1000) / 1000.0, Math.round(dot(b.geo().pos, n) * 1000) / 1000.0);
+                        if (c != 0) return c;
+                        double ta = a.info.acqTime, tb = b.info.acqTime;
+                        if (!Double.isNaN(ta) && !Double.isNaN(tb) && ta != tb) return Double.compare(ta, tb);
+                        c = Integer.compare(a.info.instanceNumber, b.info.instanceNumber);
+                        return c != 0 ? c : Integer.compare(a.frame, b.frame);
+                    }
                 });
                 // Keep acquisition direction: if the lowest-instance slice sits at the far end, reverse.
                 SliceRef firstAcq = Collections.min(l, byInstance);
@@ -365,8 +382,12 @@ public final class Library {
         public String displayName(boolean teacher) {
             String n = teacher ? "Teaching case" : (patientName.isEmpty() ? "No name" : patientName.toUpperCase());
             String as = ageSex();
-            return as.isEmpty() ? n : n + " " + as;
+            String w = mixedPatients ? " (files with different patient IDs)" : "";
+            return (as.isEmpty() ? n : n + " " + as) + w;
         }
+
+        /** Set when files sharing this Study UID carry different Patient IDs: a wrong-patient risk the list shows. */
+        public volatile boolean mixedPatients;
 
         public Series firstImageSeries() {
             for (Series s : series) if (!s.slices().isEmpty()) return s;
@@ -539,6 +560,7 @@ public final class Library {
         bySop.put(info.sopUid, info);
         Study st = studyMap.get(info.studyUid);
         if (st == null) { st = new Study(info); studyMap.put(st.uid, st); studies.add(st); }
+        else if (!st.patientId.trim().equalsIgnoreCase(info.patientId.trim())) st.mixedPatients = true;
         Series se = seriesMap.get(info.seriesUid);
         if (se == null) {
             se = new Series(info, st);

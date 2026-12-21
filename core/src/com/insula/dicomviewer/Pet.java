@@ -27,8 +27,13 @@ final class Pet {
         String corr = ds.str(0x00541102).trim().toUpperCase(java.util.Locale.ROOT);
         double decay = 1;
         if (corr.isEmpty() || corr.equals("START")) {
-            double inj = seconds(rp.str(0x00181078), rp.str(0x00181072));
-            double start = seconds(ds.str(0x00080021) + ds.str(0x00080031), ds.str(0x00080031));
+            // Compare like with like: full date-times only when both have one, otherwise times of day. Most files
+            // give the injection as a time only, and comparing that with the series' date and time gave no SUV at all.
+            String injDT = rp.str(0x00181078).trim(), injT = rp.str(0x00181072).trim();
+            String stDT = (ds.str(0x00080021) + ds.str(0x00080031)).trim(), stT = ds.str(0x00080031).trim();
+            boolean dates = hasDate(injDT) && hasDate(stDT);
+            double inj = dates ? seconds(injDT, injT) : seconds("", injT.isEmpty() && injDT.length() > 8 ? injDT.substring(8) : injT);
+            double start = dates ? seconds(stDT, stT) : seconds("", stT);
             if (Double.isNaN(inj) || Double.isNaN(start)) return 0;
             double dt = start - inj;
             if (dt < -12 * 3600) dt += 24 * 3600;   // injection the evening before a scan after midnight (times only)
@@ -37,6 +42,8 @@ final class Pet {
         } else if (!corr.equals("ADMIN")) return 0;
         return kg * 1000 / (dose * decay);
     }
+
+    static boolean hasDate(String dt) { return dt != null && dt.length() >= 14 && dt.substring(0, 8).matches("\\d{8}"); }
 
     /** Seconds from a DICOM DateTime (YYYYMMDDHHMMSS.F), or from a Time (HHMMSS.F) when the date is missing; NaN if neither. */
     static double seconds(String dateTime, String time) {

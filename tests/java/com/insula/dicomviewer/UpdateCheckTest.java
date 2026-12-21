@@ -113,6 +113,8 @@ class Verify {
     // With a pinned key: only a signed SHA256SUMS.txt counts
     java.security.KeyPair k=keys(), other=keys();
     String[] pinned={Updates.hex(k.getPublic().getEncoded())};
+    String plain=sums;
+    sums="# Insula version 1.6.0\n"+plain;   // signed lists name their version
 
     net=new Fake().put(APK,BODY).put("SHA256SUMS.txt",sums).put("SHA256SUMS.txt.sig",sign(k,sums.getBytes()));
     e=get(release(net,APK,"SHA256SUMS.txt","SHA256SUMS.txt.sig"),net,pinned,to);
@@ -131,7 +133,7 @@ class Verify {
     e=get(release(net,APK,"SHA256SUMS.txt","SHA256SUMS.txt.sig"),net,pinned,to);
     check("signed with a key that isn't pinned: refused", e!=null && e.contains("didn't check out"));
 
-    String bad=BAD+"  "+APK+"\n";
+    String bad="# Insula version 1.6.0\n"+BAD+"  "+APK+"\n";
     net=new Fake().put(APK,BODY).put("SHA256SUMS.txt",bad).put("SHA256SUMS.txt.sig",sign(k,bad.getBytes()));
     e=get(release(net,APK,"SHA256SUMS.txt","SHA256SUMS.txt.sig"),net,pinned,to);
     check("validly signed list, but the file doesn't match it: refused", e!=null && e.contains("doesn't match"));
@@ -141,8 +143,18 @@ class Verify {
     e=get(release(net,APK,"SHA256SUMS.txt","SHA256SUMS.txt.sig"),net,rotated,to);
     check("any one of several pinned keys may sign (key rotation)", e==null);
 
-    check("signature made by openssl verifies", Updates.verify(sums.getBytes(), Updates.unhex(OPENSSL_SIG), new String[]{OPENSSL_PUB}));
-    check("openssl signature rejects a changed list", !Updates.verify(bad.getBytes(), Updates.unhex(OPENSSL_SIG), new String[]{OPENSSL_PUB}));
+    String unversioned=plain;
+    net=new Fake().put(APK,BODY).put("SHA256SUMS.txt",unversioned).put("SHA256SUMS.txt.sig",sign(k,unversioned.getBytes()));
+    e=get(release(net,APK,"SHA256SUMS.txt","SHA256SUMS.txt.sig"),net,pinned,to);
+    check("signed list without its version: refused ("+e+")", e!=null && e.contains("which version"));
+
+    String older="# Insula version 1.5.0\n"+plain;
+    net=new Fake().put(APK,BODY).put("SHA256SUMS.txt",older).put("SHA256SUMS.txt.sig",sign(k,older.getBytes()));
+    e=get(release(net,APK,"SHA256SUMS.txt","SHA256SUMS.txt.sig"),net,pinned,to);
+    check("older release put up again under a newer tag: refused ("+e+")", e!=null && e.contains("for version 1.5.0"));
+
+    check("signature made by openssl verifies", Updates.verify(plain.getBytes(), Updates.unhex(OPENSSL_SIG), new String[]{OPENSSL_PUB}));
+    check("openssl signature rejects a changed list", !Updates.verify((BAD+"  "+APK+"\n").getBytes(), Updates.unhex(OPENSSL_SIG), new String[]{OPENSSL_PUB}));
 
     to.delete(); dir.delete();
     return f;

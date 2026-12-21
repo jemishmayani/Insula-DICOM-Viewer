@@ -41,6 +41,13 @@ elif ! grep -qx "$HEX" <<<"$PINNED"; then
   echo "this release. Its public key is: $HEX"
   exit 1
 fi
+# The list names its version (from the tag), so the app can refuse an older signed list put up under a newer tag.
+VER=${RELEASE_VERSION:-${GITHUB_REF_NAME:-}}
+VER=${VER#v}
+if [ -n "$VER" ] && ! grep -q '^# Insula version ' "$FILE"; then
+  { echo "# Insula version $VER"; cat "$FILE"; } > "$FILE.tmp" && mv "$FILE.tmp" "$FILE"
+fi
+grep -q '^# Insula version ' "$FILE" || { echo "No version for $FILE: set RELEASE_VERSION or run on a tag."; exit 1; }
 openssl dgst -sha256 -sign "$KEY" -out "$FILE.sig" "$FILE"
 openssl dgst -sha256 -verify "$PUB" -signature "$FILE.sig" "$FILE"
 echo "Signed $FILE with key $HEX"

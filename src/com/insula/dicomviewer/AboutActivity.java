@@ -247,7 +247,21 @@ public class AboutActivity extends BaseActivity {
     }
 
     /** Downloads the APK inside the app, then hands it to Android's installer (studies and settings are kept). */
+    /** False in the Google Play build (./build.sh --play), which may not install its own updates. */
+    boolean selfUpdate() {
+        try {
+            String[] req = getPackageManager().getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+            if (req != null) for (String q : req) if ("android.permission.REQUEST_INSTALL_PACKAGES".equals(q)) return true;
+        } catch (Exception ignored) { }
+        return false;
+    }
+
     void downloadUpdate(final Updates.Release r, final Updates.Asset apk) {
+        if (!selfUpdate()) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + getPackageName()))); }
+            catch (Exception e) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + getPackageName()))); }
+            return;
+        }
         final Updates.Cancel cancel = new Updates.Cancel();
         final Ui.Busy pd = new Ui.Busy(this);
         pd.setMessage("Downloading " + r.tag + "…");

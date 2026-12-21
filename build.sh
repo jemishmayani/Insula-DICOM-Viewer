@@ -23,9 +23,18 @@ done
 [ -f "$AJ" ] || { echo "Missing $AJ (package android-sdk-platform-23)."; exit 1; }
 
 rm -rf gen obj out && mkdir -p gen obj out
+# ./build.sh --play: the Google Play build. Play doesn't allow apps to install their own updates, so this build has no
+# REQUEST_INSTALL_PACKAGES permission and About › Check for updates opens the app's Play page instead.
+MANIFEST=AndroidManifest.xml
+SUFFIX=""
+if [ "${1:-}" = "--play" ]; then
+  grep -v 'REQUEST_INSTALL_PACKAGES' AndroidManifest.xml > out/AndroidManifest-play.xml
+  MANIFEST=out/AndroidManifest-play.xml
+  SUFFIX="-play"
+fi
 cp CHANGELOG.md res/raw/changelog.md   # for "What's new" after an update (generated; not in git)
 echo "Generating resources..."
-aapt package -f -m -J gen -M AndroidManifest.xml -S res -I "$AJ"
+aapt package -f -m -J gen -M "$MANIFEST" -S res -I "$AJ"
 
 echo "Compiling Java..."
 if ! javac -nowarn -Xlint:none -source 8 -target 8 -encoding UTF-8 -bootclasspath "$AJ" -d obj \
@@ -38,7 +47,7 @@ echo "Converting to DEX..."
 dalvik-exchange --dex --min-sdk-version=24 --output=out/classes.dex obj
 
 echo "Packaging..."
-aapt package -f -M AndroidManifest.xml -S res -I "$AJ" -F out/unaligned.apk -0 arsc
+aapt package -f -M "$MANIFEST" -S res -I "$AJ" -F out/unaligned.apk -0 arsc
 (cd out && aapt add unaligned.apk classes.dex >/dev/null)
 zipalign -f -p 4 out/unaligned.apk out/aligned.apk
 
@@ -47,7 +56,7 @@ if [ ! -f "$KS" ]; then
   keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias "$ALIAS" \
           -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Insula DICOM Viewer (debug)" 2>/dev/null
 fi
-APK="out/InsulaDICOMViewer-v$VERSION.apk"
+APK="out/InsulaDICOMViewer-v$VERSION$SUFFIX.apk"
 apksigner sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --out "$APK" out/aligned.apk
 apksigner verify "$APK"
 echo "BUILD OK: $APK"

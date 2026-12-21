@@ -5,7 +5,7 @@
     <!-- OpenGL ES 3.0 is used for 3D rendering when present; phones without it use the CPU renderer. -->
     <uses-feature android:glEsVersion="0x00020000" android:required="true"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- In-app updates from GitHub releases (About › Check for updates): Android still asks the user before installing. Remove for a Google Play build. -->
+    <!-- In-app updates from GitHub releases (About › Check for updates): Android still asks the user before installing. ./build.sh --play leaves it out for Google Play. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application android:name=".App" android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"

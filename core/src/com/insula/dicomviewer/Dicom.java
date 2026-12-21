@@ -222,15 +222,8 @@ public final class Dicom {
         ds.bigEndian = big;
         ds.explicit = explicit;
         new Parser(buf, big, explicit).parse(ds, pos, buf.length, false, 0);
-        String scs = ds.getString(0x00080005);
-        if (scs != null) {
-            if (scs.contains("192")) ds.cs = UTF8;
-            else if (scs.contains("GB18030") || scs.contains("GBK")) { try { ds.cs = Charset.forName("GB18030"); } catch (Exception ignored) { } }
-            else if (scs.contains("144")) { try { ds.cs = Charset.forName("ISO-8859-5"); } catch (Exception ignored) { } }
-            else if (scs.contains("127")) { try { ds.cs = Charset.forName("ISO-8859-6"); } catch (Exception ignored) { } }
-            else if (scs.contains("126")) { try { ds.cs = Charset.forName("ISO-8859-7"); } catch (Exception ignored) { } }
-            else if (scs.contains("138")) { try { ds.cs = Charset.forName("ISO-8859-8"); } catch (Exception ignored) { } }
-        }
+        Charset cs = DicomCharsets.forTerms(ds.getString(0x00080005));
+        if (cs != null) ds.cs = cs;
         return ds;
     }
 

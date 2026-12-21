@@ -131,6 +131,8 @@ final class Updates {
     static final String NO_SUMS_READ = "Insula couldn't read the release's checksum list, so it won't install this update. Check your connection and try again, or download it from the release page.";
     static final String CONFLICT = "The release's checksum lists disagree about %s, so Insula won't install it. Download it from the release page.";
     static final String NOT_SIGNED = "This release's checksum list isn't signed with Insula's release key, so Insula won't install it. If the release is only minutes old, its files may still be uploading: try again later, or download it from the release page.";
+    static final String NOT_VERSIONED = "This release's signed checksum list doesn't say which version it is for, so Insula can't tell it from an older release and won't install it. Download it from the release page.";
+    static final String WRONG_VERSION = "This release's signed checksum list is for version %s, not %s, so Insula won't install it (it may be an older release put up again). Download it from the release page, and please report this.";
     static final String BAD_SIGNATURE = "The signature on this release's checksum list didn't check out, so Insula won't install it. Download it from the release page, and please report this.";
     static final String NOT_OURS = "The update's download link doesn't point to Insula's releases on GitHub, so it wasn't downloaded.";
 
@@ -188,6 +190,11 @@ final class Updates {
             try { txt = fetch(src, sums.url); s = fetch(src, sig.url); }
             catch (Exception e) { throw new Exception(NO_SUMS_READ); }
             if (!verify(txt, s, keys)) throw new Exception(BAD_SIGNATURE);
+            // The signed list names its own version. Without that, an older, validly signed release could be put up
+            // again under a newer tag and installed in place of the current one.
+            String v = versionLine(new String(txt, "UTF-8")), tag = r.tag == null ? "" : r.tag.replaceFirst("^[vV]", "");
+            if (v == null) throw new Exception(NOT_VERSIONED);
+            if (!v.equals(tag)) throw new Exception(String.format(WRONG_VERSION, v, tag));
             String h = findSha(new String(txt, "UTF-8"), name);
             if (h == null) throw new Exception(String.format(NO_CHECKSUM, name));
             return h;
@@ -206,6 +213,15 @@ final class Updates {
         if (found != null && !unread) return found;
         if (unread) throw new Exception(NO_SUMS_READ);   // the list we couldn't read might disagree
         throw new Exception(String.format(NO_CHECKSUM, name));
+    }
+
+    /** The version in a signed list's "# Insula version X.Y.Z" line, or null. */
+    static String versionLine(String list) {
+        for (String line : list.split("\\R")) {
+            String t = line.trim();
+            if (t.startsWith("# Insula version ")) return t.substring("# Insula version ".length()).trim();
+        }
+        return null;
     }
 
     /** A checksum list (SHA256SUMS-desktop-windows-2022.txt, SHA256SUMS.txt...), not its signature. */

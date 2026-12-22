@@ -76,7 +76,7 @@ public class SpineEval {
             try {
                 Vol3D v = load(base, Integer.getInteger("spine.tier", 2));
                 vol = v;
-                params = Seg.estimate(v).summary;
+                params = Seg.estimate(v, false).summary;
                 Spine.Result r = Spine.label(v, null);
                 c.put("voxel", v.sx);
                 c.put("zRange", new JSONArray(new double[]{v.origin[2], v.origin[2] + (v.nz - 1) * v.sz}));

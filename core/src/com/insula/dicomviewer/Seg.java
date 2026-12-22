@@ -32,13 +32,22 @@ final class Seg {
         /** MR working masks from estimate(), reused by segment() while they fit the volume (not saved). */
         byte[] mrObjects, mrBrain;
         boolean mrThin;
+        /**
+         * The rules for small contrast-filled vessels and the cranium (1.22.1, for head and neck CT angiograms). The
+         * spine labels switch them off: they are tuned to colour vessels, and on VerSe scans of the trunk they changed
+         * which bone was found, and with it the vertebrae and ribs. Not saved.
+         */
+        boolean headVessels = true;
     }
 
     interface Progress { void update(String msg, int pct); }
 
     // ---------------- threshold estimation ----------------
-    static Params estimate(Vol3D v) {
+    static Params estimate(Vol3D v) { return estimate(v, true); }
+
+    static Params estimate(Vol3D v, boolean headVessels) {
         Params p = new Params();
+        p.headVessels = headVessels;
         p.ct = v.ct;
         int n = v.n(), stride = Math.max(1, n / 2_000_000);
         if (!v.ct) {
@@ -86,7 +95,7 @@ final class Seg {
         boolean contrast2 = tot2 > 0 && blood2 > soft2 + bin(60) - bin(0) && s2[blood2] > 2.5 * Math.max(1, s2[valley2]) && s2[blood2] > tot2 * 0.0004;
         if (contrast2 && !p.contrast) { p.contrast = true; p.bloodPeak = base + blood2 * 5 + 2.5; p.softPeak = base + soft2 * 5 + 2.5; }
         else if (contrast2) { p.bloodPeak = base + blood2 * 5 + 2.5; }
-        if (!p.contrast && tot2 > 0) {
+        if (headVessels && !p.contrast && tot2 > 0) {
             // Head, neck, and limb scans: the contrast-filled vessels (venous sinuses, carotids, an arterial CTA of the
             // circle of Willis) are too small a share of the scan to make a histogram peak. Look for them directly.
             double sp = base + soft2 * 5 + 2.5, bp = probeVessels(v, sp);
@@ -428,7 +437,7 @@ final class Seg {
         final byte[] L = v.labels;
         final short[] H = v.hu;
         final int nx = v.nx, ny = v.ny, nz = v.nz, n = v.n(), sxy = nx * ny;
-        if (!p.ct || !p.contrast || Double.isNaN(p.bloodPeak)) return null;   // without contrast all dense tissue is bone anyway
+        if (!p.headVessels || !p.ct || !p.contrast || Double.isNaN(p.bloodPeak)) return null;   // without contrast all dense tissue is bone anyway
         byte[] cav = new byte[n];
         // Walls: bone widened by WALL voxels along each axis in turn (a box).
         final int WALL = Math.max(2, (int) Math.round(4 / v.sx));
@@ -522,6 +531,7 @@ final class Seg {
      * fragment cut off by partial volume).
      */
     static void contrastVessels(Vol3D v, Params p, IntQueue q, IntList comp, byte[] cavity) {
+        if (cavity == null) cavity = new byte[v.n()];             // no cavity rules: nothing counts as inside one
         final byte[] L = v.labels;
         final short[] H = v.hu;
         final int nx = v.nx, ny = v.ny, nz = v.nz, n = v.n(), sxy = nx * ny;
@@ -708,7 +718,7 @@ final class Seg {
                 // The circle of Willis rings a lighter hole too, so holes inside a body cavity are skipped.
                 long holeInCav = 0;
                 for (int c = 0; c < hole.size; c++) holeInCav += cavity[off + hole.a[c]];
-                if (nearVessel || holeInCav * 2 > hole.size || hole.size * pxMm2 < 40 || hole.size * pxMm2 > CAVITY_MM2) continue;
+                if (nearVessel || holeInCav * 2 > hole.size || hole.size * pxMm2 < 40 || (p.headVessels && hole.size * pxMm2 > CAVITY_MM2)) continue;
                 for (int c = 0; c < hole.size; c++) {
                     int x = hole.a[c], i = x % nx, j = x / nx;
                     for (int dj = -2; dj <= 2; dj++) for (int di = -2; di <= 2; di++) {

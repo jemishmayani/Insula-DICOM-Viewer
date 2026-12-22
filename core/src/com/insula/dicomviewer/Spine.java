@@ -1431,7 +1431,7 @@ final class Spine {
      * contrast means nothing else in the body is that dense except calcification and oral contrast).
      */
     static Result label(Vol3D v, final Progress p) throws Exception {
-        Seg.Params prm = Seg.estimate(v);
+        Seg.Params prm = Seg.estimate(v, false);                  // without the head-vessel rules: see Params.headVessels
         Seg.segment(v, prm, new Seg.Progress() { public void update(String m, int pct) { if (p != null) p.update("Finding bone", 30 + pct * 30 / 100); } });
         Progress q = new Progress() { public void update(String m, int pct) { if (p != null) p.update(m, 60 + pct * 40 / 100); } };
         try {

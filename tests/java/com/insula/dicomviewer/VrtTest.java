@@ -434,6 +434,7 @@ public class VrtTest {
         for (int x0 = 0; x0 < a.length; x0++) v.hu[x0] = (short) Math.round(a[x0] + (a[x0] > -990 ? rnd.nextGaussian() * 15 : 0));
         Seg.Params p = Seg.estimate(v);
         check("head CTA: contrast found though the vessels are a small share of the scan", p.contrast, p.summary);
+        check("head CTA: the spine labels' bone finder leaves the head rules out", Seg.cavities(v, Seg.estimate(v, false)) == null && !Seg.estimate(v, false).headVessels, "");
         Seg.segment(v, p, null);
         long[][] cnt = new long[8][8];
         for (int x0 = 0; x0 < v.n(); x0++) cnt[f[x0]][v.labels[x0] & 0x7F]++;

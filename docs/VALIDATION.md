@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.22.2. Last updated 17 December 2026.*
+*Insula DICOM Viewer 1.23.0. Last updated 22 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -299,7 +299,7 @@ Not yet validated: the Windows link registration and receiver firewall prompts, 
 
 **Phone video input** (`VideoUnitsTest`): H.264, HEVC, and MPEG-2 streams (24 frames, made with ffmpeg) are cut into parameter sets and exactly 24 pictures, losing no bytes. The decoding uses the phone's MediaCodec: confirmed on a OnePlus CPH2661 (Android 16) with the H.264 test video in 1.18.1, after 1.18.0's first attempt failed there.
 
-## 13. Audit fixes (unreleased)
+## 13. Added in 1.23.0
 
 **Safety limits and audit fixes** (`AuditFixesTest`, 41 checks):
 

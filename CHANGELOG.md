@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.23.0
 
-Fixes from a review of the whole app. Rename this section to the next version number when it is released.
+Fixes from a review of the whole app.
 
 - **Spine labels are marked uncertain unless two landmarks agree.** On the VerSe test scans, counts that rested on a single landmark gave more wrong names than right ones. Labels now show without a "?" only when the carina agrees with the rib count, T1 and T12 are both found, or the sacrum fits the last rib; otherwise every vertebra and rib label carries a "?" and How the numbering was made says which landmark was used
 - **X-ray measurements say when they are at the detector.** Images that give only Imager Pixel Spacing were measured as if at the patient, so lengths were too large by the magnification. These lengths and areas are now marked "(at detector)" and the scale label says so; when the file gives the magnification factor, Insula corrects for it. Ultrasound images whose panes have different scales no longer take the first pane's scale for the whole image

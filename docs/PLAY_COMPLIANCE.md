@@ -1,6 +1,6 @@
 # Google Play and Android compliance review
 
-*Written for Insula DICOM Viewer 1.9.2 on 30 September 2026 and checked again for 1.22.2 on 21 December 2026. Reviewed against Android 16 (API 36) and Android 17 (API 37, the current release since June 2026).*
+*Written for Insula DICOM Viewer 1.9.2 on 30 September 2026 and checked again for 1.23.0 on 22 December 2026. Reviewed against Android 16 (API 36) and Android 17 (API 37, the current release since June 2026).*
 
 ## Summary
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- **Spine labels: only a landmark that settles the exact level removes the "?".** On 35 VerSe scans, 1.23.0 still showed 25 wrong names without one: the tracheal carina agrees with a count one level off, and a count up from the sacrum alone has nothing to check it. Now only T1 and T12 found twelve levels apart, or the sacrum five vertebrae below the last rib, remove it. On those scans every name now carries a "?", right or wrong
+- **Spine labels: fixed a loss of accuracy from 1.22.1.** The rules that keep head and neck vessels apart from bone in 3D also ran before the spine labels, and raised the wrong names on the VerSe scans from 72 to 105. The labels find bone as they did in 1.22.0 again; the 3D view keeps the new rules
+- Tests: the VerSe job accepts "L6?" as L6, and reports right and wrong names with and without a "?"
+
 ## 1.23.0
 
 Fixes from a review of the whole app.

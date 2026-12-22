@@ -832,10 +832,9 @@ final class Spine {
             if (t1ok) cands.add(new Object[]{top, ordinal("T1"), "First rib-bearing vertebra below one without ribs (C7): T1."});
             Object[] pick = null;
             double off = Double.NaN;
-            // A count is shown without a question mark only when a second, independent landmark confirms it. On 35
-            // VerSe CTs, every count resting on one landmark alone (the last rib, the first rib or the carina) was
-            // wrong on more scans than it was right, while counts the carina confirmed were right level for level.
-            boolean confirmed = false;
+            // A count is shown without a question mark only when a second landmark settles the exact level (below). The
+            // carina can't: it lies anywhere from T4 to T6, so a count one level off agrees with it too. On 35 VerSe
+            // CTs, 21 of the 25 wrong names that 1.23.0 showed without a "?" were on two scans it had agreed with.
             for (Object[] c : cands) {
                 double d = Double.isNaN(carPos) ? 0 : Math.abs((Integer) c[1] + carPos - (Integer) c[0] - target);
                 if (pick == null || d < off) { pick = c; off = d; }
@@ -847,8 +846,7 @@ final class Spine {
                 r.anchor = (String) pick[2] + " Air tubes taken for the carina were too far from where it lies on this count, so they were not used.";
             } else if (pick != null && (Double.isNaN(carPos) || off <= 1.6)) {
                 name(r, (Integer) pick[0], (Integer) pick[1]);
-                r.anchor = (String) pick[2] + (Double.isNaN(carPos) ? "" : " The tracheal carina agrees.");
-                confirmed = !Double.isNaN(carPos);
+                r.anchor = (String) pick[2] + (Double.isNaN(carPos) ? "" : " The tracheal carina agrees to within a level or two.");
             } else if (pick != null && r.carinaAbove) {
                 // Air tubes in the first slices are weaker evidence than a change from ribs to none: the carina
                 // above the scan is only seen as two tubes at its edge, so here it checks the ribs but doesn't overrule them.
@@ -865,18 +863,17 @@ final class Spine {
             } else { r.uncertain = true; name(r, bot, ordinal("T12")); r.anchor = "Every vertebra in the scan carries ribs and neither the first rib, the last rib, nor the carina is in it, so the numbers are a guess (marked ?)."; }
             int count = 0;
             for (int i = 0; i < n; i++) if (r.levels.get(i).ribs) count++;
-            if (!confirmed && !r.uncertain && r.anchorLevel >= 0) {
-                // second landmarks that don't come from the carina: both rib boundaries 12 levels apart, or the
-                // sacrum five rib-free levels below the last rib
+            if (!r.uncertain && r.anchorLevel >= 0) {
+                // second landmarks that settle the level: both rib boundaries 12 levels apart, or the sacrum five
+                // rib-free levels below the last rib
                 boolean ribsAgree = t12 >= 0 && t1ok && count == 12 && t12 - top == 11 && r.anchorOrd + (t12 - r.anchorLevel) == ordinal("T12");
                 boolean sacrumAgrees = t12 >= 0 && r.sacrumLevel >= 1 && r.sacrumLevel - t12 - 1 == 5 && r.anchorOrd + (t12 - r.anchorLevel) == ordinal("T12");
-                confirmed = ribsAgree || sacrumAgrees;
                 if (ribsAgree && !r.anchor.contains("First rib")) r.anchor += " The first rib agrees.";
                 if (sacrumAgrees) r.anchor += " The sacrum agrees.";
-                if (!confirmed) {
+                if (!ribsAgree && !sacrumAgrees) {
                     r.uncertain = true;
                     name(r, r.anchorLevel, r.anchorOrd);
-                    r.anchor += " No second landmark confirms this count, so every name carries a question mark: count the vertebrae yourself.";
+                    r.anchor += " No second landmark settles the exact level, so every name carries a question mark: count the vertebrae yourself.";
                 }
             }
             List<String> notes = new ArrayList<>();
@@ -889,10 +886,20 @@ final class Spine {
             return;
         }
         // no ribs: a sacrum at the bottom makes the one above L5
-        if (r.sacrumLevel >= 1) { name(r, r.sacrumLevel - 1, ordinal("L5")); r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5."; return; }
+        if (r.sacrumLevel >= 1) { fromSacrum(r); return; }
         for (int i = 0; i < n; i++) r.levels.get(i).name = "V" + (i + 1);
         r.anchor = ribsInView ? "No ribs or sacrum in the scan, so the vertebrae couldn't be numbered (shown as V1, V2… from the top)."
                 : "The scan is cropped too close round the spine to show the ribs, and has no sacrum, so the vertebrae couldn't be numbered (shown as V1, V2… from the top).";
+    }
+
+    /**
+     * Counts up from the sacrum alone. One landmark: a missed or split vertebra, or a sixth lumbar one, moves every name
+     * above it, so the names carry a question mark (on VerSe, one scan had T1 to T4 a level off and L5 to T6 right).
+     */
+    static void fromSacrum(Result r) {
+        r.uncertain = true;
+        name(r, r.sacrumLevel - 1, ordinal("L5"));
+        r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5. No second landmark settles the exact level, so every name carries a question mark: count the vertebrae yourself.";
     }
 
     /**
@@ -1447,8 +1454,7 @@ final class Spine {
             r.uncertain = false; r.note = ""; r.ribs.clear();
             for (Level l : r.levels) l.ribs = false;
             if (r.sacrumLevel >= 1) {
-                name(r, r.sacrumLevel - 1, ordinal("L5"));
-                r.anchor = "Sacrum at the bottom of the scan: the vertebra above it is L5.";
+                fromSacrum(r);
             } else {
                 for (int i = 0; i < r.levels.size(); i++) r.levels.get(i).name = "V" + (i + 1);
                 r.anchor = "No sacrum in the scan, so the vertebrae couldn't be numbered (shown as V1, V2… from the top).";

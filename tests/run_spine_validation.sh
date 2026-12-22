@@ -80,6 +80,8 @@ for c, r in sorted(scores.items()):
         check(c + ": lumbar levels right", all(n == g for g, n in lum), " ".join("%s as %s" % (g, n) for g, n in lum))
         continue
     if c in transitional:
+        plain = [(g, n) for g, n in r["rows"] if n is not None and not n.endswith("?") and n != g]
+        check(c + ": no wrong name without a ?", not plain, " ".join("%s as %s" % w for w in plain))
         check(c + ": count flagged", bool(p.get("note")), (p.get("note") or "no note")[:110])
         if c.startswith("six_lumbar"):
             names = [l["name"].rstrip("?") for l in p["levels"]]   # "?" marks an unconfirmed count, not another name

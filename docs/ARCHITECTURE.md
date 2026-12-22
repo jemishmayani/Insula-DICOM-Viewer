@@ -1,6 +1,6 @@
 # Architecture
 
-*Insula DICOM Viewer 1.23.0*
+*Insula DICOM Viewer 1.23.1*
 
 Insula is written in plain Java with no Gradle and no third-party UI libraries. Its only bundled dependency is the JJ2000 JPEG 2000 decoder, extended with an HTJ2K block decoder ported from OpenJPH (the desktop app adds JSON-java). All UI is built in code.
 

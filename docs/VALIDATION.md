@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.23.0. Last updated 22 December 2026.*
+*Insula DICOM Viewer 1.23.1. Last updated 22 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -306,7 +306,7 @@ Not yet validated: the Windows link registration and receiver firewall prompts, 
 - An image declared as 65535 × 65535 is refused before any memory is set aside. A deflated file of about 1 MB that expands to 1.1 GB is refused with a message once it passes the limit (1 GB, or a quarter of the app's memory if less), without running out of memory. Sequences nested deeper than 32 levels are skipped.
 - An image whose pixel data stops early opens with the missing part black and is marked as truncated, so the viewer shows a warning.
 - X-ray images with only Imager Pixel Spacing get the detector-plane label; with an Estimated Radiographic Magnification Factor the spacing is divided by it and labelled as corrected. Ultrasound files whose regions have different scales give no scale, in Explicit and Implicit VR.
-- Spine counts that rest on one landmark carry "?" on every label and on the ribs; from the next version a carina that agrees no longer removes it (see Spine labels below).
+- Spine counts that rest on one landmark carry "?" on every label and on the ribs; from 1.23.1 a carina that agrees no longer removes it (see Spine labels below).
 - Text in Japanese (ISO 2022 IR 87 with IR 13 katakana), Korean (IR 149) and Chinese (IR 58) character sets reads exactly as pydicom reads pydicom's own sample files.
 - PET SUV with an injection time and no date, compared with the series time, gives one hour of decay; full date-times are compared only when both are present.
 - Files without UIDs group by patient, date, series number and modality; studies whose files carry different patient IDs are flagged.
@@ -318,7 +318,7 @@ Not yet validated: the Windows link registration and receiver firewall prompts, 
 |---|---|---|---|---|---|
 | 1.21.0 and 1.22.0 | 55 (55) | 72 (69) | 98 | 181 | 4 |
 | 1.23.0 | 52 (22) | 105 (25) | 77 | 172 | 4 |
-| Now | 55 (0) | 72 (0) | 98 | 181 | 4 |
+| 1.23.1 | 55 (0) | 72 (0) | 98 | 181 | 4 |
 
 The 25 wrong names that 1.23.0 showed without a "?" were on three scans. On two the carina agreed with a count that was off, by one level or more; on the third the count came from the sacrum alone. An earlier version of this page said that counts the carina agreed with were right; one of the three such scans (a patient with 13 thoracic vertebrae) was wrong. The rise from 72 to 105 came from the bone rules added in 1.22.1 for head and neck CT angiograms: with these left out of the spine labels, every name is again the same as in 1.21.0. On these scans every name now carries a "?", so the mark no longer separates right names from wrong ones. It is removed only when T1 and T12 lie twelve levels apart or the sacrum lies five vertebrae below the last rib, which happened on synthetic scans only; the synthetic scan with 11 pairs of ribs and a sacrum still shows two thoracic names one level off without a "?", the limit described above.
 

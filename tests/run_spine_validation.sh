@@ -82,7 +82,7 @@ for c, r in sorted(scores.items()):
     if c in transitional:
         check(c + ": count flagged", bool(p.get("note")), (p.get("note") or "no note")[:110])
         if c.startswith("six_lumbar"):
-            names = [l["name"] for l in p["levels"]]
+            names = [l["name"].rstrip("?") for l in p["levels"]]   # "?" marks an unconfirmed count, not another name
             check(c + ": the sixth lumbar vertebra isn't called S", names.count("S") <= 1 and "L6" in names, " ".join(names[-4:]))
         continue
     # the top vertebra of a whole-spine phantom is cut by the scan's edge and may be missed; nothing may be misnamed

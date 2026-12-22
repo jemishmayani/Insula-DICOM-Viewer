@@ -153,6 +153,13 @@ def main():
     L.append("| Identification rate (right name within 20 mm, VerSe measure) | %s |" % pct(I, N))
     L.append("| Found but not numbered (V1, V2...) | %d |" % U)
     L.append("| Scans where labelling failed to run | %d |" % len(E))
+    q = collections.Counter()                              # numbered labels, split by whether they carry a "?"
+    for r in res:
+        for g, p in r["rows"]:
+            if p is not None and re.match(r"^(C|T|L)\d+\??$|^S\??$", p):
+                q[("right" if p.rstrip("?") == g else "wrong", p.endswith("?"))] += 1
+    L.append("| Right name, shown without / with ? | %d / %d |" % (q["right", False], q["right", True]))
+    L.append("| Wrong name, shown without / with ? | %d / %d |" % (q["wrong", False], q["wrong", True]))
     offs = collections.Counter(r["offset"] for r in res if r.get("offset") not in (None, 0))
     if offs:
         L.append("| Scans numbered off by whole levels | %s |" % ", ".join("%+d level%s: %d" % (k, "" if abs(k) == 1 else "s", v) for k, v in sorted(offs.items())))

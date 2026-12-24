@@ -100,12 +100,6 @@ PY
 kept|peaks-kept)      # VerSe scans kept by spine_fetch.py: the volumes the app makes of them, not the scans themselves
   CASES=$(python3 tools/spine-net/scans.py "$CACHE/verse3mm" "$2") || exit 1
   [ -n "$CASES" ] || { echo "No scans of part $2 in $CACHE/verse3mm"; exit 1; }
-  if [ "$MODE" = kept ]; then
-    git fetch -q --depth 1 origin dc6b51e73467a4bea590c709cc8f02881537cb95; rm -rf "$WORK/old"; mkdir -p "$WORK/old/out"; git archive FETCH_HEAD core/src | tar -x -C "$WORK/old"
-    javac -nowarn -encoding UTF-8 -d "$WORK/old/out" "$CACHE"/org-json/*.java $(find "$WORK/old/core/src" -name '*.java') $T/java/com/insula/dicomviewer/TestPlatform.java $T/old/SpineEvalOld.java 2>&1 | grep -v "^Note:"
-    $JAVA -cp "$WORK/old/out" com.insula.dicomviewer.SpineEvalOld "$WORK/pred.json" $CASES || exit 1
-    python3 $T/python/spine_score.py "$WORK/pred.json" "$CACHE/verse3mm" --report "$WORK/report.md" --json "$WORK/scores.json" --title "OLD CODE 1.23.1, part $2" ${SPINE_DETAILS:+--details} --measure; exit
-  fi
   if [ "$MODE" = peaks-kept ]; then $JAVA -cp "$CP" com.insula.dicomviewer.SpineCount peaks $CASES; exit; fi
   $JAVA -cp "$CP" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1
   python3 $T/python/spine_score.py "$WORK/pred.json" "$CACHE/verse3mm" --report "$WORK/report.md" --json "$WORK/scores.json" \

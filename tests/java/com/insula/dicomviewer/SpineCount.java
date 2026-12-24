@@ -20,7 +20,7 @@ import org.json.JSONObject;
  *   SpineCount peaks <case base path>...       prints, for each prepared scan, one line with the peaks the network finds
  *                                              and the expert levels ("PEAKS {...}")
  *   SpineCount score <file with such lines>    counts them with the current settings and prints right and wrong names
- *   SpineCount tune <file> <tries>             tries random settings and prints the best
+ *   SpineCount tune <file> <tries> [minutes]   tries random settings and prints the best
  */
 public class SpineCount {
     static final class Case { String name; List<SpineNet.Peak> pk = new ArrayList<>(); List<String> gt = new ArrayList<>(); List<double[]> at = new ArrayList<>(); }
@@ -52,10 +52,11 @@ public class SpineCount {
         }
         List<Case> cs = read(a[1]);
         if (a[0].equals("score")) { for (Case c : cs) show(c); System.out.println(score(cs, true)); return; }
+        long t0 = System.nanoTime();
         Random r = new Random(1);
         double[] best = get(); double bs = value(cs);
         System.out.println("start " + bs);
-        for (int i = 0; i < Integer.parseInt(a[2]); i++) {
+        for (int i = 0; i < Integer.parseInt(a[2]) && System.nanoTime() - t0 < 60e9 * (a.length > 3 ? Double.parseDouble(a[3]) : 5); i++) {
             double[] s = best.clone();
             for (int k = 0; k < s.length; k++) if (r.nextInt(3) == 0) s[k] = Math.max(0.02, s[k] * Math.exp(r.nextGaussian() * 0.25) + (k == 6 ? r.nextGaussian() * 0.4 : 0));
             set(s);
@@ -120,18 +121,19 @@ public class SpineCount {
 
     /** What the tuning maximises: right names, with a wrong one costing two, and how honest the certainty is. */
     static double value(List<Case> cs) {
-        double v = 0, n = 0;
-        for (Case c : cs) {
+        double n = 0;
+        for (Case c : cs) n += c.gt.size();
+        return cs.parallelStream().mapToDouble(c -> {
+            double v = 0;
             SpineNet.Named[] m = match(c, SpineNet.count(c.pk));
             for (int i = 0; i < m.length; i++) {
-                n++;
                 if (m[i] == null) continue;
                 boolean ok = SpineNet.nameOf(m[i].pos).equals(c.gt.get(i));
                 v += ok ? 1 : -1;
-                v += 0.5 * Math.max(-4, Math.log(ok ? m[i].sure + 1e-3 : 1 - m[i].sure + 1e-3));
+                v += 0.5 * Math.max(-7, Math.log(ok ? m[i].sure + 1e-3 : 1 - m[i].sure + 1e-3));
             }
-        }
-        return v / n;
+            return v;
+        }).sum() / n;
     }
 
     static String score(List<Case> cs, boolean table) {

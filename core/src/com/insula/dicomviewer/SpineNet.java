@@ -325,7 +325,7 @@ final class SpineNet {
     static double[] GAP = {15.2, 22.6, 17.1, 16.8, 15.8, 17.8, 19.5, 20.9, 21.1, 21.1, 21.8, 21.9, 22.3, 23, 23.8, 25.1, 27.1, 28.9, 30.8, 32.9, 34.4, 34.5, 33.4, 33.2};
 
     /** Settings of the count, chosen on scans that neither trained nor tested the network. */
-    static double EVIDENCE = 0.6, SPREAD = 0.16, MISSED = 2.5, ODD13 = 3, ODD11 = 4, ODD6 = 2, HEAT0 = 2.5;
+    static double EVIDENCE = 0.33, SPREAD = 0.13, MISSED = 2.2, ODD13 = 6, ODD11 = 1.6, ODD6 = 1.5, HEAT0 = 6.4;
 
     /**
      * How well a step from position p down to q fits a distance of d mm at body size f, as a log-likelihood, or -Infinity.
@@ -406,7 +406,8 @@ final class SpineNet {
             double b = bend(pk.get(i).c, pk.get(j).c), d = dist(pk.get(i).c, pk.get(j).c);
             if (d < 8 || d > 130 || b < -20) continue;
             double[] t = new double[NPOS * NPOS];
-            for (int p = 0; p < NPOS; p++) for (int q = 0; q < NPOS; q++) t[p * NPOS + q] = b + step(p, q, d, f, sk);
+            java.util.Arrays.fill(t, Double.NEGATIVE_INFINITY);
+            for (int p = 0; p < NPOS; p++) for (int q = p + 1; q < Math.min(NPOS, p + 7); q++) t[p * NPOS + q] = b + step(p, q, d, f, sk);
             st[i][j] = t;
         }
         int bi = -1, bq = 0;
@@ -414,7 +415,7 @@ final class SpineNet {
         for (int j = 0; j < n; j++) for (int q = 0; q < NPOS; q++) {
             double m = 0; int arg = -1, k = 0;
             acc[k++] = 0;
-            for (int i = 0; i < j; i++) if (st[i][j] != null) for (int p = 0; p < q; p++) {
+            for (int i = 0; i < j; i++) if (st[i][j] != null) for (int p = Math.max(0, q - 6); p < q; p++) {
                 double t = st[i][j][p * NPOS + q];
                 if (t < -60) continue;
                 if (best[i][p] + t > m) { m = best[i][p] + t; arg = i * NPOS + p; }
@@ -427,7 +428,7 @@ final class SpineNet {
         for (int i = n - 1; i >= 0; i--) for (int p = 0; p < NPOS; p++) {
             int k = 0;
             acc[k++] = 0;
-            for (int j = i + 1; j < n; j++) if (st[i][j] != null) for (int q = p + 1; q < NPOS; q++) {
+            for (int j = i + 1; j < n; j++) if (st[i][j] != null) for (int q = p + 1; q < Math.min(NPOS, p + 7); q++) {
                 double t = st[i][j][p * NPOS + q];
                 if (t >= -60) acc[k++] = t + node[j][q] + bw[j][q];
             }

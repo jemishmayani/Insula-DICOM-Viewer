@@ -50,6 +50,8 @@ final class Spine {
         String anchor = "", note = "";
         /** Ribs were traced on both sides of the vertebra counted as L1. */
         boolean ribsOnL1;
+        /** T11 has a rib and T12, seen whole with L1 below it, has none. */
+        boolean noRibOnT12;
         /** Moves every name by whole levels (the viewer's "up one / down one"). */
         int shift;
     }
@@ -161,7 +163,18 @@ final class Spine {
         for (int i = 0; i < n; i++) if (r.levels.get(i).pos == SpineNet.L1) l1 = i;
         for (Rib b : r.ribs) if (b.level == l1 && length(b) >= 90) sides++;
         r.ribsOnL1 = sides >= 2;
-        for (int i = 0; i < n && r.ribsOnL1; i++) r.levels.get(i).sure = Math.min(r.levels.get(i).sure, PLAIN - 1e-6);
+        // ribs down to T11 and none on T12: a short last rib missed, or a count one level too high (six lumbar vertebrae)
+        int t11 = -1, t12 = -1;
+        for (int i = 0; i < n; i++) { if (r.levels.get(i).pos == SpineNet.T12 - 1) t11 = i; if (r.levels.get(i).pos == SpineNet.T12) t12 = i; }
+        boolean on11 = false, on12 = false;
+        for (Rib b : r.ribs) { on11 |= b.level == t11; on12 |= b.level == t12; }
+        r.noRibOnT12 = t11 >= 0 && t12 >= 0 && t12 + 1 < n && on11 && !on12;
+        // names counted down from the neck hold whatever the last ribs say
+        boolean neck = r.levels.get(0).pos < 7;
+        for (int i = 0; i < n && (r.ribsOnL1 || r.noRibOnT12); i++) {
+            Level l = r.levels.get(i);
+            if (r.ribsOnL1 || !neck || l.pos >= SpineNet.T12 - 1) l.sure = Math.min(l.sure, PLAIN - 1e-6);
+        }
         // only thoracic vertebrae carry ribs; bone traced from another is a transverse process, a scapula or the pelvis
         for (int i = r.ribs.size() - 1; i >= 0; i--) {
             int q = r.levels.get(r.ribs.get(i).level).pos;
@@ -738,6 +751,7 @@ final class Spine {
         StringBuilder n = new StringBuilder();
         if (t13) n.append("There may be a thirteenth thoracic vertebra (T13). ");
         if (r.ribsOnL1) n.append("The vertebra counted as L1 seems to carry ribs: it may be a thirteenth thoracic vertebra, or the count may be a level off. ");
+        if (r.noRibOnT12) n.append("No rib was found on the vertebra counted as T12, but T11 has one: the short last rib may have been missed, or the count may be a level off. ");
         if (t11 && l1 && !t12) n.append("There may be only eleven thoracic vertebrae: L1 follows T11. ");
         if (l6) n.append("There may be a sixth lumbar vertebra (L6). ");
         if (n.length() > 0) n.append("Counting from another landmark names the lumbar levels differently: check the count before naming a lumbar level.");

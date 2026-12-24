@@ -87,6 +87,8 @@ def split(scans, quiet=False):
             if any(s.names == t.names and np.abs(np.diff(s.mm, axis=0) - np.diff(t.mm, axis=0)).max() < 2 for t in seen): continue   # the same scan in two sets counts once
             seen.append(s)
         out[kind] += seen
+    # half of the scans left in the validation sets train the network too: there are few of them
+    out["train"] += out["tune"][::2]; out["tune"] = out["tune"][1::2]
     if not quiet:
         print("same person in two sets under different names: %d" % len(twins), twins[:10])
         for k, v in out.items():

@@ -33,6 +33,7 @@ if [ ! -f "$OUT/com/insula/dicomviewer/SpineEval.class" ] || [ -n "$(find core/s
 fi
 
 case "$MODE" in
+build) ;;   # only compile
 phantoms)
   D=$WORK/phantoms; rm -rf "$D"; mkdir -p "$D"
   # name | phantom options. Each checks one numbering route or one kind of anatomy.

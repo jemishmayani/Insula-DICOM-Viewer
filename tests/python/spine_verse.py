@@ -81,25 +81,14 @@ class RangeFile(io.RawIOBase):
 DTYPES = {2: "u1", 4: "i2", 8: "i4", 16: "f4", 64: "f8", 256: "i1", 512: "u2", 768: "u4"}
 
 
-def read_nifti(data):
-    """Returns (array indexed [k, j, i], 4x4 affine voxel (i, j, k) -> RAS mm) from the bytes of a .nii or .nii.gz."""
-    if data[:2] == b"\x1f\x8b":
-        data = gzip.decompress(data)
+def nifti_geometry(data):
+    """((nx, ny, nz), 4x4 affine voxel (i, j, k) -> RAS mm) from the header of an uncompressed NIfTI-1 file."""
     e = "<" if struct.unpack("<i", data[:4])[0] == 348 else ">"
     if struct.unpack(e + "i", data[:4])[0] != 348:
         raise ValueError("not a NIfTI-1 file")
     dim = struct.unpack(e + "8h", data[40:56])
-    dtype = struct.unpack(e + "h", data[70:72])[0]
     pix = struct.unpack(e + "8f", data[76:108])
-    off = int(struct.unpack(e + "f", data[108:112])[0])
-    slope, inter = struct.unpack(e + "2f", data[112:120])
     qcode, scode = struct.unpack(e + "2h", data[252:256])
-    nx, ny, nz = dim[1], dim[2], max(1, dim[3])
-    if dtype not in DTYPES:
-        raise ValueError("unsupported NIfTI data type %d" % dtype)
-    a = np.frombuffer(data, dtype=e + DTYPES[dtype], count=nx * ny * nz, offset=off).reshape(nz, ny, nx)
-    if slope not in (0.0, 1.0) or inter != 0.0:
-        a = a * (slope or 1.0) + inter
     if scode > 0:
         aff = np.array(struct.unpack(e + "12f", data[280:328]) + (0, 0, 0, 1), float).reshape(4, 4)
     elif qcode > 0:
@@ -113,6 +102,23 @@ def read_nifti(data):
         aff = np.eye(4); aff[:3, :3] = R * np.array([pix[1], pix[2], pix[3] * qfac]); aff[:3, 3] = (qx, qy, qz)
     else:
         aff = np.diag([pix[1], pix[2], pix[3], 1.0])
+    return (dim[1], dim[2], max(1, dim[3])), aff
+
+
+def read_nifti(data):
+    """Returns (array indexed [k, j, i], 4x4 affine voxel (i, j, k) -> RAS mm) from the bytes of a .nii or .nii.gz."""
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    (nx, ny, nz), aff = nifti_geometry(data)
+    e = "<" if struct.unpack("<i", data[:4])[0] == 348 else ">"
+    dtype = struct.unpack(e + "h", data[70:72])[0]
+    off = int(struct.unpack(e + "f", data[108:112])[0])
+    slope, inter = struct.unpack(e + "2f", data[112:120])
+    if dtype not in DTYPES:
+        raise ValueError("unsupported NIfTI data type %d" % dtype)
+    a = np.frombuffer(data, dtype=e + DTYPES[dtype], count=nx * ny * nz, offset=off).reshape(nz, ny, nx)
+    if slope not in (0.0, 1.0) or inter != 0.0:
+        a = a * (slope or 1.0) + inter
     return a, aff
 
 
@@ -128,31 +134,36 @@ def axcodes(aff):
 OPP = {"R": "L", "L": "R", "A": "P", "P": "A", "S": "I", "I": "S"}
 
 
-def to_lps(a, aff):
-    """Reorders and flips the array so that x points to the patient's left, y to the back, z to the head.
-    Returns (array [z, y, x], spacing (x, y, z), LPS mm of the first voxel)."""
+def lps_frame(aff, shape_ijk):
+    """How the voxel axes map onto the patient's: for each of x (left), y (back) and z (head) its voxel axis, whether that
+    runs the other way, and the voxel spacing; and the LPS mm of the first voxel after reordering.
+
+    A tilted scan keeps its own axes: the image is handled as if it were straight, so everything else in it (the expert
+    centroids too) must be placed with this frame and not with the affine. Using the affine for the centroids put them up
+    to 40 mm beside the vertebrae on scans tilted by a few degrees, in the tests up to December 2026."""
     codes = axcodes(aff)
-    want = ("L", "P", "S")
-    vox_axis, flip = [], []                       # for each LPS axis: which voxel axis (0=i,1=j,2=k), reversed or not
-    for w in want:
+    vox_axis, flip = [], []
+    for w in ("L", "P", "S"):
         for ax, c in enumerate(codes):
             if c == w or c == OPP[w]:
                 vox_axis.append(ax); flip.append(c != w); break
     if sorted(vox_axis) != [0, 1, 2]:
         raise ValueError("cannot read orientation %s" % "".join(codes))
-    shape_ijk = (a.shape[2], a.shape[1], a.shape[0])
-    # array is [k, j, i] -> transpose to [z, y, x] in LPS terms: array axis for voxel axis v is 2 - v
-    b = np.transpose(a, (2 - vox_axis[2], 2 - vox_axis[1], 2 - vox_axis[0]))
-    sl = tuple(slice(None, None, -1) if flip[2 - n] else slice(None) for n in range(3))  # n=0 is z
-    b = b[sl]
     first = [0, 0, 0]
     for n in range(3):
         if flip[n]:
             first[vox_axis[n]] = shape_ijk[vox_axis[n]] - 1
-    sp = [float(np.linalg.norm(aff[:3, vox_axis[n]])) for n in range(3)]
     ras = aff @ np.array(first + [1.0])
-    origin = [-ras[0], -ras[1], ras[2]]
-    return b, sp, origin
+    return vox_axis, flip, [float(np.linalg.norm(aff[:3, vox_axis[n]])) for n in range(3)], [-ras[0], -ras[1], ras[2]]
+
+
+def to_lps(a, aff):
+    """Reorders and flips the array so that x points to the patient's left, y to the back, z to the head.
+    Returns (array [z, y, x], spacing (x, y, z), LPS mm of the first voxel)."""
+    vox_axis, flip, sp, origin = lps_frame(aff, (a.shape[2], a.shape[1], a.shape[0]))
+    # array is [k, j, i] -> transpose to [z, y, x] in LPS terms: array axis for voxel axis v is 2 - v
+    b = np.transpose(a, (2 - vox_axis[2], 2 - vox_axis[1], 2 - vox_axis[0]))
+    return b[tuple(slice(None, None, -1) if flip[2 - n] else slice(None) for n in range(3))], sp, origin          # n=0 is z
 
 
 def oblique(aff):
@@ -178,9 +189,10 @@ def shrink(b, sp, origin):
 
 # ---------------------------------------------------------------------------------------------------- centroids
 def centroids_lps(ctd, aff, shape_ijk):
-    """Expert centroids (VerSe JSON, voxel units) as [(name, LPS mm)]. A leading {"direction": [...]} entry gives the
-    axis letters the voxel coordinates use; they are reordered to the image's own voxel axes before the affine."""
+    """Expert centroids (VerSe JSON, voxel units) as [(name, LPS mm)], in the frame to_lps gives the image. A leading
+    {"direction": [...]} entry gives the axis letters the voxel coordinates use."""
     codes = axcodes(aff)
+    vox_axis, flip, sp, origin = lps_frame(aff, shape_ijk)
     cdir = None
     out = []
     for e in ctd:
@@ -198,8 +210,8 @@ def centroids_lps(ctd, aff, shape_ijk):
                     elif d == OPP[c]:
                         q[ax] = shape_ijk[ax] - 1 - p[k]
             p = q
-        ras = aff @ np.array(p + [1.0])
-        out.append((NAMES[int(e["label"])], [-ras[0], -ras[1], ras[2]]))
+        q = [shape_ijk[v] - 1 - p[v] if f else p[v] for v, f in zip(vox_axis, flip)]
+        out.append((NAMES[int(e["label"])], [origin[n] + q[n] * sp[n] for n in range(3)]))
     return out
 
 

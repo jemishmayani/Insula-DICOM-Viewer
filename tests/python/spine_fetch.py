@@ -9,7 +9,7 @@
 Each scan becomes <store>/<set>_<subject>.vol.gz, .net.gz, .prep.json and _gt.json (expert centroids, patient LPS mm).
 Scans already in the store are skipped, so a run that ran out of time can be continued. VerSe is CC BY-SA 4.0.
 """
-import argparse, json, os, shlex, subprocess, sys, tempfile, time, zipfile
+import argparse, gzip, json, os, shlex, subprocess, sys, tempfile, time, zipfile, zlib
 
 import numpy as np
 
@@ -30,6 +30,32 @@ def more(names, first):
     return out
 
 
+def bone_3mm(base, gt):
+    """spine_verse.bone_check on the 3 mm grid of a kept scan."""
+    h = json.load(open(base + ".prep.json"))["net"]
+    a = np.frombuffer(gzip.open(base + ".net.gz").read(), "<i2").reshape(h["nz"], h["ny"], h["nx"])
+    return sv.bone_check(a, [h["s"]] * 3, h["origin"], gt)
+
+
+def place_again(z, pair, gtf):
+    """Rewrites the expert centroids of a kept scan, reading only the image's header and the labels."""
+    old = json.load(open(gtf))
+    with z.open(pair[0]) as f:
+        head = f.read(1 << 16)
+    if head[:2] == b"\x1f\x8b":
+        head = zlib.decompressobj(31).decompress(head)
+    shape, aff = sv.nifti_geometry(head)
+    gt = sv.centroids_lps(json.loads(z.read(pair[1])), aff, shape)
+    if [g for g, _ in gt] != [l["name"] for l in old["levels"]]:
+        raise ValueError("other labels than before: " + gtf)
+    moved = max(float(np.linalg.norm(np.subtract(c, l["c"]))) for (_, c), l in zip(gt, old["levels"]))
+    old["levels"] = [{"name": g, "c": [round(v, 1) for v in c]} for g, c in gt]
+    old["info"]["frame"] = "image"
+    old["info"]["bone_hu_3mm"] = round(bone_3mm(gtf[:-8], gt))
+    json.dump(old, open(gtf, "w"))
+    print("  %s: tilted %.1f degrees, centroids moved by up to %.0f mm, bone %d HU (was %d)" % (os.path.basename(gtf)[:-8], old["info"]["oblique_deg"], moved, old["info"]["bone_hu_3mm"], old["info"]["bone_hu"]), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("store"); ap.add_argument("--set", required=True); ap.add_argument("--shard", default="0/1")
@@ -48,6 +74,8 @@ def main():
         case = a.set + "_" + s
         gtf = os.path.join(a.store, case + "_gt.json")
         if os.path.exists(gtf):
+            if json.load(open(gtf))["info"].get("frame") != "image":      # kept before the centroids of tilted scans were right
+                place_again(z, pairs[s], gtf)
             continue
         if time.time() > t_end:
             left += 1; continue
@@ -72,7 +100,7 @@ def main():
                 subprocess.run(shlex.split(a.java) + ["com.insula.dicomviewer.SpinePrep", base], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 for e in (".vol.gz", ".net.gz", ".prep.json"):
                     subprocess.run(["mv", base + e, os.path.join(a.store, case + e)], check=True)
-            info = {"source": "VerSe (CC BY-SA 4.0)", "oblique_deg": round(sv.oblique(aff), 1), "bone_hu": round(hu), "spacing": sp0, "size_zyx": size, "other_labels": extra}
+            info = {"source": "VerSe (CC BY-SA 4.0)", "oblique_deg": round(sv.oblique(aff), 1), "bone_hu": round(hu), "spacing": sp0, "size_zyx": size, "frame": "image", "bone_hu_3mm": round(bone_3mm(os.path.join(a.store, case), gt)), "other_labels": extra}
             json.dump({"levels": [{"name": g, "c": [round(v, 1) for v in c]} for g, c in gt], "info": info}, open(gtf, "w"))
             print("  %s: %s to %s, %d levels, bone %.0f HU, %.0f + %.0f s %s" % (case, gt[0][0], gt[-1][0], len(gt), hu, t1 - t0, time.time() - t1, extra or ""), flush=True)
         except Exception as e:

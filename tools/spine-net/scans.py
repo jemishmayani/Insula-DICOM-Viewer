@@ -46,7 +46,7 @@ def load(store):
 
 def usable(s):
     """The expert centroids must lie on tissue at least as dense as soft bone (a few VerSe files have wrong coordinates)."""
-    return len(s.names) >= 2 and s.info["bone_hu"] >= 20
+    return len(s.names) >= 2 and s.info.get("bone_hu_3mm", s.info["bone_hu"]) >= 20
 
 
 def groups(scans):
@@ -108,5 +108,5 @@ def split(scans, quiet=False):
 if __name__ == "__main__":
     parts = split(load(sys.argv[1]), quiet=len(sys.argv) > 2)
     if len(sys.argv) > 2:
-        low = 100 if sys.argv[2] == "same35" else 20             # the first tests of the labels left out softer bone
-        print(" ".join(s.path[:-7] for s in parts[sys.argv[2]] if usable(s) and s.info["bone_hu"] >= low))
+        # the first tests of the labels left out 5 of the 40 scans of same35, by their softer bone at the expert centroids
+        print(" ".join(s.path[:-7] for s in parts[sys.argv[2]] if usable(s) and (sys.argv[2] != "same35" or s.info["bone_hu"] >= 100)))

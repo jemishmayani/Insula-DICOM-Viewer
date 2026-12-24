@@ -73,25 +73,32 @@ SAME35 = {
 }
 
 
+# scans that choose the settings of the count and say when the training is good enough
+TUNE = {
+    "verse19validation": "verse024 verse080 verse124 verse150 verse205 verse225 verse242 verse264 verse276 verse404".split(),
+    "verse20validation": "verse531 verse553 verse556 verse569 verse573 verse580 verse592 verse600 verse603 verse609 verse614 verse618 verse623 verse635 verse640 verse644 verse701 verse705 verse709 verse713 verse717 verse750 verse755 verse759 verse763 verse767 verse802 verse806 verse815 verse817 verse826".split(),
+}
+# the same scan is in a training set under another name (verse20training_verse835), and was seen in training
+NOT_TESTED = ["verse20test_verse550"]
+
+
 def split(scans, quiet=False):
     """{'train', 'tune', 'same35', 'test'}: lists of scans, no person in two of them."""
+    scans = [s for s in scans if s.case not in NOT_TESTED]
     g, twins = groups(scans)
     by = {}
     for s, k in zip(scans, g): by.setdefault(k, []).append(s)
-    first = {(k, n) for k, v in SAME35.items() for n in v}
+    named = {(k, n): part for part, d in (("same35", SAME35), ("tune", TUNE)) for k, v in d.items() for n in v}
+    part_of = lambda s: named.get((s.set, s.subject)) or ("test" if s.set.endswith("test") else "train")
     out = {"train": [], "tune": [], "same35": [], "test": []}
     for ss in by.values():
-        kinds = {"same35" if (s.set, s.subject) in first else "test" if s.set.endswith("test") else "tune" if s.set.endswith("validation") else "train" for s in ss}
-        kind = next(k for k in ("same35", "test", "tune", "train") if k in kinds)
+        kind = next(k for k in ("same35", "test", "tune", "train") if k in {part_of(s) for s in ss})
         seen = []
         for s in ss:
-            if kind == "same35" and (s.set, s.subject) not in first: continue
-            if kind == "test" and not s.set.endswith("test"): continue
+            if part_of(s) != kind: continue
             if any(s.names == t.names and np.abs(np.diff(s.mm, axis=0) - np.diff(t.mm, axis=0)).max() < 2 for t in seen): continue   # the same scan in two sets counts once
             seen.append(s)
         out[kind] += seen
-    # half of the scans left in the validation sets train the network too: there are few of them
-    out["train"] += out["tune"][::2]; out["tune"] = out["tune"][1::2]
     if not quiet:
         print("same person in two sets under different names: %d" % len(twins), twins[:10])
         for k, v in out.items():

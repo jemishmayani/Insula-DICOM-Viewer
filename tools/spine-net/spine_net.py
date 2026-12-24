@@ -221,6 +221,7 @@ def predict(net, a):
 def quick_score(net, scans):
     """Share of expert vertebrae with a heat peak within 12 mm, and with the right level there taken alone (no counting)."""
     n = f = r1 = near = extra = 0
+    if not scans: return "no scans"
     for s in scans:
         h, p = predict(net, s.a)
         t = torch.from_numpy(h)[None, None]

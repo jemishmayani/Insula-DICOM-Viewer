@@ -20,7 +20,7 @@ rm -rf "$WORK" "$OUT"; mkdir -p "$WORK" "$OUT" "$CACHE/org-json"
 if [ ! -f "$CACHE/org-json/JSONObject.java" ]; then
   for f in JSONArray JSONObject JSONException JSONTokener JSONString JSONPropertyIgnore JSONPropertyName \
            JSONPointer JSONPointerException JSONParserConfiguration ParserConfiguration JSONWriter StringBuilderWriter; do
-    curl -sfL -o "$CACHE/org-json/$f.java" \
+    curl -sfL --retry 4 --retry-all-errors -o "$CACHE/org-json/$f.java" \
       "https://raw.githubusercontent.com/stleary/JSON-java/$ORG_JSON_TAG/src/main/java/org/json/$f.java" || rm -f "$CACHE/org-json/$f.java"
   done
 fi

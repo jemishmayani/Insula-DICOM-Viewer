@@ -169,9 +169,13 @@ final class Spine {
         boolean on11 = false, on12 = false;
         for (Rib b : r.ribs) { on11 |= b.level == t11; on12 |= b.level == t12; }
         r.noRibOnT12 = t11 >= 0 && t12 >= 0 && t12 + 1 < n && on11 && !on12;
-        // names counted down from the neck hold whatever the last ribs say
-        boolean neck = r.levels.get(0).pos < 7;
-        for (int i = 0; i < n && (r.ribsOnL1 || r.noRibOnT12); i++) {
+        // eleven or thirteen thoracic vertebrae, or six lumbar ones: a count one level off looks the same
+        int l6 = -1, t13 = -1;
+        for (int i = 0; i < n; i++) { if (r.levels.get(i).pos == SpineNet.L1 + 5) l6 = i; if (r.levels.get(i).pos == SpineNet.T13) t13 = i; }
+        boolean odd = l6 >= 0 || t13 >= 0 || t11 >= 0 && t12 < 0 && l1 >= 0;
+        // names counted down from the neck hold whatever the last ribs and lumbar vertebrae say
+        boolean neck = r.levels.get(0).pos < 7 && r.levels.get(0).sure >= PLAIN;
+        for (int i = 0; i < n && (r.ribsOnL1 || r.noRibOnT12 || odd); i++) {
             Level l = r.levels.get(i);
             if (r.ribsOnL1 || !neck || l.pos >= SpineNet.T12 - 1) l.sure = Math.min(l.sure, PLAIN - 1e-6);
         }

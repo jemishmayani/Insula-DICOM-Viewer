@@ -26,7 +26,7 @@ if [ ! -f "$OUT/com/insula/dicomviewer/SpineEval.class" ] || [ -n "$(find core/s
   if [ ! -f "$CACHE/org-json/JSONObject.java" ]; then
     for f in JSONArray JSONObject JSONException JSONTokener JSONString JSONPropertyIgnore JSONPropertyName \
              JSONPointer JSONPointerException JSONParserConfiguration ParserConfiguration JSONWriter StringBuilderWriter; do
-      curl -sfL -o "$CACHE/org-json/$f.java" "https://raw.githubusercontent.com/stleary/JSON-java/20250517/src/main/java/org/json/$f.java" || rm -f "$CACHE/org-json/$f.java"
+      curl -sfL --retry 4 --retry-all-errors -o "$CACHE/org-json/$f.java" "https://raw.githubusercontent.com/stleary/JSON-java/20250517/src/main/java/org/json/$f.java" || rm -f "$CACHE/org-json/$f.java"
     done
   fi
   javac -nowarn -encoding UTF-8 -d "$OUT" "$CACHE"/org-json/*.java $(find core/src -name '*.java') 2>&1 | grep -v "^Note:"; [ ${PIPESTATUS[0]} -eq 0 ] || exit 1

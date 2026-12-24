@@ -6,7 +6,7 @@
 
 A true vertebra counts as found when a labelled level's centre lies within half a vertebra's height of it (along the
 spine) and within 40 mm of it overall; each label is matched to one vertebra at most. It is labelled correctly when
-the names agree (T13 and L6, which the app never names, always count as wrong). The VerSe challenge's identification
+the names agree. The VerSe challenge's identification
 rate is reported too: a vertebra is identified when a label with its name lies within 20 mm of its centre.
 
 Case types come from the true levels: an extra or missing vertebra (T13, L6, or 11 thoracic), which parts of the
@@ -163,6 +163,22 @@ def main():
     offs = collections.Counter(r["offset"] for r in res if r.get("offset") not in (None, 0))
     if offs:
         L.append("| Scans numbered off by whole levels | %s |" % ", ".join("%+d level%s: %d" % (k, "" if abs(k) == 1 else "s", v) for k, v in sorted(offs.items())))
+    L.append("")
+    L.append("## By region")
+    L.append("")
+    L.append("| Region | In scans | Right, no ? | Right with ? | Wrong, no ? | Wrong with ? | Not numbered | Not found |")
+    L.append("|---|---|---|---|---|---|---|---|")
+    for reg, pre in (("Neck", "C"), ("Chest", "T"), ("Lumbar", "L"), ("All", "CTL")):
+        c = collections.Counter()
+        for r in res:
+            for g, p in r["rows"]:
+                if g[0] not in pre:
+                    continue
+                c["n"] += 1
+                if p is None: c["none"] += 1
+                elif not re.match(r"^(C|T|L)\d+\??$|^S\??$", p): c["v"] += 1
+                else: c["right" if p.rstrip("?") == g else "wrong", p.endswith("?")] += 1
+        L.append("| %s | %d | %d | %d | %d | %d | %d | %d |" % (reg, c["n"], c["right", False], c["right", True], c["wrong", False], c["wrong", True], c["v"], c["none"]))
     L.append("")
     L.append("## By case type")
     L.append("")

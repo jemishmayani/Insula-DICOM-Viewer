@@ -17,7 +17,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 T=tests; WORK=$T/.work/spine; OUT=$T/.out; CACHE=$T/.cache
 MODE=${1:-phantoms}
-JAVA="timeout 3600 java -Xmx6g -Dinsula.platform=com.insula.dicomviewer.TestPlatform ${SPINE_DETAILS:+-Dspine.pictures=true}"
+JAVA="timeout 3600 java -Xmx6g -Dinsula.platform=com.insula.dicomviewer.TestPlatform ${SPINE_DETAILS:+-Dspine.pictures=true} ${SPINE_NET:+-Dspine.net=$SPINE_NET}"
 CP="$OUT:core/res"
 mkdir -p "$WORK" "$CACHE"
 
@@ -97,6 +97,14 @@ for c, r in sorted(scores.items()):
 sys.exit(1 if fails else 0)
 PY
   ;;
+kept|peaks-kept)      # VerSe scans kept by spine_fetch.py: the volumes the app makes of them, not the scans themselves
+  CASES=$(python3 tools/spine-net/scans.py "$CACHE/verse3mm" "$2") || exit 1
+  [ -n "$CASES" ] || { echo "No scans of part $2 in $CACHE/verse3mm"; exit 1; }
+  if [ "$MODE" = peaks-kept ]; then $JAVA -cp "$CP" com.insula.dicomviewer.SpineCount peaks $CASES; exit; fi
+  $JAVA -cp "$CP" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1
+  python3 $T/python/spine_score.py "$WORK/pred.json" "$CACHE/verse3mm" --report "$WORK/report.md" --json "$WORK/scores.json" \
+          --title "Spine labels on VerSe CT scans (expert labels), part $2" ${SPINE_DETAILS:+--details} --measure
+  ;;
 verse)
   python3 -u $T/python/spine_verse.py "$CACHE/verse" "$WORK/verse" ${2:+--limit $2} ${SPINE_VERSE_MINUTES:+--minutes $SPINE_VERSE_MINUTES} \
           ${SPINE_VERSE_SETS:+--sets "$SPINE_VERSE_SETS"} ${SPINE_VERSE_LOCAL:+--local "$SPINE_VERSE_LOCAL"} || exit 1
@@ -105,5 +113,5 @@ verse)
   python3 $T/python/spine_score.py "$WORK/pred.json" "$WORK/verse" --report "$WORK/report.md" --json "$WORK/scores.json" \
           --title "Spine labels on VerSe CT scans (expert labels)" ${SPINE_DETAILS:+--details} --measure
   ;;
-*) echo "Usage: $0 phantoms|verse [N]"; exit 2 ;;
+*) echo "Usage: $0 build|phantoms|verse [N]|kept same35|tune|test"; exit 2 ;;
 esac

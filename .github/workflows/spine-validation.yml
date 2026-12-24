@@ -1,94 +1,98 @@
 name: Spine label accuracy (VerSe)
 
-# Runs only when started by hand (Actions > Spine label accuracy (VerSe) > Run workflow). It downloads public CT scans
-# with expert vertebra labels from the VerSe challenge (CC BY-SA 4.0), runs the app's spine and rib labels on them and
-# uploads a readable report. The scans stay on the runner; nothing is committed or published.
+# Runs only when started by hand (Actions > Spine label accuracy (VerSe) > Run workflow), in three parts:
+#   fetch   downloads the public CT scans with expert vertebra labels of the VerSe challenge (CC BY-SA 4.0), once
+#   train   trains the vertebra network of the labels on the VerSe training sets
+#   labels  runs the app's spine and rib labels on scans that didn't train the network, and reports right and wrong names
+# The scans stay on the runners and in the Actions cache; nothing is committed or published.
 on:
   workflow_dispatch:
     inputs:
-      scans:
-        description: "Scans per set (0 = all)"
-        default: "20"
-      sets:
-        description: "VerSe sets (verse19training, verse19validation, verse19test, verse20training, ...)"
-        default: "verse19validation,verse20validation"
-      tier:
-        description: "Volume resolution for the labels (2 = what the app uses; 1 or 0 = finer)"
-        default: "2"
       job:
-        description: "labels = test the labels; fetch = download all VerSe scans for the vertebra network; train = train it"
+        description: "labels, fetch or train"
         default: "labels"
+      part:
+        description: "For labels: same35 (the 35 scans of the first tests), test (the VerSe test sets) or tune"
+        default: "test"
+      peaks:
+        description: "For labels: 1 = only print what the network finds in each scan (for SpineCount)"
+        default: ""
       minutes:
-        description: "Training time, one run per number (minutes, at most 330)"
+        description: "For train: training time in minutes, at most 330; several numbers give one run each"
         default: "330"
+      weights:
+        description: "For labels: cache key of trained weights to use instead of the app's"
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
-  verse:
+  labels:
     if: inputs.job == 'labels'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Java
         run: sudo apt-get update && sudo apt-get install -y openjdk-21-jdk-headless
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install test dependencies
-        run: pip install -r tests/requirements.txt
-
-      - name: Synthetic scans (known truth)
-        run: tests/run_spine_validation.sh phantoms
-
-      - name: Keep the synthetic report
-        if: always()
-        run: cp tests/.work/spine/report.md tests/.work/spine/report-phantoms.md || true
-
-      - name: Name the scan cache
-        id: cachekey
-        env:
-          SCANS: ${{ inputs.scans }}
-          SETS: ${{ inputs.sets }}
-        run: echo "key=verse-$(echo "$SETS" | tr -c 'A-Za-z0-9\n' '_')-$SCANS" >> "$GITHUB_OUTPUT"
-
-      - name: Reuse VerSe scans downloaded by an earlier run
-        uses: actions/cache/restore@v4
+      - run: pip install numpy==2.4.4
+      - uses: actions/cache/restore@v4
         with:
-          path: tests/.cache/verse
-          key: ${{ steps.cachekey.outputs.key }}
-          restore-keys: ${{ steps.cachekey.outputs.key }}-
-
-      - name: VerSe scans
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse19validation-0_1
+          restore-keys: verse3mm-verse19validation-0_1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse19test-0_1
+          restore-keys: verse3mm-verse19test-0_1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20validation-0_2
+          restore-keys: verse3mm-verse20validation-0_2-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20validation-1_2
+          restore-keys: verse3mm-verse20validation-1_2-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20test-0_3
+          restore-keys: verse3mm-verse20test-0_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20test-1_3
+          restore-keys: verse3mm-verse20test-1_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20test-2_3
+          restore-keys: verse3mm-verse20test-2_3-
+      - uses: actions/cache/restore@v4
+        if: inputs.weights != ''
+        with:
+          path: tests/.cache/net
+          key: ${{ inputs.weights }}
+          restore-keys: ${{ inputs.weights }}-
+      - name: Labels
         env:
+          PART: ${{ inputs.part }}
+          PEAKS: ${{ inputs.peaks }}
+          SPINE_NET: ${{ inputs.weights != '' && 'tests/.cache/net/spine_net.bin' || '' }}
           SPINE_DETAILS: "1"
-          SPINE_VERSE_MINUTES: "60"
-          SPINE_TIER: ${{ inputs.tier }}
-          SCANS: ${{ inputs.scans }}
-          SETS: ${{ inputs.sets }}
-        run: SPINE_VERSE_SETS="$SETS" tests/run_spine_validation.sh verse "$SCANS"
-
-      - name: Keep the downloaded scans for the next run
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: tests/.cache/verse
-          key: ${{ steps.cachekey.outputs.key }}-${{ github.run_id }}
-
+        run: tests/run_spine_validation.sh ${PEAKS:+peaks-}kept "$PART"
       - name: Show the report
-        if: always()
-        run: |
-          for f in tests/.work/spine/report.md tests/.work/spine/report-phantoms.md; do
-            [ -f "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY" && echo >> "$GITHUB_STEP_SUMMARY"
-          done
-
+        if: always() && inputs.peaks == ''
+        run: cat tests/.work/spine/report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the report
-        if: always()
+        if: always() && inputs.peaks == ''
         uses: actions/upload-artifact@v4
         with:
           name: spine-label-report

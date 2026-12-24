@@ -4,27 +4,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Trains the small network that recognizes vertebrae for the spine labels (core SpineNet.java runs it in the app).
 
-  spine_net.py split  <store>                          which scans train, tune and test the network
   spine_net.py train  <store> <checkpoint> --minutes N  trains, or carries on from the checkpoint
   spine_net.py export <checkpoint> <file>               writes the weights as the app reads them
   spine_net.py check  <file> <case> <dump>              compares SpineNet.java's output (SpineNetDump) with this one's
 
 <store> holds what tests/python/spine_fetch.py keeps of the VerSe scans (3 mm grids and expert centroids).
-Scans of the VerSe test sets, and of anyone who is also in them, never train the network or choose its settings.
+scans.py says which of them train it.
 
 Input: CT on a 3 mm grid as two channels (whole range and bone range), 0 in air. Output on a 6 mm grid: 8 sub-voxels
 of a heat map of vertebra centres (so 3 mm), and the level of the vertebra each voxel belongs to (26 classes).
 """
-import argparse, glob, gzip, json, math, os, re, struct, sys, time
+import argparse, gzip, math, os, struct, sys, time
 
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-LEVELS = ["C%d" % i for i in range(1, 8)] + ["T%d" % i for i in range(1, 13)] + ["L%d" % i for i in range(1, 7)] + ["T13"]
-NC = len(LEVELS)
-STEP = 3.0
+from scans import LEVELS, NC, STEP, Scan, load, split, usable
 
 
 # ------------------------------------------------------------------------------------------------ network
@@ -76,91 +73,6 @@ class Net(nn.Module):
 def channels(hu):
     """The two input channels from CT values; must match SpineNet.java."""
     return torch.stack([((hu + 1000) / 1000).clamp(0, 2), ((hu - 50) / 300).clamp(0, 3)], 1)
-
-
-# ------------------------------------------------------------------------------------------------ scans
-class Scan:
-    def __init__(s, base):
-        s.case = os.path.basename(base)
-        g = json.load(open(base + "_gt.json"))
-        h = json.load(open(base + ".prep.json"))["net"]
-        s.org = np.array(h["origin"]); s.shape = (h["nz"], h["ny"], h["nx"])
-        s.path = base + ".net.gz"; s._a = None
-        s.names = [l["name"] for l in g["levels"]]
-        s.cls = np.array([LEVELS.index(n) for n in s.names])
-        s.mm = np.array([l["c"] for l in g["levels"]], float).reshape(-1, 3)       # x y z, patient mm
-        s.vox = (s.mm - s.org) / STEP                                               # voxel units, x y z
-        s.info = g["info"]
-        s.set, _, s.subject = s.case.partition("_")
-
-    @property
-    def a(s):
-        if s._a is None:
-            s._a = np.frombuffer(gzip.open(s.path).read(), "<i2").reshape(s.shape)
-        return s._a
-
-
-def load(store):
-    return [Scan(f[:-8]) for f in sorted(glob.glob(os.path.join(store, "*_gt.json")))]
-
-
-def usable(s):
-    """The expert centroids must lie on tissue at least as dense as soft bone (a few VerSe files have wrong coordinates)."""
-    return len(s.names) >= 2 and s.info["bone_hu"] >= 20
-
-
-def groups(scans):
-    """Joins scans of one person: the same VerSe subject, or the same labels at the same distances."""
-    parent = list(range(len(scans)))
-    def find(i):
-        while parent[i] != i: i = parent[i]
-        return i
-    sig = [np.linalg.norm(np.diff(s.mm, axis=0), axis=1) for s in scans]
-    twins = []
-    for i in range(len(scans)):
-        for j in range(i):
-            same = scans[i].subject == scans[j].subject
-            twin = scans[i].names == scans[j].names and len(sig[i]) >= 3 and np.max(np.abs(sig[i] - sig[j])) < 1.0
-            if twin and not same: twins.append((scans[i].case, scans[j].case))
-            if same or twin: parent[find(i)] = find(j)
-    return [find(i) for i in range(len(scans))], twins
-
-
-FIRST20 = {"verse19validation": 20, "verse20validation": 20}
-
-
-def split(scans, quiet=False):
-    """{'train', 'tune', 'same35', 'test'}: lists of scans, no person in two of them."""
-    g, twins = groups(scans)
-    by = {}
-    for s, k in zip(scans, g): by.setdefault(k, []).append(s)
-    names = {k: sorted(s.subject for s in scans if s.set == k) for k in FIRST20}
-    first = {(k, n) for k, c in FIRST20.items() for n in names[k][:c]}
-    out = {"train": [], "tune": [], "same35": [], "test": []}
-    for ss in by.values():
-        kinds = {"same35" if (s.set, s.subject) in first else "test" if s.set.endswith("test") else "tune" if s.set.endswith("validation") else "train" for s in ss}
-        kind = next(k for k in ("same35", "test", "tune", "train") if k in kinds)
-        seen = []
-        for s in ss:
-            if kind == "same35" and (s.set, s.subject) not in first: continue
-            if kind == "test" and not s.set.endswith("test"): continue
-            if any(s.names == t.names for t in seen): continue            # the same scan in two sets counts once
-            seen.append(s)
-        out[kind] += seen
-    if not quiet:
-        print("same person in two sets under different names: %d" % len(twins), twins[:10])
-        for k, v in out.items():
-            u = [s for s in v if usable(s)]
-            n = {}
-            for s in u:
-                for x in s.names: n[x] = n.get(x, 0) + 1
-            print("%s: %d scans, %d usable, %d vertebrae; %s" % (k, len(v), len(u), sum(n.values()), " ".join("%s:%d" % (x, n.get(x, 0)) for x in LEVELS)))
-        gap = {}
-        for s in out["train"]:
-            if usable(s):
-                for a, b, d in zip(s.names, s.names[1:], np.linalg.norm(np.diff(s.mm, axis=0), axis=1)): gap.setdefault(a + "-" + b, []).append(d)
-        print("mean distance between neighbours on the training scans, mm (SpineNet.GAP): " + ", ".join("%s %.1f (sd %.1f, n %d)" % (k, np.mean(v), np.std(v), len(v)) for k, v in gap.items()))
-    return out
 
 
 # ------------------------------------------------------------------------------------------------ training samples
@@ -434,7 +346,6 @@ def check(path, base, dump):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("split"); p.add_argument("store")
     p = sub.add_parser("train"); p.add_argument("store"); p.add_argument("ckpt")
     p.add_argument("--minutes", type=float, default=300); p.add_argument("--total", type=float, default=600, help="minutes over which the learning rate falls to its end")
     p.add_argument("--batch", type=int, default=4); p.add_argument("--lr", type=float, default=2e-3); p.add_argument("--every", type=float, default=30)
@@ -442,7 +353,6 @@ def main():
     p = sub.add_parser("check"); p.add_argument("path"); p.add_argument("case"); p.add_argument("dump")
     a = ap.parse_args()
     if a.cmd == "check": check(a.path, a.case, a.dump)
-    elif a.cmd == "split": split(load(a.store))
     elif a.cmd == "train": train(a)
     elif a.cmd == "export": export(a.ckpt, a.path)
 

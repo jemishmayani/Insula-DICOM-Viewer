@@ -32,3 +32,4 @@ DICOMDIR
 # Logs
 *.log
 res/raw/changelog.md
+__pycache__/

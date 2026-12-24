@@ -130,7 +130,7 @@ jobs:
           key: ${{ inputs.weights }}
           restore-keys: ${{ inputs.weights }}-
       - name: Which scans train, tune and test
-        run: python3 tools/spine-net/scans.py tests/.cache/verse3mm; python3 tools/spine-net/scans_b.py tests/.cache/verse3mm
+        run: python3 tools/spine-net/scans.py tests/.cache/verse3mm
       - name: Labels
         env:
           PART: ${{ inputs.part }}

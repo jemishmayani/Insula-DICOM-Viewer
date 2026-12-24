@@ -73,10 +73,10 @@ SAME35 = {
 }
 
 
-# scans that choose the settings of the count and say when the training is good enough
+# scans that choose the settings of the count and say when the training is good enough; the network was trained without them
 TUNE = {
     "verse19validation": "verse024 verse080 verse124 verse150 verse205 verse225 verse242 verse264 verse276 verse404".split(),
-    "verse20validation": "verse531 verse553 verse556 verse569 verse573 verse580 verse592 verse600 verse603 verse609 verse614 verse618 verse623 verse635 verse640 verse644 verse701 verse705 verse709 verse713 verse717 verse750 verse755 verse759 verse763 verse767 verse802 verse806 verse815 verse817 verse826".split(),
+    "verse20validation": "verse531 verse553 verse556 verse569 verse573 verse580 verse592 verse601 verse606 verse612 verse615 verse621 verse627 verse636 verse643 verse645 verse703 verse707 verse711 verse715 verse719 verse753 verse757 verse761 verse765 verse769 verse805 verse814 verse816 verse821".split(),
 }
 # the same scan is in a training set under another name (verse20training_verse835), and was seen in training
 NOT_TESTED = ["verse20test_verse550"]

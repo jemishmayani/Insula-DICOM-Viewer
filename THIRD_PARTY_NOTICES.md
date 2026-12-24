@@ -16,6 +16,12 @@ Insula's own code is licensed under the GNU GPL v3 or later (see [LICENSE](LICEN
 - License: BSD 2-Clause, © 2019 Aous Naman, Kakadu Software Pty Ltd and the University of New South Wales; reproduced in [licenses/OpenJPH-LICENSE.txt](licenses/OpenJPH-LICENSE.txt) and at the top of `HtBlock.java`. The BSD licence is compatible with the GPL.
 - The OpenJPH command-line encoder was also used, outside the app, to make the HTJ2K test files in `tests/data/htj2k/`.
 
+## VerSe (training data of the vertebra network)
+
+- Source: https://github.com/anjany/verse. A. Sekuboyina et al., *VerSe: A Vertebrae labelling and segmentation benchmark for multi-detector CT images*, Medical Image Analysis 2021; M. T. Löffler et al., *A Vertebral Segmentation Dataset with Fracture Grading*, Radiology: Artificial Intelligence 2020; H. Liebl et al., *A computed tomography vertebral segmentation dataset with anatomical variations and multi-vendor scanner data*, Scientific Data 2021.
+- Used by `tools/spine-net/` to train the network that recognizes vertebrae for the spine labels. The app includes only the trained weights, `core/res/spine_net.bin`; no scan or label is in the app or in this repository.
+- License of the scans and labels: Creative Commons Attribution-ShareAlike 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Changes: the scans were averaged onto a 3 mm grid, and the expert centroids turned into a heat map and level map to train on. Where the weights count as adapted from them, they are offered under the GNU GPL v3, which CC BY-SA 4.0 names as a compatible licence.
+
 ## JSON-java (org.json), desktop app
 
 - Source: https://github.com/stleary/JSON-java, tag 20250517, included unmodified in `desktop/lib-src/org/json/`.

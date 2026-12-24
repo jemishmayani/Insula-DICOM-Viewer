@@ -38,3 +38,8 @@ core/src/ucar/jpeg/   JJ2000 JPEG 2000 decoder, from https://github.com/Unidata/
 core/src/ucar/jpeg/jj2000/j2k/entropy/decoder/HtBlock.java
                  HTJ2K block decoder ported from OpenJPH, https://github.com/aous72/OpenJPH
                  BSD 2-Clause License: licenses/OpenJPH-LICENSE.txt
+core/res/spine_net.bin
+                 Weights of the vertebra network, trained by this project on the VerSe
+                 CT scans and expert labels, https://github.com/anjany/verse
+                 (Sekuboyina et al. 2021; Loeffler et al. 2020; CC BY-SA 4.0).
+                 The scans themselves are not included.

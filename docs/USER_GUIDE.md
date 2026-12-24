@@ -163,11 +163,11 @@ On CT, **More › Spine and rib labels › Label vertebrae and ribs** finds and 
 
 Three kinds of label show how sure the count is:
 
-- **T7**: sure. On public test scans it had not seen, @PLAIN@ of these names were right.
-- **T7?**: likely, but check it. @ASK@ of these were right.
+- **T7**: sure. On public test scans none of these names was wrong, but on another scan one can be.
+- **T7?**: likely, but check it. About 6 in 7 of these were right.
 - **V3**: a vertebra whose level couldn't be told, with its place from the top.
 
-Labels appear beside the vertebral bodies and where ribs cross the image at least 4 cm from the midline ("Rib 8R", "Rib 8L"), on axial, coronal, sagittal, and MPR images. Unusual anatomy is where the count goes wrong most: 11 or 13 pairs of ribs, six lumbar vertebrae, or a transitional vertebra can move every name below or above it by one, and a name without a "?" can be wrong too. **How the numbering was made** says how the count was reached and warns when it suspects such a spine; **Move every label up / down one level** corrects it. The sacrum is not labelled. These labels are assistive and not validated; count the levels yourself before reporting one.
+Labels appear beside the vertebral bodies and where ribs cross the image at least 4 cm from the midline ("Rib 8R", "Rib 8L"), on axial, coronal, sagittal, and MPR images. Unusual anatomy is where the count goes wrong most: 11 or 13 pairs of ribs, six lumbar vertebrae, or a transitional vertebra can move every name below or above it by one, and a name without a "?" can be wrong too. **How the numbering was made** says how the count was reached and warns when it suspects such a spine (ribs on L1, none on T12 though T11 has one, or a count that finds 11 or 13 thoracic or six lumbar vertebrae; the names in doubt then carry a "?"); **Move every label up / down one level** corrects it. The sacrum is not labelled. These labels are assistive and not validated; count the levels yourself before reporting one.
 
 ## 5. MPR and 3D
 

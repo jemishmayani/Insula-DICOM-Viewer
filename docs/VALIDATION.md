@@ -206,7 +206,7 @@ The desktop smoke test opens the same kind of run in the viewer: it opens subtra
 
 **Sending (STOW-RS) and PACS errors.** `PacsSendTest` against a mock server: 25 images in batches, 2 refused and reported; wrong password, server without STOW-RS, and a stopped send keep every file for Retry; 401, 403, 406, 500, and a silent server give the right messages.
 
-**Spine and rib labels (Beta).** Checked visually on four CT scans (no ground-truth labels are available for them), at the app's working resolution (2.2–2.7 mm voxels), with full-resolution sagittal images for the level boundaries:
+**Spine and rib labels (Beta), up to 1.23.1.** The method below was replaced after 1.23.1: see section 14. Checked visually on four CT scans (no ground-truth labels are available for them), at the app's working resolution (2.2–2.7 mm voxels), with full-resolution sagittal images for the level boundaries:
 
 | Scan | Vertebrae | Ribs | Numbering |
 |---|---|---|---|
@@ -312,7 +312,7 @@ Not yet validated: the Windows link registration and receiver firewall prompts, 
 - Files without UIDs group by patient, date, series number and modality; studies whose files carry different patient IDs are flagged.
 - A settings file damaged on disk is restored from its backup copy and the damaged file is kept aside; the transfer log keeps retry details only for recent entries.
 
-**Spine labels, VerSe re-test (22 December 2026).** The same 35 VerSe scans and 406 vertebrae, at the app's working resolution:
+**Spine labels, VerSe re-test (22 December 2026), 1.23.1 and before; see section 14 for the version after it.** The same 35 VerSe scans and 406 vertebrae, at the app's working resolution:
 
 | | Right name (without "?") | Wrong name (without "?") | Found, not numbered | Not found | Scans that failed |
 |---|---|---|---|---|---|
@@ -326,8 +326,47 @@ The 25 wrong names that 1.23.0 showed without a "?" were on three scans. On two 
 
 **Not checked here:** the computer app's GPU 3D code needs Java 22 to compile and was not built in this check (no change to how it renders); the Android changes were built and their permissions read back from the APK, not run on a phone.
 
+## 14. Spine labels recognized by a network (after 1.23.1)
+
+The spine labels no longer count from ribs, discs, the carina and the sacrum. A small neural network (`SpineNet`, 1.6 million weights, [tools/spine-net](../tools/spine-net/README.md)) finds each vertebra on a 3 mm grid and says how much it looks like each level; all vertebrae are then numbered together. The results below replace the VerSe results of sections 9 and 13, which describe versions up to 1.23.1.
+
+**Why the old count failed.** 19 of the 35 test scans are cropped narrowly around the spine or have thick slices, so the ribs, sacrum or canal the old count rested on aren't in the picture or are blurred at 3 to 4 mm voxels. Nothing in it recognized a vertebra by its own look.
+
+**Data.** VerSe 2019 and 2020 (public CT scans with expert vertebra labels, CC BY-SA 4.0). 181 scans trained the network, 40 others chose the settings of the count and of the "?", and two groups only tested it: the 35 scans used since 1.21.0, and the 109 usable scans of the VerSe test sets, run once after every setting was final. No person is in two of these groups; one test scan (verse550) was left out because it is also in a training set under another name.
+
+**The same 35 scans, 406 vertebrae**, old and new. A vertebra counts as found when a label lies on its body, and as right when the name matches; the numbers in brackets had no "?":
+
+| Region | Vertebrae | Right, 1.23.1 | Right, new | Wrong, 1.23.1 | Wrong, new |
+|---|---|---|---|---|---|
+| Neck | 78 | 0 | 71 (71) | 6 (0) | 6 (0) |
+| Chest | 200 | 35 (0) | 186 (135) | 47 (0) | 14 (0) |
+| Lumbar | 128 | 20 (0) | 123 (54) | 19 (0) | 5 (0) |
+| All | 406 | 55 (0) | 380 (260) | 72 (0) | 25 (0) |
+
+1.23.1 also left 100 vertebrae unnumbered and did not find 179; the new version leaves none unnumbered and misses one. 33 of the 35 scans are right at every level. The other two are one level off: a person with 13 thoracic vertebrae, and a scan from T8 down that was counted with eleven thoracic vertebrae.
+
+**109 scans that neither trained nor tuned it, 1359 vertebrae:**
+
+| Region | Vertebrae | Right, no "?" | Right with "?" | Wrong, no "?" | Wrong with "?" | Not numbered | Not found |
+|---|---|---|---|---|---|---|---|
+| Neck | 192 | 189 | 2 | 0 | 0 | 0 | 1 |
+| Chest | 724 | 542 | 152 | 0 | 28 | 0 | 2 |
+| Lumbar | 443 | 207 | 201 | 0 | 29 | 5 | 1 |
+| All | 1359 | 938 | 355 | 0 | 57 | 5 | 4 |
+
+95% of the vertebrae get the right name, and 100 of the 109 scans are right at every level. 86% of the names with a "?" are right (355 of 412).
+
+**The "?" was changed after this test, the names were not.** In the first run, with settings chosen on the 40 scans only, 1143 of the 1161 names without a "?" were right (98.4%). The 18 wrong ones were in two scans, one of a person with six lumbar vertebrae and one with thirteen thoracic; 6 more were in the scan with thirteen among the 35. The app's own note already doubted two of these three counts. Since then a count that finds eleven or thirteen thoracic or six lumbar vertebrae carries a "?", from T11 down when it starts at a neck it is certain of and throughout when not. That moved 205 right names of the 109 scans to "?" as well. Because the rule was written knowing these results, "no wrong name without a ?" is not an independent result: 98% is, and wrong names without a "?" must still be expected on other scans.
+
+**What is still wrong.** Nearly every error is a whole scan, or its lower part, one level off. Eight of the 109 scans have wrong names: three of people with six lumbar vertebrae (L6), one with a thirteenth thoracic vertebra (T13), four with the usual number. Right at every level are 15 of the 18 scans with an L6, 1 of the 2 with a T13 and the only one with 11 thoracic vertebrae. Where a scan shows neither the neck nor clear ribs, an extra or missing vertebra can look the same as a count one level off, and the app can't tell. The "?" also appears when ribs are found on L1, or on T11 and not on T12; that puts it on some right counts too, because the short twelfth rib is sometimes missed.
+
+**Limits.** VerSe holds unusual spines on purpose, more than most hospitals see. How the labels do on children, on spines with much metal or tumour, and on scanners unlike those in VerSe was not measured separately. The network does not recognize synthetic scans, so the synthetic scans of section 9 now check only what follows it (names, ribs, notes): 14 of the 15 are named right throughout, and the one with 13 pairs of ribs carries a "?" on every name and a note about the ribs on L1. The sacrum is no longer labelled. Recognizing a whole spine takes about 1 second on four cores of a computer; the time on a phone was not measured.
+
+**Correction to the test.** On tilted scans the test placed the expert centres up to 122 mm beside their vertebrae. Corrected, 1.23.1 scores 55 right, 72 wrong, 100 unnumbered and 179 not found, against 55, 72, 98 and 181 as published.
+
 ## Not yet verified
 
+- The spine labels on a phone (speed and memory), and on scans from other hospitals than those in VerSe
 - Behaviour on physical devices across Android versions, screen sizes, and vendors (manual testing so far)
 - Touch-gesture usability
 - Interoperability with specific commercial PACS products

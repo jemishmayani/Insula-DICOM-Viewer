@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- **Spine labels name most vertebrae right.** The labels no longer count from ribs, discs and the sacrum, which many scans don't show clearly. A small neural network now recognizes each vertebra by its look, and all are counted together. On the 35 VerSe scans used since 1.21.0, right names rose from 55 to 380 of 406 and wrong ones fell from 72 to 25; on 109 other scans it had never seen, 95% are right. It runs inside the app, with no connection
+- **The "?" means something again.** On those 144 scans every wrong name carries one, as do about 3 in 10 of the right ones; on other scans a wrong name without a "?" is still possible. A vertebra whose level can't be told is shown as V1, V2… Most errors left are whole scans one level off, often in people with an extra or missing vertebra: count the levels yourself before reporting one
+- The sacrum is no longer labelled
+- The network was trained on the public VerSe CT scans (CC BY-SA 4.0), credited in the notices; the app grows by about 1.4 MB
+- Tests: the VerSe job placed expert labels beside the vertebrae on tilted scans, which is corrected; it can now train the network and test it on scans kept apart. New test of the counting on spines of known anatomy
+
 ## 1.23.1
 - **Spine labels: only a landmark that settles the exact level removes the "?".** On 35 VerSe scans, 1.23.0 still showed 25 wrong names without one: the tracheal carina agrees with a count one level off, and a count up from the sacrum alone has nothing to check it. Now only T1 and T12 found twelve levels apart, or the sacrum five vertebrae below the last rib, remove it. On those scans every name now carries a "?", right or wrong
 - **Spine labels: fixed a loss of accuracy from 1.22.1.** The rules that keep head and neck vessels apart from bone in 3D also ran before the spine labels, and raised the wrong names on the VerSe scans from 72 to 105. The labels find bone as they did in 1.22.0 again; the 3D view keeps the new rules

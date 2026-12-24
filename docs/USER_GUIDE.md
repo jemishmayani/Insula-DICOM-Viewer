@@ -159,7 +159,15 @@ Measurements and key images on stored series are **saved automatically** and inc
 
 ### Spine and rib labels (Beta)
 
-On CT, **More › Spine and rib labels › Label vertebrae and ribs** finds the spinal canal, the vertebral bodies and discs, and the ribs, and numbers them. In the chest, each vertebra is found from the rib necks and transverse processes beside it, which stay clear on thick slices. Vertebrae with ribs are thoracic, counted from the last rib-bearing one (T12) or the first (T1), and the count is checked against the tracheal carina (usually level with the T4/T5 disc); a chest scan with ribs on every level is numbered from the carina. Without ribs, the count starts from the sacrum (L5). Labels are shown without a "?" only when a second landmark settles the exact level: T1 and T12 are both found twelve levels apart, or the sacrum lies five rib-free levels below T12. The carina can't, because it varies by a level or two. On most scans every label therefore carries a "?". These labels, ribs included, are not confirmed, and **How the numbering was made** says which landmarks the count rests on. On public test scans, more names were wrong than right. Labels appear beside the vertebral bodies and where ribs cross the image at least 4 cm from the midline ("Rib 8R", "Rib 8L"), on axial, coronal, sagittal, and MPR images. Extra or missing ribs, transitional vertebrae, or a missed rib shift the count: **Move every label up / down one level** corrects it, and **How the numbering was made** says which anchor was used. These labels are assistive and not validated; count the levels yourself before reporting one.
+On CT, **More › Spine and rib labels › Label vertebrae and ribs** finds and names the vertebrae, and traces the ribs. A small neural network, which learned from public CT scans with expert labels, recognizes each vertebra by how it and its surroundings look; all vertebrae are then counted together, one level after the other. It runs on your phone or computer, and no image leaves it.
+
+Three kinds of label show how sure the count is:
+
+- **T7**: sure. On public test scans it had not seen, @PLAIN@ of these names were right.
+- **T7?**: likely, but check it. @ASK@ of these were right.
+- **V3**: a vertebra whose level couldn't be told, with its place from the top.
+
+Labels appear beside the vertebral bodies and where ribs cross the image at least 4 cm from the midline ("Rib 8R", "Rib 8L"), on axial, coronal, sagittal, and MPR images. Unusual anatomy is where the count goes wrong most: 11 or 13 pairs of ribs, six lumbar vertebrae, or a transitional vertebra can move every name below or above it by one, and a name without a "?" can be wrong too. **How the numbering was made** says how the count was reached and warns when it suspects such a spine; **Move every label up / down one level** corrects it. The sacrum is not labelled. These labels are assistive and not validated; count the levels yourself before reporting one.
 
 ## 5. MPR and 3D
 
@@ -350,7 +358,7 @@ Insula isn't updated automatically. In **About Insula**, tap **Check for updates
 | MPR: "The slices weren't evenly spaced" | Insula placed the slices at their true positions. If it also warns about a large gap (for example a missing slice), that part is filled in from its neighbours: don't measure there |
 | MPR: "Some slices share a position" | The series holds several phases or repeated scans; pick a series with one phase |
 | "Incomplete image: the file ends early" | The file was cut short when it was copied or sent. The missing part shows black; get the file again |
-| Spine labels with "?" | Only one landmark was found, so the count isn't confirmed. Count the levels yourself, or move the labels up or down |
+| Spine labels with "?", or V1, V2… | The app isn't sure of the level ("?") or can't tell it (V). Count the levels yourself, or move the labels up or down |
 | Computer: a second Insula window doesn't open | Insula runs once per user. Opening a file or link sends it to the window already open, and brings that window to the front |
 | Computer: something failed without a message | About Insula › Error log shows what failed (no patient details); attach it to a problem report |
 | Computer (Linux): everything is tiny, or too big, on a high-resolution screen | Insula follows the desktop's scaling (KDE Plasma, GNOME, Hyprland, Xft.dpi, GDK_SCALE). Java on Linux can only scale by whole numbers, so 150% and 175% show at 200% and 125% at 100%. To choose yourself: Settings › Viewer › Interface size (100%, 200%, 300%), then restart. About › This copy shows the size in use and where it came from |

@@ -31,6 +31,7 @@ class Scan:
         s.vox = (s.mm - s.org) / STEP                                               # voxel units, x y z
         s.info = g["info"]
         s.set, _, s.subject = s.case.partition("_")
+        s.subject = s.subject.split("-")[0]                                         # verse500-1: a second scan of verse500
 
     @property
     def a(s):
@@ -83,7 +84,7 @@ def split(scans, quiet=False):
         for s in ss:
             if kind == "same35" and (s.set, s.subject) not in first: continue
             if kind == "test" and not s.set.endswith("test"): continue
-            if any(s.names == t.names for t in seen): continue            # the same scan in two sets counts once
+            if any(s.names == t.names and np.abs(np.diff(s.mm, axis=0) - np.diff(t.mm, axis=0)).max() < 2 for t in seen): continue   # the same scan in two sets counts once
             seen.append(s)
         out[kind] += seen
     if not quiet:

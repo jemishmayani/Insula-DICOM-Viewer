@@ -17,15 +17,30 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import spine_verse as sv
 
 
+def more(names, first):
+    """People with several scans: the ones after the first, as <subject>-1, <subject>-2..."""
+    out = {}
+    ctds = {os.path.basename(n): n for n in names if n.endswith("_ctd.json")}
+    for ct in sorted(n for n in names if n.endswith(("_ct.nii.gz", "_ct.nii"))):
+        s = sv.subject_of(os.path.basename(ct))
+        if not s or s not in first or ct == first[s][0]: continue
+        stem = os.path.basename(ct).split("_ct.nii")[0]
+        mine = [v for k, v in ctds.items() if k.startswith(stem + "_")]
+        if len(mine) == 1: out["%s-%d" % (s, 1 + sum(k.startswith(s + "-") for k in out))] = (ct, mine[0])
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("store"); ap.add_argument("--set", required=True); ap.add_argument("--shard", default="0/1")
+    ap.add_argument("--more", action="store_true", help="second and later scans of people who have several")
     ap.add_argument("--java", required=True); ap.add_argument("--minutes", type=float, default=90)
     a = ap.parse_args()
     i, n = map(int, a.shard.split("/"))
     os.makedirs(a.store, exist_ok=True)
     z = zipfile.ZipFile(sv.RangeFile(sv.BASE % a.set))
     pairs = sv.pair_members(z.namelist())
+    if a.more: pairs = more(z.namelist(), pairs)
     mine = list(pairs)[i::n]
     print("%s: %d labelled scans, %d in this part" % (a.set, len(pairs), len(mine)), flush=True)
     t_end, left = time.time() + 60 * a.minutes, 0

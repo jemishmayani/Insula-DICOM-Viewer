@@ -17,6 +17,9 @@ on:
       peaks:
         description: "For labels: 1 = only print what the network finds in each scan (for SpineCount)"
         default: ""
+      scans:
+        description: "For fetch: which parts of which sets, as a JSON list"
+        default: '["verse19training 0/2", "verse19training 1/2", "verse19validation 0/1", "verse19test 0/1", "verse20training 0/3", "verse20training 1/3", "verse20training 2/3", "verse20validation 0/2", "verse20validation 1/2", "verse20test 0/3", "verse20test 1/3", "verse20test 2/3", "verse19training 0/1 more", "verse20training 0/3 more", "verse20training 1/3 more", "verse20training 2/3 more"]'
       minutes:
         description: "For train: training time in minutes, at most 330; several numbers give one run each"
         default: "330"
@@ -111,8 +114,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        part: [verse19training 0/2, verse19training 1/2, verse19validation 0/1, verse19test 0/1, verse20training 0/3, verse20training 1/3,
-               verse20training 2/3, verse20validation 0/2, verse20validation 1/2, verse20test 0/3, verse20test 1/3, verse20test 2/3]
+        part: ${{ fromJSON(inputs.scans) }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Java
@@ -128,8 +130,8 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           set -- $PART
-          echo "set=$1" >> "$GITHUB_OUTPUT"; echo "shard=$2" >> "$GITHUB_OUTPUT"
-          echo "key=verse3mm-$1-$(echo "$2" | tr / _)" >> "$GITHUB_OUTPUT"
+          echo "set=$1" >> "$GITHUB_OUTPUT"; echo "shard=$2 ${3:+--more}" >> "$GITHUB_OUTPUT"
+          echo "key=verse3mm-${3:+$3-}$1-$(echo "$2" | tr / _)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         with:
           path: tests/.cache/verse3mm
@@ -140,7 +142,7 @@ jobs:
           SET: ${{ steps.k.outputs.set }}
           SHARD: ${{ steps.k.outputs.shard }}
         run: |
-          python3 -u tests/python/spine_fetch.py tests/.cache/verse3mm --set "$SET" --shard "$SHARD" --minutes 120 \
+          python3 -u tests/python/spine_fetch.py tests/.cache/verse3mm --set "$SET" --shard $SHARD --minutes 120 \
             --java "java -Xmx6g -Dinsula.platform=com.insula.dicomviewer.TestPlatform -cp tests/.out"
           du -sh tests/.cache/verse3mm
       - uses: actions/cache/save@v4
@@ -224,6 +226,26 @@ jobs:
           path: tests/.cache/verse3mm
           key: verse3mm-verse20test-2_3
           restore-keys: verse3mm-verse20test-2_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-more-verse19training-0_1
+          restore-keys: verse3mm-more-verse19training-0_1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-more-verse20training-0_3
+          restore-keys: verse3mm-more-verse20training-0_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-more-verse20training-1_3
+          restore-keys: verse3mm-more-verse20training-1_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-more-verse20training-2_3
+          restore-keys: verse3mm-more-verse20training-2_3-
       - name: Train
         env:
           MINUTES: ${{ matrix.minutes }}

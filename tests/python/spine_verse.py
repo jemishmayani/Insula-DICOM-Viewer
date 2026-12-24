@@ -118,7 +118,7 @@ def read_nifti(data):
         raise ValueError("unsupported NIfTI data type %d" % dtype)
     a = np.frombuffer(data, dtype=e + DTYPES[dtype], count=nx * ny * nz, offset=off).reshape(nz, ny, nx)
     if slope not in (0.0, 1.0) or inter != 0.0:
-        a = a * (slope or 1.0) + inter
+        a = a.astype(np.float32) * np.float32(slope or 1.0) + np.float32(inter)      # single precision: big scans fill the memory
     return a, aff
 
 
@@ -181,8 +181,9 @@ def shrink(b, sp, origin):
     if f == [1, 1, 1]:
         return b, sp, origin
     nz, ny, nx = (b.shape[0] // f[2]) * f[2], (b.shape[1] // f[1]) * f[1], (b.shape[2] // f[0]) * f[0]
-    c = b[:nz, :ny, :nx].astype(np.float32)
-    c = c.reshape(nz // f[2], f[2], ny // f[1], f[1], nx // f[0], f[0]).mean(axis=(1, 3, 5))
+    c = np.empty((nz // f[2], ny // f[1], nx // f[0]), np.float32)
+    for k in range(len(c)):                                    # slab by slab, to save memory
+        c[k] = b[k * f[2]:(k + 1) * f[2], :ny, :nx].astype(np.float32).reshape(f[2], ny // f[1], f[1], nx // f[0], f[0]).mean(axis=(0, 2, 4))
     origin = [origin[n] + (f[n] - 1) * sp[n] / 2 for n in range(3)]
     return c, [sp[n] * f[n] for n in range(3)], origin
 

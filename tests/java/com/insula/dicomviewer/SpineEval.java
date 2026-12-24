@@ -78,7 +78,9 @@ public class SpineEval {
                 Vol3D v = prep ? SpinePrep.vol(base) : load(base, 2);
                 vol = v;
                 params = Seg.estimate(v, false).summary;
-                Spine.Result r = Spine.label(v, Spine.recognize(prep ? SpinePrep.net(base) : SpineNet.grid(SpinePrep.volume(base)), null), null);
+                java.util.List<SpineNet.Named> ch = Boolean.getBoolean("spine.given") ? given(base)
+                        : Spine.recognize(prep ? SpinePrep.net(base) : SpineNet.grid(SpinePrep.volume(base)), null);
+                Spine.Result r = Spine.label(v, ch, null);
                 c.put("voxel", v.sx);
                 c.put("zRange", new JSONArray(new double[]{v.origin[2], v.origin[2] + (v.nz - 1) * v.sz}));
                 c.put("uncertain", r.uncertain);
@@ -105,6 +107,28 @@ public class SpineEval {
             out.put(c);
         }
         java.nio.file.Files.write(new File(a[0]).toPath(), out.toString(1).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * -Dspine.given=true: the vertebrae are given, not recognized. The network learned from patients and doesn't know the
+     * synthetic scans, but everything after it can be checked on them. A thirteenth thoracic vertebra is given as looking
+     * like L1, and those below it one lower: only its ribs can then show that the count is off.
+     */
+    static java.util.List<SpineNet.Named> given(String base) throws Exception {
+        JSONArray g = new JSONObject(new String(Library.readFile(new File(base + "_gt.json")), StandardCharsets.UTF_8)).getJSONArray("levels");
+        java.util.List<SpineNet.Peak> l = new java.util.ArrayList<>();
+        java.util.Random rnd = new java.util.Random(1);
+        boolean t13 = false;
+        for (int i = 0; i < g.length(); i++) {
+            String n = g.getJSONObject(i).getString("name");
+            if (n.equals("S")) continue;
+            int pos = 0;
+            while (!SpineNet.nameOf(pos).equals(n)) pos++;
+            if (pos == SpineNet.T13) t13 = true;
+            JSONArray c = g.getJSONObject(i).getJSONArray("c");
+            l.add(SpineCountTest.peak(new double[]{c.getDouble(0), c.getDouble(1), c.getDouble(2)}, 0.8, t13 ? pos + 1 : pos, 0.35, rnd));
+        }
+        return SpineNet.count(l);
     }
 
     /** Loads the raw volume and resamples it isotropically within quality tier `tier`, keeping patient positions. */

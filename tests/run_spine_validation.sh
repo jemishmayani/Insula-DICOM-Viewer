@@ -59,12 +59,10 @@ six_lumbar_sacrum|--fov T10:S --lumbar 6
 eleven_ribs_sacrum|--fov T9:S --thoracic 11
 EOF
   CASES=$(ls "$D"/*_gt.json | sed 's/_gt\.json$//')
-  $JAVA -cp "$CP" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1
-  # Cases with a transitional vertebra (T13, L6, 11 ribs) are named by the usual count, so they can't all be right
-  # by VerSe's labels: they must carry a note instead (checked below). The rest must be exactly right.
-  python3 $T/python/spine_score.py "$WORK/pred.json" "$D" --report "$WORK/report.md" --json "$WORK/scores.json" --title "Spine labels on synthetic scans" > /dev/null || exit 1
+  $JAVA -Dspine.given=true -cp "$CP" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES > /dev/null || exit 1
+  python3 $T/python/spine_score.py "$WORK/pred.json" "$D" --report "$WORK/report.md" --json "$WORK/scores.json" --title "Spine labels on synthetic scans, vertebrae given" > /dev/null || exit 1
   python3 - "$WORK/scores.json" "$WORK/pred.json" <<'PY'
-import json, sys
+import json, re, sys
 scores = {r["case"]: r for r in json.load(open(sys.argv[1]))}
 preds = {p["case"]: p for p in json.load(open(sys.argv[2]))}
 fails = 0
@@ -72,28 +70,19 @@ def check(name, ok, detail):
     global fails
     print(("PASS " if ok else "FAIL ") + name + "  " + detail)
     fails += not ok
-transitional = {"thirteen_ribs", "eleven_ribs", "six_lumbar", "six_lumbar_sacrum"}
 for c, r in sorted(scores.items()):
     p = preds[c]
-    if c == "eleven_ribs_sacrum":
-        # Without T1 or the carina in the scan, 11 pairs of ribs can't be told from 12, so the thoracic names are one
-        # level off; the lumbar ones, counted from the last rib and confirmed by the sacrum, must be right.
-        lum = [(g, n) for g, n in r["rows"] if g.startswith("L")]
-        check(c + ": lumbar levels right", all(n == g for g, n in lum), " ".join("%s as %s" % (g, n) for g, n in lum))
+    names = [l["name"] for l in p.get("levels", [])]
+    if c == "thirteen_ribs":
+        check(c + ": no name without a ?", all(n.endswith("?") for n in names), " ".join(names))
+        check(c + ": the ribs on L1 are noticed", "seems to carry ribs" in p.get("note", ""), p.get("note", "")[:110])
         continue
-    if c in transitional:
-        plain = [(g, n) for g, n in r["rows"] if n is not None and not n.endswith("?") and n != g]
-        check(c + ": no wrong name without a ?", not plain, " ".join("%s as %s" % w for w in plain))
-        check(c + ": count flagged", bool(p.get("note")), (p.get("note") or "no note")[:110])
-        if c.startswith("six_lumbar"):
-            names = [l["name"].rstrip("?") for l in p["levels"]]   # "?" marks an unconfirmed count, not another name
-            check(c + ": the sixth lumbar vertebra isn't called S", names.count("S") <= 1 and "L6" in names, " ".join(names[-4:]))
-        continue
-    # the top vertebra of a whole-spine phantom is cut by the scan's edge and may be missed; nothing may be misnamed
-    wrong = [(g, n) for g, n in r["rows"] if n is not None and n.rstrip("?") != g]
-    missed = [g for g, n in r["rows"] if n is None]
-    check(c + ": every vertebra named right", not wrong and len(missed) <= 1, "%d of %d right%s%s" % (r["correct"], r["n"],
-          ", wrong: " + " ".join("%s as %s" % w for w in wrong) if wrong else "", ", missed: " + " ".join(missed) if missed else ""))
+    wrong = [(g, n) for g, n in r["rows"] if g != "S" and n is not None and n.rstrip("?") != g]
+    missed = [g for g, n in r["rows"] if g != "S" and n is None]
+    check(c + ": every vertebra named right", not wrong and not missed, "%d of %d%s" % (r["correct"], r["n"], " ".join([""] + ["%s as %s" % w for w in wrong] + ["missed " + m for m in missed])))
+    check(c + ": ribs on thoracic vertebrae, or said to be on L1", all(re.match("T", l["name"]) or not l["ribs"] or (l["name"] == "L1?" and "seems to carry ribs" in p["note"]) for l in p["levels"]), "%d ribs, on %s" % (p["ribs"], " ".join(l["name"] for l in p["levels"] if l["ribs"])))
+    if c.startswith(("eleven", "six")):
+        check(c + ": unusual count noted", bool(p.get("note")), p.get("note", "")[:110])
 sys.exit(1 if fails else 0)
 PY
   ;;

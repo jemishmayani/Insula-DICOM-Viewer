@@ -66,7 +66,11 @@ def groups(scans):
     return [find(i) for i in range(len(scans))], twins
 
 
-FIRST20 = {"verse19validation": 20, "verse20validation": 20}
+# the 35 scans on which every version of the labels since 1.21.0 was tested
+SAME35 = {
+    "verse19validation": "verse010 verse013 verse016 verse018 verse022 verse023 verse026 verse041 verse047 verse058 verse067 verse071 verse073 verse078 verse093 verse095".split(),
+    "verse20validation": "gl017 gl045 gl059 gl068 gl099 gl144 gl153 gl352 gl380 gl479 verse505 verse508 verse511 verse513 verse522 verse529 verse530 verse545 verse547".split(),
+}
 
 
 def split(scans, quiet=False):
@@ -74,8 +78,7 @@ def split(scans, quiet=False):
     g, twins = groups(scans)
     by = {}
     for s, k in zip(scans, g): by.setdefault(k, []).append(s)
-    names = {k: sorted(s.subject for s in scans if s.set == k) for k in FIRST20}
-    first = {(k, n) for k, c in FIRST20.items() for n in names[k][:c]}
+    first = {(k, n) for k, v in SAME35.items() for n in v}
     out = {"train": [], "tune": [], "same35": [], "test": []}
     for ss in by.values():
         kinds = {"same35" if (s.set, s.subject) in first else "test" if s.set.endswith("test") else "tune" if s.set.endswith("validation") else "train" for s in ss}
@@ -108,5 +111,4 @@ def split(scans, quiet=False):
 if __name__ == "__main__":
     parts = split(load(sys.argv[1]), quiet=len(sys.argv) > 2)
     if len(sys.argv) > 2:
-        # the first tests of the labels left out 5 of the 40 scans of same35, by their softer bone at the expert centroids
-        print(" ".join(s.path[:-7] for s in parts[sys.argv[2]] if usable(s) and (sys.argv[2] != "same35" or s.info["bone_hu"] >= 100)))
+        print(" ".join(s.path[:-7] for s in parts[sys.argv[2]] if usable(s)))

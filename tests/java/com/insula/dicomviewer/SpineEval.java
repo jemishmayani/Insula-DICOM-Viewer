@@ -17,7 +17,7 @@ import org.json.JSONObject;
 /**
  * Runs the spine and rib labels (Spine.label: the same bone separation and labelling the app uses) on CT volumes stored as
  * raw int16 plus a JSON header, and writes what was found for spine_score.py to compare with the true levels.
- * The volume is resampled the way the app does it for labels (Vol3D quality tier 2, about 2 mm voxels).
+ * The volume is resampled the way the app does it for labels (Vol3D quality tier 2, and the 3 mm grid of the vertebra network).
  *
  * Header (base.json): nx, ny, nz; sp [mm x, y, z]; origin [patient mm of voxel 0,0,0]; the raw data (base.raw,
  * little-endian, x fastest) must already be in patient order: x towards the patient's left, y towards the back,
@@ -74,13 +74,13 @@ public class SpineEval {
             c.put("case", new File(base).getName());
             long t0 = System.nanoTime();
             try {
-                Vol3D v = load(base, Integer.getInteger("spine.tier", 2));
+                boolean prep = new File(base + ".prep.json").exists();   // a scan kept by spine_fetch.py
+                Vol3D v = prep ? SpinePrep.vol(base) : load(base, 2);
                 vol = v;
                 params = Seg.estimate(v, false).summary;
-                Spine.Result r = Spine.label(v, null);
+                Spine.Result r = Spine.label(v, Spine.recognize(prep ? SpinePrep.net(base) : SpineNet.grid(SpinePrep.volume(base)), null), null);
                 c.put("voxel", v.sx);
                 c.put("zRange", new JSONArray(new double[]{v.origin[2], v.origin[2] + (v.nz - 1) * v.sz}));
-                c.put("method", r.method);
                 c.put("uncertain", r.uncertain);
                 c.put("anchor", r.anchor);
                 c.put("note", r.note);
@@ -90,7 +90,7 @@ public class SpineEval {
                     o.put("name", l.name);
                     o.put("c", new JSONArray(l.c));
                     o.put("halfH", l.halfH);
-                    o.put("ribs", l.ribs);
+                    o.put("ribs", l.ribs); o.put("sure", l.sure);
                     lv.put(o);
                 }
                 c.put("levels", lv);

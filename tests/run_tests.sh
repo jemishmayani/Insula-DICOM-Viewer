@@ -25,7 +25,7 @@ if [ ! -f "$CACHE/org-json/JSONObject.java" ]; then
   done
 fi
 javac -nowarn -encoding UTF-8 -d "$OUT" "$CACHE"/org-json/*.java $(find core/src -name '*.java') 2>&1 | grep -v "^Note:" ; [ ${PIPESTATUS[0]} -eq 0 ] || exit 1
-CP="$OUT"
+CP="$OUT:core/res"
 javac -nowarn -cp "$CP" -d "$OUT" $(find $T/java -name '*.java') 2>&1 | grep -v "^Note:" ; [ ${PIPESTATUS[0]} -eq 0 ] || exit 1
 
 PASSED=(); FAILED=()
@@ -118,6 +118,7 @@ index() {
 }
 step "Start-up index: same images as reading every file, changed files re-read" index
 step "Study types, presets, measurements, quality" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmartToolsTest
+step "Spine labels: counting on spines of known anatomy" $JAVA -cp "$CP" com.insula.dicomviewer.SpineCountTest
 audit_fixes() {
   local cs; cs=$(python3 -c "import pydicom.data,os;print(os.path.dirname(pydicom.data.get_charset_files('chrH31.dcm')[0]))" 2>/dev/null)
   $JAVA -Xmx2g -Dwork="$WORK/audit" -Dcharsets="$cs" -cp "$CP" com.insula.dicomviewer.AuditFixesTest

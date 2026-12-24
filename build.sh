@@ -49,7 +49,8 @@ dalvik-exchange --dex --min-sdk-version=24 --output=out/classes.dex obj
 
 echo "Packaging..."
 aapt package -f -M "$MANIFEST" -S res -I "$AJ" -F out/unaligned.apk -0 arsc
-(cd out && aapt add unaligned.apk classes.dex >/dev/null)
+cp core/res/spine_net.bin out/          # the vertebra network (SpineNet reads it as a Java resource)
+(cd out && aapt add unaligned.apk classes.dex spine_net.bin >/dev/null)
 zipalign -f -p 4 out/unaligned.apk out/aligned.apk
 
 if [ ! -f "$KS" ]; then

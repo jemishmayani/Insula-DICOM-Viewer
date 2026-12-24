@@ -16,8 +16,11 @@ on:
         description: "Volume resolution for the labels (2 = what the app uses; 1 or 0 = finer)"
         default: "2"
       job:
-        description: "labels = test the labels; fetch = download all VerSe scans for the vertebra network"
+        description: "labels = test the labels; fetch = download all VerSe scans for the vertebra network; train = train it"
         default: "labels"
+      minutes:
+        description: "Training time, one run per number (minutes, at most 330)"
+        default: "330"
 
 permissions:
   contents: read
@@ -141,3 +144,93 @@ jobs:
         with:
           path: tests/.cache/verse3mm
           key: ${{ steps.k.outputs.key }}-${{ github.run_id }}
+
+  # Trains the network (tools/spine-net) on the scans fetched above. The weights are printed at the end of the log.
+  train:
+    if: inputs.job == 'train'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        minutes: ${{ fromJSON(format('[{0}]', inputs.minutes)) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy==2.3.2 torch==2.8.0
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse19training-0_2
+          restore-keys: verse3mm-verse19training-0_2-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse19training-1_2
+          restore-keys: verse3mm-verse19training-1_2-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse19validation-0_1
+          restore-keys: verse3mm-verse19validation-0_1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse19test-0_1
+          restore-keys: verse3mm-verse19test-0_1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20training-0_3
+          restore-keys: verse3mm-verse20training-0_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20training-1_3
+          restore-keys: verse3mm-verse20training-1_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20training-2_3
+          restore-keys: verse3mm-verse20training-2_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20validation-0_2
+          restore-keys: verse3mm-verse20validation-0_2-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20validation-1_2
+          restore-keys: verse3mm-verse20validation-1_2-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20test-0_3
+          restore-keys: verse3mm-verse20test-0_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20test-1_3
+          restore-keys: verse3mm-verse20test-1_3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tests/.cache/verse3mm
+          key: verse3mm-verse20test-2_3
+          restore-keys: verse3mm-verse20test-2_3-
+      - name: Train
+        env:
+          MINUTES: ${{ matrix.minutes }}
+        run: |
+          mkdir -p tests/.cache/net
+          python3 -u tools/spine-net/spine_net.py train tests/.cache/verse3mm tests/.cache/net/ckpt.pt --minutes "$MINUTES" --total "$MINUTES"
+          python3 tools/spine-net/spine_net.py export tests/.cache/net/ckpt.pt tests/.cache/net/spine_net.bin
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: tests/.cache/net
+          key: spine-net-${{ matrix.minutes }}-${{ github.run_id }}
+      - name: Weights (base64)
+        run: sha256sum tests/.cache/net/spine_net.bin; echo BEGIN-WEIGHTS; base64 -w 2000 tests/.cache/net/spine_net.bin; echo END-WEIGHTS

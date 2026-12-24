@@ -7,7 +7,7 @@
 #   tests/run_spine_validation.sh phantoms        synthetic scans with known levels (no download, about a minute)
 #   tests/run_spine_validation.sh verse [N]       VerSe public CT scans with expert labels (downloads them; N scans per set)
 #     SPINE_VERSE_SETS=verse20test,...  which VerSe sets;  SPINE_VERSE_LOCAL=/path  an unpacked VerSe folder (no download)
-#     SPINE_VERSE_MINUTES=60  stop downloading after that long;  SPINE_TIER=0..3  voxel size (2, as in the app);
+#     SPINE_VERSE_MINUTES=60  stop downloading after that long;
 #     SPINE_DETAILS=1  per-scan levels, and text pictures of scans that fail
 #
 # Results go to tests/.work/spine/: report.md (readable), scores.json, pred.json. VerSe scans are cached in
@@ -17,7 +17,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 T=tests; WORK=$T/.work/spine; OUT=$T/.out; CACHE=$T/.cache
 MODE=${1:-phantoms}
-JAVA="timeout 3600 java -Xmx6g -Dinsula.platform=com.insula.dicomviewer.TestPlatform -Dspine.tier=${SPINE_TIER:-2} ${SPINE_DETAILS:+-Dspine.pictures=true}"
+JAVA="timeout 3600 java -Xmx6g -Dinsula.platform=com.insula.dicomviewer.TestPlatform ${SPINE_DETAILS:+-Dspine.pictures=true}"
+CP="$OUT:core/res"
 mkdir -p "$WORK" "$CACHE"
 
 if [ ! -f "$OUT/com/insula/dicomviewer/SpineEval.class" ] || [ -n "$(find core/src $T/java -newer "$OUT/com/insula/dicomviewer/SpineEval.class" -name '*.java' | head -1)" ]; then
@@ -58,7 +59,7 @@ six_lumbar_sacrum|--fov T10:S --lumbar 6
 eleven_ribs_sacrum|--fov T9:S --thoracic 11
 EOF
   CASES=$(ls "$D"/*_gt.json | sed 's/_gt\.json$//')
-  $JAVA -cp "$OUT" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1
+  $JAVA -cp "$CP" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1
   # Cases with a transitional vertebra (T13, L6, 11 ribs) are named by the usual count, so they can't all be right
   # by VerSe's labels: they must carry a note instead (checked below). The rest must be exactly right.
   python3 $T/python/spine_score.py "$WORK/pred.json" "$D" --report "$WORK/report.md" --json "$WORK/scores.json" --title "Spine labels on synthetic scans" > /dev/null || exit 1
@@ -100,7 +101,7 @@ verse)
   python3 -u $T/python/spine_verse.py "$CACHE/verse" "$WORK/verse" ${2:+--limit $2} ${SPINE_VERSE_MINUTES:+--minutes $SPINE_VERSE_MINUTES} \
           ${SPINE_VERSE_SETS:+--sets "$SPINE_VERSE_SETS"} ${SPINE_VERSE_LOCAL:+--local "$SPINE_VERSE_LOCAL"} || exit 1
   CASES=$(ls "$WORK/verse"/*_gt.json | sed 's/_gt\.json$//')
-  $JAVA -cp "$OUT" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1
+  $JAVA -cp "$CP" com.insula.dicomviewer.SpineEval "$WORK/pred.json" $CASES || exit 1
   python3 $T/python/spine_score.py "$WORK/pred.json" "$WORK/verse" --report "$WORK/report.md" --json "$WORK/scores.json" \
           --title "Spine labels on VerSe CT scans (expert labels)" ${SPINE_DETAILS:+--details} --measure
   ;;

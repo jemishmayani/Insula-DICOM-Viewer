@@ -322,7 +322,7 @@ final class SpineNet {
     static int classOf(int pos) { return pos <= T12 ? pos : pos == T13 ? 25 : pos - 1; }
 
     /** Mean distance (mm) from each vertebra's centre to the next one's, C1-C2 to L5-L6, on the training scans. */
-    static double[] GAP = {15, 19, 17.5, 17, 17, 17, 18, 19, 20, 20.5, 21.5, 22, 22.5, 23.5, 24, 25, 27, 29, 32, 33.5, 35, 36, 35.5, 33};
+    static double[] GAP = {15.2, 22.6, 17.1, 16.8, 15.8, 17.8, 19.5, 20.9, 21.1, 21.1, 21.8, 21.9, 22.3, 23, 23.8, 25.1, 27.1, 28.9, 30.8, 32.9, 34.4, 34.5, 33.4, 33.2};
 
     /** Settings of the count, chosen on scans that neither trained nor tested the network. */
     static double EVIDENCE = 0.6, SPREAD = 0.16, MISSED = 2.5, ODD13 = 3, ODD11 = 4, ODD6 = 2, HEAT0 = 2.5;

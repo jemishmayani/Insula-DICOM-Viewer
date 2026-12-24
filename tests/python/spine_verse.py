@@ -67,7 +67,7 @@ class RangeFile(io.RawIOBase):
         if n == 0:
             return b""
         if not (self.buf_at <= self.pos and self.pos + n <= self.buf_at + len(self.buf)):
-            self.buf, self.buf_at = self._fetch(self.pos, max(n, self.CHUNK)), self.pos
+            self.buf, self.buf_at = self._fetch(self.pos, max(n, self.CHUNK if n > 1 << 20 else 1 << 17)), self.pos
         out = self.buf[self.pos - self.buf_at:self.pos - self.buf_at + n]
         self.pos += len(out)
         return out

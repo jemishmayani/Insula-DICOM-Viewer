@@ -20,10 +20,12 @@ if [ "$SCALE" != "1" ]; then
   EXTRA=(-Dsun.java2d.uiScale=$SCALE)
 fi
 rm -rf "$OUT" && mkdir -p "$OUT/classes"
-javac -nowarn --release 17 -encoding UTF-8 -cp "$JAR" -d "$OUT/classes" desktop/tests/com/insula/dicomviewer/DeskSmokeTest.java
-RUN=(java -Xmx2g --enable-native-access=ALL-UNNAMED "${EXTRA[@]}" -cp "$JAR:$OUT/classes" com.insula.dicomviewer.DeskSmokeTest "$OUT")
-if command -v xvfb-run >/dev/null && [ -z "${DISPLAY:-}" ]; then
-  xvfb-run -a -s "-screen 0 ${SCREEN}x24" "${RUN[@]}"
-else
-  "${RUN[@]}"
-fi
+javac -nowarn --release 17 -encoding UTF-8 -cp "$JAR" -d "$OUT/classes" desktop/tests/com/insula/dicomviewer/*.java
+for TEST in DeskSmokeTest DeskMotionTest; do
+  RUN=(java -Xmx2g --enable-native-access=ALL-UNNAMED "${EXTRA[@]}" -cp "$JAR:$OUT/classes" com.insula.dicomviewer.$TEST "$OUT")
+  if command -v xvfb-run >/dev/null && [ -z "${DISPLAY:-}" ]; then
+    xvfb-run -a -s "-screen 0 ${SCREEN}x24" "${RUN[@]}"
+  else
+    "${RUN[@]}"
+  fi
+done

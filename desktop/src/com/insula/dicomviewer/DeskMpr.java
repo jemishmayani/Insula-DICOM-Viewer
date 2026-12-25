@@ -37,7 +37,6 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
     int slabMode = Volume.THIN, layout = 0, active = 0, maximized = -1, tool = DeskView.T_CROSS, r3mode = 0;
     double slabMm = 10, yaw = 0, pitch = 0;
     boolean linkWindow = true, updating, fourthIsCpr, interactive, linkPlanes = true;
-    final int[] lastStride = new int[3];
     final DeskView[] views = new DeskView[4];
     final JPanel[] ports = new JPanel[4];
     final DeskUi.Btn[] headers = new DeskUi.Btn[4];
@@ -141,7 +140,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         setMinimumSize(new Dimension(900, 620));
         setLocationRelativeTo(null);
         if (b.width < 1600) setExtendedState(MAXIMIZED_BOTH);
-        addWindowListener(new WindowAdapter() { public void windowClosed(WindowEvent e) { DeskMpr.this.vol = null; r3img = null; } });
+        addWindowListener(new WindowAdapter() { public void windowClosed(WindowEvent e) { DeskMpr.this.vol = null; r3img = null; restPlanes.stop(); java.util.Arrays.fill(provs, null); } });
     }
 
     void afterShow() {
@@ -286,10 +285,10 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
 
     void keys(JComponent root) {
         int mod = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), () -> av().setIndex(av().index - 1));
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), () -> av().setIndex(av().index + 1));
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, 0), () -> av().setIndex(av().index - 10));
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, 0), () -> av().setIndex(av().index + 10));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), () -> av().setIndex(av().target - 1));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), () -> av().setIndex(av().target + 1));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, 0), () -> av().setIndex(av().target - 10));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, 0), () -> av().setIndex(av().target + 10));
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), () -> { if (!av().cancel() && tool != DeskView.T_CROSS) selectTool(DeskView.T_CROSS); });
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), () -> av().deleteSelected());
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_Z, mod), () -> av().undo());
@@ -422,6 +421,37 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         if (fourthIsCpr) views[3].refresh();
         updating = false;
         updateCross();
+    }
+
+    /** Paging with the wheel or keys: full pictures once it pauses. */
+    final javax.swing.Timer restPlanes = new javax.swing.Timer(120, e -> fullPlanes());
+    { restPlanes.setRepeats(false); }
+
+    /** Replaces the quick pictures drawn during a move by full ones, made in the background so the window stays free. */
+    void fullPlanes() {
+        for (int k = 0; k < 3; k++) {
+            if (provs[k] == null || !provs[k].live.rough()) continue;
+            LivePlane l = provs[k].live;
+            DeskView v = views[k];
+            RawImage rough = l.image();
+            java.util.concurrent.Callable<RawImage> job = l.full();
+            RENDER.submit(() -> {
+                if (l.image() != rough) return;   // moved again before its turn came
+                RawImage full;
+                try { full = job.call(); } catch (Throwable t) { return; }
+                DeskActions.ui(() -> { if (l.improve(rough, full)) v.improve(rough, full); });
+            });
+        }
+    }
+
+    /** Before a view is exported: waits for its full picture. */
+    void finishPlanes() {
+        for (int k = 0; k < 3; k++) {
+            LivePlane l = provs[k].live;
+            if (!l.rough()) continue;
+            RawImage rough = l.image();
+            try { RawImage full = l.full().call(); if (l.improve(rough, full)) { views[k].improve(rough, full); views[k].doRender(); } } catch (Exception ignored) { }
+        }
     }
 
     void updateCross() {
@@ -694,8 +724,8 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         int k = indexOf(v);
         buildPresetRow();
         if (k < 0 || k > 2) return;
-        if (interactive) { interactive = false; refreshPlanes(); }
-        else if (lastStride[k] > 1) { updating = true; v.refresh(); updating = false; }
+        interactive = false;
+        fullPlanes();
     }
 
     public void onSelection(DeskView v, Ann a) {
@@ -779,6 +809,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
         m.add(DeskLibrary.item("Save this view as PNG…", "download", e -> {
             try {
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                finishPlanes();
                 ImageIO.write(av().snapshot(noPhi()), "png", bo);
                 DeskActions.saveBytes(this, bo.toByteArray(), "insula_mpr_" + DeskActions.stamp() + ".png");
             } catch (Exception x) { DeskUi.info(this, "Couldn't save", DeskUi.friendly(x)); }
@@ -791,6 +822,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
     boolean noPhi() { return DeskActions.prefs().getBoolean("teacher", false) || DeskActions.prefs().getBoolean("hidephi", false); }
 
     void copyView() {
+        finishPlanes();
         BufferedImage b = av().snapshot(noPhi());
         Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.Transferable() {
             public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() { return new java.awt.datatransfer.DataFlavor[]{java.awt.datatransfer.DataFlavor.imageFlavor}; }
@@ -953,6 +985,7 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
 
     final class PlaneProv extends Base {
         final int k;
+        final LivePlane live = new LivePlane(vol);
         PlaneProv(int k) { this.k = k; }
         double step() { return vol.minSp; }
         double[] range() { return vol.range(N(k)); }
@@ -965,9 +998,10 @@ final class DeskMpr extends JFrame implements DeskView.Listener, DeskView.Hook {
             return vol.planeThrough(p, U[k], V[k], MAXPX);
         }
         public RawImage image(int i) {
-            int stride = (interactive || views[k].touching || views[k].interacting) ? 2 : 1;
-            lastStride[k] = stride;
-            return vol.reslice(plane(i), slabMm, slabMode, stride);
+            boolean moving = interactive || views[k].touching || views[k].interacting;
+            RawImage r = live.get(plane(i), slabMm, slabMode, moving);
+            if (live.rough() && !moving) restPlanes.restart();
+            return r;
         }
         public double[] orientation(int i) { return new double[]{U[k][0], U[k][1], U[k][2], V[k][0], V[k][1], V[k][2]}; }
         public String seriesName() { return headers[k].text; }

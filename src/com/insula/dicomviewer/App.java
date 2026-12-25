@@ -23,7 +23,11 @@ public class App extends Application implements Application.ActivityLifecycleCal
         registerActivityLifecycleCallbacks(this);
     }
 
-    public void onActivityStarted(Activity a) { started++; }
+    public void onActivityStarted(Activity a) {
+        started++;
+        // "Remove animations" in the phone's accessibility settings sets this to 0
+        Motion.reduced = android.provider.Settings.Global.getFloat(getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+    }
     public void onActivityStopped(Activity a) {
         started--;
         if (started <= 0) { started = 0; bgSince = SystemClock.elapsedRealtime(); }

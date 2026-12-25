@@ -88,6 +88,7 @@ step "DICOM writer (saved MPR series)" writer
 step "Backup, annotations, study sets" backup
 step "Anonymized export: no identifiers left (DICOM PS3.15 Annex E)" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.AnonymizerTest
 step "Smooth viewing (windowing, previews, loading)" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.SmoothViewingTest
+step "Smooth motion (timing, playing, momentum, 3D while turning)" $JAVA -Dwork="$WORK" -cp "$CP" com.insula.dicomviewer.MotionTest
 curves() {
   # pydicom's Modality LUT and VOI LUT samples, then every bundled pydicom file (windows, signed data, MONOCHROME1)
   python3 - > "$WORK/curves-files.txt" <<'PY' || return 1

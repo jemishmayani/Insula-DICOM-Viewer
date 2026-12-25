@@ -45,6 +45,7 @@ public final class DeskMain {
         try { DeskScale.apply(p.prefs("insula")); } catch (Throwable ignored) { }
         Platform.set(p);
         DeskLog.install();
+        DeskTicker.readReducedMotion();
         darkTitleBars();
         // Windows: Direct3D drawing misplaces transformed images on some graphics drivers at fractional display scaling
         // (125%, 150%), so software drawing is the default. Settings › Viewer › Hardware-accelerated drawing turns it back on.

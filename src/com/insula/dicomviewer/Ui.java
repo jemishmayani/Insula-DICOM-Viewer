@@ -215,6 +215,7 @@ final class Ui {
         head.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 boolean now = card.getVisibility() != View.VISIBLE;
+                smoothNext((ViewGroup) card.getParent());
                 card.setVisibility(now ? View.VISIBLE : View.GONE);
                 chev.setImageDrawable(new Icons(now ? "chevronu" : "chevron", SUB));
                 prefs(c).edit().putBoolean("menu_open_" + key, now).apply();
@@ -589,6 +590,37 @@ final class Ui {
         }
     }
 
+    // ---------------- motion ----------------
+    // Android itself runs these at zero length when animations are removed in the accessibility settings.
+    static final android.animation.TimeInterpolator SOFT = new android.view.animation.DecelerateInterpolator(1.6f);
+
+    /** Lets a panel that has just been added rise into place. */
+    static void appear(View v) {
+        if (Motion.reduced) return;
+        v.setAlpha(0);
+        v.setTranslationY(dp(v.getContext(), 16));
+        v.animate().alpha(1).translationY(0).setDuration(180).setInterpolator(SOFT).setListener(null).withLayer().start();
+    }
+
+    /** Lowers a panel and then removes it. */
+    static void vanish(final View v) {
+        final ViewGroup p = (ViewGroup) v.getParent();
+        if (p == null) return;
+        if (Motion.reduced) { p.removeView(v); return; }
+        v.animate().alpha(0).setDuration(130).setInterpolator(SOFT).withLayer().withEndAction(new Runnable() { public void run() { p.removeView(v); } }).start();
+    }
+
+    /** Whatever is shown or hidden in this layout next moves its neighbours there instead of making them jump. */
+    static void smoothNext(ViewGroup parent) {
+        if (Motion.reduced || parent == null || !parent.isLaidOut()) return;
+        android.transition.TransitionSet t = new android.transition.TransitionSet();
+        t.addTransition(new android.transition.ChangeBounds()).addTransition(new android.transition.Fade());
+        t.setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER);
+        t.setDuration(180);
+        t.setInterpolator(SOFT);
+        android.transition.TransitionManager.beginDelayedTransition(parent, t);
+    }
+
     /** Slide-in panel over a FrameLayout, from the left or right edge, with a dimming scrim. */
     static final class Sheet {
         final View scrim;
@@ -622,20 +654,29 @@ final class Ui {
         void open() {
             if (open) return;
             open = true;
-            scrim.setAlpha(0);
+            scrim.animate().cancel();
+            panel.animate().cancel();
+            if (scrim.getVisibility() != View.VISIBLE) scrim.setAlpha(0);
             scrim.setVisibility(View.VISIBLE);
-            scrim.animate().alpha(1).setDuration(180).setListener(null).start();
             panel.setVisibility(View.VISIBLE);
-            panel.animate().translationX(0).setDuration(220).setListener(null).start();
+            // It sets off once its contents are laid out: that frame takes longer, and used to swallow the first part of
+            // the slide.
+            panel.postOnAnimation(new Runnable() {
+                public void run() {
+                    if (!open) return;
+                    scrim.animate().alpha(1).setDuration(220).setInterpolator(SOFT).setListener(null).start();
+                    panel.animate().translationX(0).setDuration(240).setInterpolator(SOFT).setListener(null).start();
+                }
+            });
         }
 
         void close() {
             if (!open) return;
             open = false;
-            scrim.animate().alpha(0).setDuration(180).setListener(new AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(Animator a) { scrim.setVisibility(View.GONE); }
+            scrim.animate().alpha(0).setDuration(200).setInterpolator(SOFT).setListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator a) { if (!open) scrim.setVisibility(View.GONE); }
             }).start();
-            panel.animate().translationX(right ? width : -width).setDuration(200).setListener(new AnimatorListenerAdapter() {
+            panel.animate().translationX(right ? width : -width).setDuration(200).setInterpolator(SOFT).setListener(new AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(Animator a) { if (!open) panel.setVisibility(View.INVISIBLE); }
             }).start();
         }

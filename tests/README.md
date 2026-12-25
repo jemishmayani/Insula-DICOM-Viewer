@@ -11,6 +11,7 @@ The first run downloads pydicom's test data and the org.json sources, so it need
 
 | Suite | What it checks |
 |---|---|
+| Smooth motion | Timing shared by the phone and desktop apps: movements start and end exactly on their values and take no time when the system asks for less motion; playing keeps the speed set over time and waits for a slow image instead of skipping it; a flick never passes more than one slice per screen refresh; 3D while turning shows every picture it finishes and ends on a full-quality one; quick MPR pictures keep the full picture's geometry. `desktop/tests/smoke.sh` also runs `DeskMotionTest`, which scrolls and plays images that take 60 ms each to read and compares the slice number with the image after every repaint. |
 | Decoders vs pydicom/OpenJPEG | Every decodable pydicom test file, pixel for pixel, plus HTJ2K files made with OpenJPH (`tests/data/htj2k`: signed 16-bit CT lossless, odd size with 32×32 blocks, tiles with RPCL, lossy, RGB). Lossless must match exactly; lossy JPEG 2000 and HTJ2K may differ by 2 levels. JPEG baseline goes through Java ImageIO (as in the desktop app) and may differ by 4 levels; on phones Android's BitmapFactory decodes it. |
 | MPR geometry | Phantoms with known sizes: true planes from axial, sagittal, and gantry-tilted acquisitions; oblique planes; MIP/MinIP/average slabs; curved MPR; 3D MIP and volume rendering. PNG renders are written to `tests/.work/`. |
 | DICOM writer | A saved oblique MIP reformat is re-read by the app and by pydicom, and its geometry tags locate the phantom correctly. |

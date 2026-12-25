@@ -32,7 +32,10 @@ public class DicomView extends View {
             T_SELECT = Ann.T_SELECT, T_PTLINE = Ann.T_PTLINE, T_ABC = Ann.T_ABC;
 
     public interface Listener {
+        /** Another slice is on screen (its picture and number together). */
         void onIndexChanged(DicomView v);
+        /** Another slice was asked for (v.target); it's on screen now or once it has been read. */
+        void onIndexRequested(DicomView v);
         void onActivated(DicomView v);
         void onWindowChanged(DicomView v);
         void onImageTap(DicomView v, float ix, float iy);
@@ -69,7 +72,14 @@ public class DicomView extends View {
 
 
     public SliceProvider prov;
+    /** The slice on screen. Its picture, number, position and measurements always belong together. */
     public int index;
+    /** The slice asked for: the same as index, except while its picture is being read. */
+    public int target;
+    private int shownToken;
+    private long loadingSince;
+    /** A slice that takes longer than this to read is announced on the image. */
+    static final int SLOW_MS = 300;
     public RawImage img;
     String error;
     Bitmap bmp;
@@ -116,26 +126,54 @@ public class DicomView extends View {
     int[] pbuf;
     int previewStep = 1;
     // Momentum scrolling and the edge scrub bar
-    float flingV;
+    final Motion.Fling fling = new Motion.Fling();
+    boolean flinging;
     long flingLast, lastScrollMs;
     boolean scrubbing;
     public boolean scrubEnabled = true;
     final Paint scrubTrack = new Paint(Paint.ANTI_ALIAS_FLAG), scrubThumb = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** Once per screen refresh after a flick. */
     final Runnable flingStep = new Runnable() {
         public void run() {
-            if (Math.abs(flingV) < 250 * dp || prov == null) { flingV = 0; endInteraction(); return; }
+            if (!flinging) return;
             long now = android.os.SystemClock.uptimeMillis();
-            float dt = Math.min(0.05f, (now - flingLast) / 1000f);
+            float dt = (now - flingLast) / 1000f;
             flingLast = now;
-            scrollAcc += flingV * dt;
-            float step = scrollStep();
-            int before = index;
-            while (Math.abs(scrollAcc) >= step) { int sg = scrollAcc > 0 ? 1 : -1; setIndex(index + sg); scrollAcc -= sg * step; }
-            if ((index == 0 && flingV < 0) || (index == count() - 1 && flingV > 0) || (before == index && count() <= 1)) { flingV = 0; endInteraction(); return; }
-            flingV *= (float) Math.exp(-dt * 2.8);
+            // A slice still being read is waited for, so every slice passed is seen.
+            if (prov != null && !loading) {
+                int d = fling.step(dt);
+                if (d != 0) setIndex(target + d);
+                if (!fling.moving() || (target == 0 && fling.v < 0) || (target == count() - 1 && fling.v > 0)) { flinging = false; endInteraction(); return; }
+            }
             postOnAnimation(this);
         }
     };
+
+    // ---------- moving to another zoom ----------
+    final Motion.Glide glide = new Motion.Glide();
+    final Runnable glideStep = new Runnable() {
+        public void run() {
+            if (!glide.on) return;
+            double[] g = glide.at(android.os.SystemClock.uptimeMillis());
+            zoom = (float) g[0]; panX = (float) g[1]; panY = (float) g[2];
+            invalidate();
+            if (glide.on) postOnAnimation(this);
+        }
+    };
+
+    /** Moves the image to this zoom and pan, over a moment when the system allows motion. */
+    void glideTo(float z, float x, float y) {
+        removeCallbacks(glideStep);
+        glide.on = false;
+        if (!Motion.reduced && isShown()) glide.begin(android.os.SystemClock.uptimeMillis(), zoom, panX, panY, z, x, y);
+        if (glide.on) postOnAnimation(glideStep);
+        else { zoom = z; panX = x; panY = y; }
+        invalidate();
+    }
+
+    /** The edge bar is lit while scrolling, then fades. One callback at a time: every redraw used to add its own. */
+    final Runnable barFade = new Runnable() { public void run() { invalidate(); } };
+
     public boolean showAnnotations = true, showMeasures = true;
     public float topInset;
     /** A, C, S buttons that switch this viewport between axial, coronal, and sagittal (MPR in the viewer). */
@@ -215,9 +253,10 @@ public class DicomView extends View {
             }
             @Override public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
                 if (tool != T_SCROLL || shiftHook != null || multi || scrubbing || count() < 3 || Math.abs(vy) < Math.abs(vx)) return false;
-                flingV = vy;
+                fling.start(Math.max(-120, Math.min(120, vy / scrollStep())));
+                if (!fling.moving()) return false;
                 flingLast = android.os.SystemClock.uptimeMillis();
-                interacting = true;
+                flinging = interacting = true;
                 postOnAnimation(flingStep);
                 return true;
             }
@@ -244,7 +283,11 @@ public class DicomView extends View {
         pending = null;
         wlSet = false;
         zoom = 1; panX = panY = 0; rot = 0; flipH = flipV = invert = false;
-        index = 0;
+        index = target = 0;
+        loadToken++;
+        loading = false;
+        glide.on = false;
+        stopFling();
         img = null;
         if (p != null && p.count() > 0) setIndex(start);
         else { error = p != null ? "This series has no viewable images." : null; invalidate(); }
@@ -256,38 +299,69 @@ public class DicomView extends View {
         if (prov == null || prov.count() == 0) return;
         if (i < 0) i = 0;
         if (i >= prov.count()) i = prov.count() - 1;
-        if (i != index) { scrollDir = i > index ? 1 : -1; lastScrollMs = android.os.SystemClock.uptimeMillis(); }
-        index = i;
-        if (pending != null && !pending.done) { removeAnn(pending); pending = null; }
-        if (selected != null) { selected = null; notifySel(); }
+        if (i != target) { scrollDir = i > target ? 1 : -1; lastScrollMs = android.os.SystemClock.uptimeMillis(); }
+        target = i;
+        dropUnfinished();
+        final int tok = ++loadToken;
         if (prov.async()) {
             RawImage r = prov.peek(i);
-            if (r != null) { loadToken++; loading = false; apply(r); }
+            if (r != null) { loading = false; show(i, tok, r, null); }
             else {
-                // Keep showing the previous slice until this one is decoded off the UI thread.
+                if (img == null) index = i;
+                if (!loading) loadingSince = android.os.SystemClock.uptimeMillis();
                 loading = true;
-                final int tok = ++loadToken;
+                final int asked = i;
+                final SliceProvider from = prov;
                 prov.load(i, new Pending(tok) {
                     public void done(final RawImage r, final Throwable err) {
                         post(new Runnable() {
                             public void run() {
-                                if (tok != loadToken) return;
-                                loading = false;
-                                if (err != null) { img = null; error = Ui.friendly(err); dirty = true; }
-                                else apply(r);
-                                invalidate();
+                                // A slice that was passed while it was read is still shown, under its own number, unless
+                                // a later one is already up: a long scroll then keeps moving instead of standing still.
+                                if (from != prov || tok <= shownToken || (tok != loadToken && err != null)) return;
+                                if (tok == loadToken) loading = false;
+                                show(asked, tok, r, err);
                                 if (listener != null) listener.onImageReady(DicomView.this);
                             }
                         });
                     }
                 });
+                postInvalidateDelayed(SLOW_MS + 20);
             }
         } else {
-            try { apply(prov.image(i)); }
-            catch (Throwable t) { img = null; error = Ui.friendly(t); dirty = true; }
+            loading = false;
+            RawImage r = null;
+            Throwable err = null;
+            try { r = prov.image(i); } catch (Throwable t) { err = t; }
+            show(i, tok, r, err);
         }
         invalidate();
+        if (listener != null) listener.onIndexRequested(this);
+    }
+
+    /** Puts slice i on screen: the one place where the picture and the slice number change, together. */
+    private void show(int i, int tok, RawImage r, Throwable err) {
+        if (i != index) dropUnfinished();   // belongs to the slice it was being drawn on
+        index = i;
+        shownToken = tok;
+        if (err != null) { img = null; error = Ui.friendly(err); dirty = true; }
+        else apply(r);
+        invalidate();
         if (listener != null) listener.onIndexChanged(this);
+    }
+
+    /** The same picture in full quality (MPR after a move): nothing else about the view changes. */
+    void improve(RawImage rough, RawImage full) {
+        if (img != rough) return;
+        img = full;
+        dirty = true;
+        invalidate();
+    }
+
+    /** Ends a measurement being drawn or edited, before the slice under it changes. */
+    private void dropUnfinished() {
+        if (pending != null && !pending.done) { removeAnn(pending); pending = null; }
+        if (selected != null) { selected = null; notifySel(); }
     }
 
     /** A background load that knows whether it's still the slice on screen. */
@@ -313,9 +387,9 @@ public class DicomView extends View {
         if (listener != null) listener.onInteractionEnd(this);
     }
 
-    public void stopFling() { flingV = 0; removeCallbacks(flingStep); }
+    public void stopFling() { flinging = false; removeCallbacks(flingStep); }
 
-    public void refresh() { if (prov != null) setIndex(index); }
+    public void refresh() { if (prov != null) setIndex(target); }
 
     /** Shows another provider for the same images (for example subtracted ones), keeping the frame, zoom and pan. */
     public void swapProvider(SliceProvider p, boolean keepWindow) {
@@ -328,8 +402,8 @@ public class DicomView extends View {
     public void setIndexNow(int i) {
         if (prov == null || prov.count() == 0) return;
         i = Math.max(0, Math.min(prov.count() - 1, i));
-        index = i;
-        loadToken++;
+        index = target = i;
+        shownToken = ++loadToken;
         loading = false;
         try { apply(prov.image(i)); } catch (Throwable t) { img = null; error = t.getMessage(); dirty = true; }
         if (dirty) doRender();
@@ -367,8 +441,10 @@ public class DicomView extends View {
     GrayLut activeVoiLut(RawImage im) { return im == null ? null : im.voiLut(voiLut); }
 
     public void resetView() {
-        zoom = 1; panX = panY = 0; rot = 0; flipH = flipV = false;
-        invalidate();
+        // A turned or mirrored image goes straight back: only zoom and pan can be followed by eye.
+        if (rot != 0 || flipH || flipV) { zoom = 1; panX = panY = 0; }
+        rot = 0; flipH = flipV = false;
+        glideTo(1, 0, 0);
     }
 
     /** Marks the image for re-rendering; the work happens once per frame in onDraw. */
@@ -601,7 +677,7 @@ public class DicomView extends View {
     // ---------- touch ----------
     @Override public boolean onTouchEvent(MotionEvent e) {
         int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_DOWN) { stopFling(); touching = true; if (listener != null) listener.onActivated(this); }
+        if (a == MotionEvent.ACTION_DOWN) { stopFling(); glide.on = false; touching = true; if (listener != null) listener.onActivated(this); }
         if (a == MotionEvent.ACTION_DOWN) chipDown = chipAt(e.getX(), e.getY());
         if (chipDown >= 0) {
             if (a == MotionEvent.ACTION_UP) {
@@ -647,7 +723,7 @@ public class DicomView extends View {
             case MotionEvent.ACTION_UP:
                 if (!multi && img != null) up(x, y);
                 multi = false; hasFocus = false; touching = false;
-                if (flingV == 0) endInteraction();
+                if (!flinging) endInteraction();
                 break;
             case MotionEvent.ACTION_CANCEL:
                 if (pending != null && !pending.done && phase == 0) { removeAnn(pending); pending = null; }
@@ -669,7 +745,7 @@ public class DicomView extends View {
     void scrubTo(float y) {
         float t = (y - scrubTop()) / Math.max(1, scrubBottom() - scrubTop());
         int i = Math.round(Math.max(0, Math.min(1, t)) * (count() - 1));
-        if (i != index) setIndex(i);
+        if (i != target) setIndex(i);
         invalidate();
     }
 
@@ -769,7 +845,8 @@ public class DicomView extends View {
                 interacting = true;
                 scrollAcc += dy;
                 float step = scrollStep();
-                while (Math.abs(scrollAcc) >= step) { int sg = scrollAcc > 0 ? 1 : -1; setIndex(index + sg); scrollAcc -= sg * step; }
+                int n = (int) (scrollAcc / step);
+                if (n != 0) { scrollAcc -= n * step; setIndex(target + n); }
                 break;
             }
             case T_ZOOM: zoom = (float) Math.max(0.1, Math.min(60, zoom * Math.exp(-dy / (150 * dp)))); break;
@@ -980,7 +1057,7 @@ public class DicomView extends View {
             drawAnn(c, a);
         }
         if (img != null && spine != null && overlay) drawSpine(c);
-        if (img != null && triMark != null) drawTri(c);
+        if (img != null && triMark != null && !loading) drawTri(c);
 
         float pad = 14 * dp, lh = text.getTextSize() * 1.4f;
         if (prov == null || (img == null && error == null)) {
@@ -1018,6 +1095,11 @@ public class DicomView extends View {
                 orientP.setColor(oc);
                 orientP.setTextAlign(Paint.Align.LEFT);
             }
+            if (loading && img != null && !exporting && android.os.SystemClock.uptimeMillis() - loadingSince >= SLOW_MS) {
+                text.setTextAlign(Paint.Align.CENTER);
+                c.drawText("Loading image " + (target + 1) + "…", W / 2f, topInset + pad + 3.4f * lh, text);
+                text.setTextAlign(Paint.Align.LEFT);
+            }
             Set<Integer> keys = prov.keyImages();
             if (keys != null && keys.contains(index)) {
                 orientP.setTextAlign(Paint.Align.CENTER);
@@ -1028,13 +1110,16 @@ public class DicomView extends View {
         if (overlay && !exporting && prov != null && count() > 2 && scrubEnabled && !isAnnTool(tool) && !hooked()) {
             float x = getWidth() - 10 * dp, t0 = scrubTop(), t1 = scrubBottom();
             long since = android.os.SystemClock.uptimeMillis() - lastScrollMs;
-            boolean hot = scrubbing || since < 900;
-            scrubTrack.setAlpha(hot ? 110 : 45);
+            float hot = scrubbing || since < 900 ? 1 : Motion.reduced ? 0 : Math.max(0, 1 - (since - 900) / 250f);
+            scrubTrack.setAlpha(45 + Math.round(65 * hot));
             c.drawLine(x, t0, x, t1, scrubTrack);
-            float ty = t0 + (t1 - t0) * index / (float) (count() - 1);
-            scrubThumb.setAlpha(hot ? 255 : 120);
+            float ty = t0 + (t1 - t0) * target / (float) (count() - 1);
+            scrubThumb.setAlpha(120 + Math.round(135 * hot));
             c.drawLine(x, ty - 10 * dp, x, ty + 10 * dp, scrubThumb);
-            if (hot && !scrubbing) postInvalidateDelayed(950);
+            if (hot > 0 && !scrubbing) {
+                removeCallbacks(barFade);
+                if (since < 900) postDelayed(barFade, 905 - since); else postOnAnimation(barFade);
+            }
         }
         border.setColor(accent);
         if (showBorder && active && !exporting) c.drawRoundRect(new RectF(1.5f * dp, 1.5f * dp, W - 1.5f * dp, H - 1.5f * dp), 6 * dp, 6 * dp, border);
@@ -1397,6 +1482,7 @@ public class DicomView extends View {
         c.scale(s, s);
         boolean old = hidePhi;
         hidePhi = old || noPhi;
+        if (glide.on) { glide.on = false; zoom = (float) glide.z1; panX = (float) glide.x1; panY = (float) glide.y1; }
         exporting = true;
         draw(c);
         exporting = false;

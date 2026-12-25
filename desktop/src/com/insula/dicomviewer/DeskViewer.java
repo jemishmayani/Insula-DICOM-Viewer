@@ -95,7 +95,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     String resultRef = "";
     final JPanel grid = new JPanel();
     JPanel quickRow;
-    JComponent seriesPane, titleBox;
+    JComponent titleBox;
+    DeskUi.Drawer seriesPane;
     PatientCard patientCard;
     final DragGlass glass = new DragGlass();
     /** The series list; it follows the panel's width so cards are never cut off. */
@@ -114,7 +115,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     final JLabel hintText = DeskUi.label("", 13.5f, DeskUi.TEXT), selText = DeskUi.label("", 14, DeskUi.TEXT), title = DeskUi.title("", 15);
     final Map<String, DeskUi.Btn> quick = new HashMap<>();
     DeskUi.Btn keyBtn, labelBtn;
-    final javax.swing.Timer cine = new javax.swing.Timer(100, e -> step());
+    final DeskTicker cine = new DeskTicker(this::playTick);
+    final Motion.Play play = new Motion.Play();
+    /** Playing waits for a slice that's still being read. */
+    boolean playWaits;
     final DeskDsa dsaUi = new DeskDsa(this);
     /** Play runs at the speed they were recorded (Frame Time / Frame Time Vector) when the file says. */
     boolean recordedSpeed = true;
@@ -729,7 +733,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         int n = views[0].count();
         base = Math.max(0, Math.min(Math.max(0, n - tileN), base));
         syncing = true;
-        for (int k = 0; k < tileN; k++) { int i = Math.min(n - 1, base + k); if (views[k].index != i) views[k].setIndex(i); }
+        for (int k = 0; k < tileN; k++) { int i = Math.min(n - 1, base + k); if (views[k].target != i) views[k].setIndex(i); }
         syncing = false;
         updateRefs();
     }
@@ -910,13 +914,13 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         sp.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         p.add(sp, BorderLayout.CENTER);
         p.setPreferredSize(new Dimension(panelWidth(), 10));
-        seriesPane = p;
-        return p;
+        seriesPane = new DeskUi.Drawer(p);
+        return seriesPane;
     }
 
     void setPanel(boolean on) {
         panelShown = on;
-        if (seriesPane != null) seriesPane.setVisible(on);
+        if (seriesPane != null) seriesPane.set(on);
         if (titleBox != null) titleBox.setVisible(!on);
         DeskActions.prefs().edit().putBoolean("series_panel", on).apply();
         if (quick.get("panel") != null) quick.get("panel").setOn(on);
@@ -1233,10 +1237,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     void keys(JComponent root) {
         int mod = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), () -> av().setIndex(av().index - 1));
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), () -> av().setIndex(av().index + 1));
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, 0), () -> av().setIndex(av().index - 10));
-        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, 0), () -> av().setIndex(av().index + 10));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), () -> av().setIndex(av().target - 1));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), () -> av().setIndex(av().target + 1));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, 0), () -> av().setIndex(av().target - 10));
+        bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, 0), () -> av().setIndex(av().target + 10));
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_HOME, 0), () -> av().setIndex(0));
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_END, 0), () -> av().setIndex(av().count() - 1));
         bind(root, KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0), () -> nextSeries(-1));
@@ -1605,7 +1609,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             if (fr == null || !fr.equals(of)) { if (o.triMark != null) { o.triMark = null; o.repaint(); } continue; }
             double[] r = Triangulate.locate(o.prov, P, o.img != null ? o.img.colSp : 0, o.img != null ? o.img.rowSp : 0);
             if (r == null) continue;
-            if ((int) r[0] != o.index) o.setIndex((int) r[0]);
+            if ((int) r[0] != o.target) o.setIndex((int) r[0]);
             o.triMark = new float[]{(float) r[1], (float) r[2]};
             o.repaint();
             found++;
@@ -1712,7 +1716,6 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     void setFps(int f) {
         fps = Math.max(1, Math.min(60, f));
         DeskActions.prefs().edit().putInt("fps", fps).apply();
-        cine.setDelay(1000 / fps);
         updateSpeedLabel();
     }
 
@@ -1724,8 +1727,19 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     void setLoop(boolean on) {
         loop = on;
-        if (on) { cine.setDelay(delay(av())); cine.setInitialDelay(delay(av())); cine.start(); } else cine.stop();
+        playWaits = false;
+        if (on) { play.start(DeskTicker.now(), delay(av())); cine.start(); } else cine.stop();
         updateQuick();
+    }
+
+    /** Once per screen refresh while playing: shows the next image when it's due, and never leaves one out. */
+    void playTick() {
+        double now = DeskTicker.now();
+        for (int k = 0; k < visibleCount(); k++) if (views[k].loading) { playWaits = true; return; }
+        if (playWaits) { playWaits = false; play.start(now, delay(av())); return; }   // it has only just appeared
+        if (!play.ready(now, DeskTicker.period() / 2)) return;
+        step();
+        if (!av().loading) play.shown(now, delay(av()));
     }
 
     void step() {
@@ -1733,11 +1747,10 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         int n = v.count();
         if (n > 1) {
             if (bounce) {
-                if (v.index + playDir >= n || v.index + playDir < 0) playDir = -playDir;
-                v.setIndex(Math.max(0, Math.min(n - 1, v.index + playDir)));
-            } else v.setIndex((v.index + 1) % n);
+                if (v.target + playDir >= n || v.target + playDir < 0) playDir = -playDir;
+                v.setIndex(Math.max(0, Math.min(n - 1, v.target + playDir)));
+            } else v.setIndex((v.target + 1) % n);
         }
-        cine.setDelay(delay(v));
     }
 
     /** One frame back or forward (wrapping), stopping playback first. */
@@ -1745,7 +1758,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         if (loop) setLoop(false);
         DeskView v = av();
         int n = v.count();
-        if (n > 1) v.setIndex(((v.index + d) % n + n) % n);
+        if (n > 1) v.setIndex(((v.target + d) % n + n) % n);
     }
 
     void setBounce(boolean b) {
@@ -1768,12 +1781,12 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     }
 
     /** How long the frame shown now stays: its recorded time (variable frame rates included), or the chosen speed. */
-    int delay(DeskView v) {
+    double delay(DeskView v) {
         if (recordedSpeed && v.prov != null) {
             double ms = Dsa.frameDelay(v.prov, v.index);
-            if (ms > 0) return (int) Math.max(5, Math.min(5000, Math.round(ms)));
+            if (ms > 0) return Math.max(5, Math.min(5000, ms));
         }
-        return 1000 / Math.max(1, fps);
+        return 1000.0 / Math.max(1, fps);
     }
 
     void setLink(boolean on) { link = on; if (on) syncFrom(av()); updateQuick(); }
@@ -1781,23 +1794,24 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     // ---------------- DeskView.Listener ----------------
     public void onActivated(DeskView v) { for (int k = 0; k < 4; k++) if (views[k] == v && k != active) setActive(k); }
 
-    public void onIndexChanged(DeskView v) {
+    public void onIndexRequested(DeskView v) {
         if (tileN > 0 && !syncing) {
             int k = java.util.Arrays.asList(views).indexOf(v);
-            if (k >= 0 && k < tileN && seriesOf(v) == tileSeries) { setTileBase(v.index - k); return; }
+            if (k >= 0 && k < tileN && seriesOf(v) == tileSeries) { setTileBase(v.target - k); return; }
         }
-        if (v == av()) {
-            Library.Series se = seriesOf(v);
-            if (se != null && !(v.prov instanceof PlaneProvider)) Library.prefetch(se.slices(), v.index, v.scrollDir);
-            updateKey();
-            dsaUi.indexChanged();
-            if (link && !syncing) syncFrom(v);
-        }
+        if (v != av()) return;
+        Library.Series se = seriesOf(v);
+        if (se != null && !(v.prov instanceof PlaneProvider)) Library.prefetch(se.slices(), v.target, v.scrollDir, loop && !bounce);
+        if (link && !syncing) syncFrom(v);
+    }
+
+    public void onIndexChanged(DeskView v) {
+        if (v == av()) { updateKey(); dsaUi.indexChanged(); }
         if (!syncing) updateRefs();
     }
 
     public void onWindowChanged(DeskView v) { markWl(v); if (syncWl && v == av()) copyWindowFrom(v); }
-    public void onImageReady(DeskView v) { updateRefs(); if (v == av()) buildPresetRow(); }
+    public void onImageReady(DeskView v) { updateRefs(); if (v == av() && (fileVoiCount(v.img) > 0) != fileChipShown) buildPresetRow(); }
     public void onInteractionEnd(DeskView v) { if (v == av()) buildPresetRow(); }
     public void onImageTap(DeskView v, float x, float y) { if (tool == DeskView.T_TRI) triangulate(v, x, y); }
 
@@ -1944,9 +1958,13 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         return l;
     }
 
+    /** Whether the preset row shows the "From the file" chip. */
+    boolean fileChipShown;
+
     void buildPresetRow() {
         presetRow.removeAll();
         DeskView v = av();
+        fileChipShown = fileVoiCount(v.img) > 0;
         Library.Series se = seriesOf(v);
         boolean ct = se != null && "CT".equals(se.modality);
         JLabel lab = DeskUi.label(ct ? "Window" : "Window", 12.5f, DeskUi.SUB);
@@ -2196,7 +2214,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     void syncFrom(DeskView src) {
         if (src.prov == null) return;
         int si = viewIndex(src);
-        double[] sp = src.prov.position(src.index), so = src.prov.orientation(src.index);
+        double[] sp = src.prov.position(src.target), so = src.prov.orientation(src.target);
         syncing = true;
         for (int k = 0; k < visibleCount(); k++) {
             DeskView o = views[k];
@@ -2207,8 +2225,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
                 double[] n = Volume.norm(Library.cross(oo));
                 if (Math.abs(Library.dot(Volume.norm(Library.cross(so)), n)) < 0.7) continue;
                 target = Compare.nearest(o.prov, n, Library.dot(sp, n) + align[k] - align[si]);
-            } else target = Math.round(src.index * (o.count() - 1) / (float) Math.max(1, src.count() - 1));
-            if (target >= 0 && target != o.index) o.setIndex(target);
+            } else target = Math.round(src.target * (o.count() - 1) / (float) Math.max(1, src.count() - 1));
+            if (target >= 0 && target != o.target) o.setIndex(target);
         }
         syncing = false;
         updateRefs();
@@ -2424,7 +2442,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
 
     void setCardSize(int k) {
         DeskActions.prefs().edit().putInt("series_size", k).apply();
-        seriesPane.setPreferredSize(new Dimension(panelWidth(), 10));
+        seriesPane.pane.setPreferredSize(new Dimension(panelWidth(), 10));
         patientCard.revalidate();
         buildStrip();
         getContentPane().revalidate();

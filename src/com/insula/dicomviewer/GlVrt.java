@@ -40,6 +40,18 @@ final class GlVrt extends GLSurfaceView implements GLSurfaceView.Renderer {
     /** Fraction of screen resolution for ray casting: at rest and while dragging. */
     volatile float restScale = 0.6f, dragScale = 0.33f;
     volatile float restStep = 1f, dragStep = 2f;
+    /** While dragging, as fine as this phone's GPU can keep up with; dragScale is only where it starts. */
+    final Motion.Pace pace = new Motion.Pace(13);
+    /** The camera as it was at the last redraw: the UI thread goes on turning st.cam while a frame is drawn. */
+    volatile float[] camNow;
+    volatile float panX, panY, zoom = 1;
+
+    void aim() {
+        VrtState s = st;
+        if (s == null) return;
+        panX = (float) s.cam.panX; panY = (float) s.cam.panY; zoom = (float) s.cam.zoom;
+        camNow = s.cam.toModel();
+    }
     // capture request (read on the GL thread)
     volatile int capW, capH;
     volatile Object capTag;
@@ -70,11 +82,11 @@ final class GlVrt extends GLSurfaceView implements GLSurfaceView.Renderer {
         } catch (Exception e) { return ""; }
     }
 
-    void setScene(Vol3D v, VrtState s) { vol = v; st = s; volDirty = labDirty = tfDirty = true; requestRender(); }
+    void setScene(Vol3D v, VrtState s) { vol = v; st = s; volDirty = labDirty = tfDirty = true; aim(); requestRender(); }
     void labelsChanged() { labDirty = true; requestRender(); }
-    void tfChanged() { tfDirty = true; requestRender(); }
-    void redraw(boolean dragging) { interactive = dragging; requestRender(); }
-    void capture(int w, int h, Object tag) { capW = w; capH = h; capTag = tag; requestRender(); }
+    void tfChanged() { tfDirty = true; aim(); requestRender(); }
+    void redraw(boolean dragging) { interactive = dragging; aim(); requestRender(); }
+    void capture(int w, int h, Object tag) { aim(); capW = w; capH = h; capTag = tag; requestRender(); }
 
     // ---------------- GL thread ----------------
     @Override public void onSurfaceCreated(GL10 unused, EGLConfig config) {
@@ -105,7 +117,7 @@ final class GlVrt extends GLSurfaceView implements GLSurfaceView.Renderer {
         VrtState s = st;
         GLES20.glClearColor(0, 0, 0, 1);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        if (failed || v == null || s == null || prog == 0) return;
+        if (failed || v == null || s == null || prog == 0 || camNow == null) return;
         try {
             upload(v, s);
             if (failed) return;
@@ -116,9 +128,12 @@ final class GlVrt extends GLSurfaceView implements GLSurfaceView.Renderer {
                 int[] px = renderTo(v, s, cw, ch, restStep * 0.75f, true);
                 if (px != null) post(tag, px, cw, ch);
             }
-            float scale = interactive ? dragScale : restScale;
+            boolean fast = interactive;
+            float scale = fast ? (float) pace.scale((double) viewW * viewH, 0.2, restScale, dragScale) : restScale;
             int rw = Math.max(64, Math.round(viewW * scale)), rh = Math.max(64, Math.round(viewH * scale));
-            renderTo(v, s, rw, rh, interactive ? dragStep : restStep, false);
+            long t0 = System.nanoTime();
+            renderTo(v, s, rw, rh, fast ? dragStep : restStep, false);
+            if (fast) { GLES20.glFinish(); pace.took((System.nanoTime() - t0) / 1e6, (double) rw * rh); }
             // draw the offscreen image to the screen
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
             GLES20.glViewport(0, 0, viewW, viewH);
@@ -209,15 +224,15 @@ final class GlVrt extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE2);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texTf);
         u1i("uVol", 0); u1i("uLab", 1); u1i("uTf", 2);
-        GLES20.glUniformMatrix3fv(GLES20.glGetUniformLocation(prog, "uToModel"), 1, false, s.cam.toModel(), 0);
+        GLES20.glUniformMatrix3fv(GLES20.glGetUniformLocation(prog, "uToModel"), 1, false, camNow, 0);
         double[] hf = v.half();
         u3f("uHalf", (float) hf[0], (float) hf[1], (float) hf[2]);
         u3f("uN", v.nx, v.ny, v.nz);
         u3f("uClipLo", s.clipLo[0], s.clipLo[1], s.clipLo[2]);
         u3f("uClipHi", s.clipHi[0], s.clipHi[1], s.clipHi[2]);
         GLES30.glUniform4f(GLES30.glGetUniformLocation(prog, "uPlane"), s.plane[0], s.plane[1], s.plane[2], s.plane[3]);
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uPan"), (float) s.cam.panX, (float) s.cam.panY);
-        u1f("uZoom", (float) s.cam.zoom); u1f("uAspect", w / (float) h); u1f("uStepScale", step);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uPan"), panX, panY);
+        u1f("uZoom", zoom); u1f("uAspect", w / (float) h); u1f("uStepScale", step);
         u1f("uHuMin", v.huMin); u1f("uHuMax", v.huMax);
         u1f("uKa", s.ka); u1f("uKd", s.kd); u1f("uKs", s.ks); u1f("uShin", s.shin); u1f("uSurface", s.surface);
         GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uWin"), (float) s.winC, (float) s.winW);

@@ -862,27 +862,77 @@ final class DeskUi {
         return t;
     }
 
+    /**
+     * Runs step with 0..1 (fast start, soft landing) over ms on the screen's own rhythm, then done. Goes straight to the
+     * end when on isn't on screen or the system asks for less motion.
+     */
+    static void animate(Component on, int ms, java.util.function.DoubleConsumer step, Runnable done) {
+        if (Motion.reduced || !on.isShowing()) { step.accept(1); if (done != null) done.run(); return; }
+        final double start = DeskTicker.now();
+        final DeskTicker[] t = new DeskTicker[1];
+        t[0] = new DeskTicker(() -> {
+            double k = (DeskTicker.now() - start) / ms;
+            if (k >= 1 || !on.isShowing()) { t[0].stop(); step.accept(1); if (done != null) done.run(); }
+            else step.accept(Motion.ease(k));
+        });
+        t[0].start();
+    }
+
+    /** Holds a side panel that slides in and out at the edge of a window; the rest of the window moves with it. */
+    static final class Drawer extends JPanel {
+        final JComponent pane;
+        private double open = 1;
+        private int run;
+
+        Drawer(JComponent pane) { super(null); this.pane = pane; setOpaque(false); add(pane); }
+
+        public Dimension getPreferredSize() { return new Dimension((int) Math.round(pane.getPreferredSize().width * open), pane.getPreferredSize().height); }
+        public Dimension getMinimumSize() { return new Dimension(0, 0); }
+        /** The panel keeps its full width and slides behind the window's edge, so nothing in it is squeezed. */
+        public void doLayout() { int w = pane.getPreferredSize().width; pane.setBounds(getWidth() - w, 0, w, getHeight()); }
+
+        void set(boolean on) {
+            final double from = isVisible() ? open : 0, to = on ? 1 : 0;
+            final int me = ++run;
+            if (from == to) { open = to; setVisible(on); return; }
+            open = from;
+            if (on) setVisible(true);
+            animate(this, Motion.MOVE_MS, k -> { if (me != run) return; open = from + (to - from) * k; revalidate(); }, () -> { if (me == run) { setVisible(on); revalidate(); } });
+        }
+    }
+
     /** A short message that fades away, at the bottom of a window. */
     static void toast(Component anyChild, String msg) {
         Window w = anyChild instanceof Window ? (Window) anyChild : SwingUtilities.getWindowAncestor(anyChild);
         if (!(w instanceof RootPaneContainer)) return;
         final JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
-        final JLabel l = new JLabel("<html><div style='width:" + Math.min(520, 30 + msg.length() * 7) + "px'>" + esc(msg) + "</div></html>") {
+        final class Toast extends JLabel {
+            float show = Motion.reduced ? 1 : 0;
+            Toast(String t) { super(t); }
+            public void paint(Graphics g0) {
+                if (show >= 1) { super.paint(g0); return; }
+                Graphics2D g = (Graphics2D) g0.create();
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0, show)));
+                super.paint(g);
+                g.dispose();
+            }
             protected void paintComponent(Graphics g0) {
                 Graphics2D g = (Graphics2D) g0.create(); aa(g);
                 g.setColor(alpha(TIP, 0xF2)); g.fillRoundRect(0, 0, getWidth(), getHeight(), R_LG, R_LG);
                 g.setColor(LINE); g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, R_LG, R_LG);
                 g.dispose(); super.paintComponent(g0);
             }
-        };
+        }
+        final Toast l = new Toast("<html><div style='width:" + Math.min(520, 30 + msg.length() * 7) + "px'>" + esc(msg) + "</div></html>");
         l.setForeground(TEXT);
         l.setFont(font(13.5f, Font.PLAIN));
         l.setBorder(new EmptyBorder(10, 16, 10, 16));
         Dimension d = l.getPreferredSize();
         l.setBounds((lp.getWidth() - d.width) / 2, lp.getHeight() - d.height - 40, d.width, d.height);
         lp.add(l, JLayeredPane.POPUP_LAYER);
-        lp.repaint();
-        Timer t = new Timer(Math.max(2600, msg.length() * 55), e -> { lp.remove(l); lp.repaint(); });
+        l.repaint();
+        animate(lp, 160, k -> { l.show = (float) k; l.repaint(); }, null);
+        Timer t = new Timer(Math.max(2600, msg.length() * 55), e -> animate(lp, 220, k -> { l.show = (float) (1 - k); l.repaint(); }, () -> { lp.remove(l); lp.repaint(l.getBounds()); }));
         t.setRepeats(false);
         t.start();
     }
@@ -1091,7 +1141,7 @@ final class DeskUi {
             boolean ind = true;
             int value;
             float phase;
-            final javax.swing.Timer t = new javax.swing.Timer(30, e -> { phase = (phase + 0.012f) % 1.4f; repaint(); });
+            final DeskTicker t = new DeskTicker(() -> { phase = (float) (DeskTicker.now() / 1000 * 0.4 % 1.4); repaint(); });
             Meter() { t.start(); }
             void setIndeterminate(boolean b) { ind = b; if (b) t.start(); else t.stop(); repaint(); }
             void setValue(int v) { value = v; repaint(); }

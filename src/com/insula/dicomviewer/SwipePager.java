@@ -147,7 +147,7 @@ final class SwipePager extends FrameLayout {
         for (int k = 0; k < pages(); k++) {
             View p = getChildAt(k);
             android.view.ViewPropertyAnimator an = p.animate().translationX((k - target) * w).setDuration(ms)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+                    .setInterpolator(Ui.SOFT);
             if (k == target) an.withEndAction(new Runnable() {
                 public void run() {
                     if (settling != target) return;   // a new swipe took over

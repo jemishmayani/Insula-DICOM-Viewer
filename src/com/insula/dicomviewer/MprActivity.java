@@ -58,7 +58,6 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
     int slabMode = Volume.THIN, layout = 0, active = 0, maximized = -1, tool = DicomView.T_CROSS, r3mode = 0;
     double slabMm = 10, yaw = 0, pitch = 0;
     boolean linkWindow = true, updating, fourthIsCpr, interactive;
-    final int[] lastStride = new int[3];
     final DicomView[] views = new DicomView[4];
     final FrameLayout[] ports = new FrameLayout[4];
     final TextView[] headers = new TextView[4];
@@ -427,11 +426,12 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
         if (fourthIsCpr) t4 = (t == DicomView.T_CROSS || t == DicomView.T_CURVE) ? DicomView.T_SCROLL : t;
         else t4 = (t == DicomView.T_WL || t == DicomView.T_PAN) ? t : DicomView.T_ORBIT;
         views[3].setTool(t4);
-        if (presetScroll != null) { presetScroll.setVisibility(t == DicomView.T_WL ? View.VISIBLE : View.GONE); if (t == DicomView.T_WL) buildPresetRow(); }
+        if (presetScroll != null) { if ((t == DicomView.T_WL) != (presetScroll.getVisibility() == View.VISIBLE)) Ui.smoothNext((ViewGroup) presetScroll.getParent()); presetScroll.setVisibility(t == DicomView.T_WL ? View.VISIBLE : View.GONE); if (t == DicomView.T_WL) buildPresetRow(); }
         if (t == DicomView.T_CURVE) Ui.toast(this, "Tap points along the structure on any plane. The curved reformat appears in the fourth view.");
     }
 
     void showPalette(boolean on) {
+        if (on != (palette.getVisibility() == View.VISIBLE)) Ui.smoothNext((ViewGroup) palette.getParent());
         palette.setVisibility(on ? View.VISIBLE : View.GONE);
         if (on) { if (!DicomView.isAnnTool(tool)) selectTool(DicomView.T_LENGTH); }
         else selectTool(DicomView.T_CROSS);
@@ -485,6 +485,37 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
         if (fourthIsCpr) views[3].refresh();
         updating = false;
         updateCross();
+    }
+
+    final Runnable restPlanes = new Runnable() { public void run() { fullPlanes(); } };
+
+    /** Replaces the quick pictures drawn during a move by full ones, made in the background so the screen stays free. */
+    void fullPlanes() {
+        for (int k = 0; k < 3; k++) {
+            if (provs[k] == null || !provs[k].live.rough()) continue;
+            final LivePlane l = provs[k].live;
+            final DicomView v = views[k];
+            final RawImage rough = l.image();
+            final java.util.concurrent.Callable<RawImage> job = l.full();
+            RENDER.submit(new Runnable() {
+                public void run() {
+                    if (l.image() != rough) return;   // moved again before its turn came
+                    final RawImage full;
+                    try { full = job.call(); } catch (Throwable t) { return; }
+                    h.post(new Runnable() { public void run() { if (l.improve(rough, full)) v.improve(rough, full); } });
+                }
+            });
+        }
+    }
+
+    /** Before a view is exported: waits for its full picture. */
+    void finishPlanes() {
+        for (int k = 0; k < 3; k++) {
+            LivePlane l = provs[k] == null ? null : provs[k].live;
+            if (l == null || !l.rough()) continue;
+            RawImage rough = l.image();
+            try { RawImage full = l.full().call(); if (l.improve(rough, full)) views[k].improve(rough, full); } catch (Exception ignored) { }
+        }
     }
 
     void updateCross() {
@@ -723,6 +754,8 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
     // ---------------- DicomView.Listener ----------------
     public void onActivated(DicomView v) { int k = indexOf(v); if (k >= 0 && k != active) setActive(k); }
 
+    public void onIndexRequested(DicomView v) { }
+
     public void onIndexChanged(DicomView v) {
         int k = indexOf(v);
         if (updating || k < 0 || k > 2 || provs[k] == null) return;
@@ -783,8 +816,8 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
     public void onInteractionEnd(DicomView v) {
         int k = indexOf(v);
         if (k < 0 || k > 2) return;
-        if (interactive) { interactive = false; refreshPlanes(); }
-        else if (lastStride[k] > 1) { updating = true; v.refresh(); updating = false; }
+        interactive = false;
+        fullPlanes();
     }
 
     public void onSelection(DicomView v, Ann a) { if (mbar != null) mbar.onSelection(v, a); }
@@ -821,6 +854,7 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
                     public void choose(int i) {
                         if (i == 2) { saveSeriesDialog(); return; }
                         boolean noPhi = Ui.prefs(MprActivity.this).getBoolean("teacher", false) || Ui.prefs(MprActivity.this).getBoolean("hidephi", false);
+                        finishPlanes();
                         Bitmap b = views[active].snapshot(noPhi);
                         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(new Date());
                         try {
@@ -1006,6 +1040,7 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
 
     final class PlaneProv extends Base {
         final int k;
+        final LivePlane live = new LivePlane(vol);
         PlaneProv(int k) { this.k = k; }
         double step() { return vol.minSp; }
         double[] range() { return vol.range(N(k)); }
@@ -1018,10 +1053,11 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
             return vol.planeThrough(p, U[k], V[k], MAXPX);
         }
         public RawImage image(int i) {
-            // Half-resolution sampling while a finger is moving; full quality when it lifts.
-            int stride = (interactive || views[k].touching || views[k].interacting) ? 2 : 1;
-            lastStride[k] = stride;
-            return vol.reslice(plane(i), slabMm, slabMode, stride);
+            // As many points as there's time for while a finger is moving; full quality when it lifts.
+            boolean moving = interactive || views[k].touching || views[k].interacting;
+            RawImage r = live.get(plane(i), slabMm, slabMode, moving);
+            if (live.rough() && !moving) { h.removeCallbacks(restPlanes); h.postDelayed(restPlanes, 120); }
+            return r;
         }
         public double[] orientation(int i) { return new double[]{U[k][0], U[k][1], U[k][2], V[k][0], V[k][1], V[k][2]}; }
         public String seriesName() { return headers[k].getText().toString(); }

@@ -247,6 +247,7 @@ public final class Library {
     public static final class SliceRef {
         public final ImageInfo info;
         public final int frame;
+        private String key;
         SliceRef(ImageInfo i, int f) { info = i; frame = f; }
         public Geo geo() { return info.geo(frame); }
     }
@@ -852,7 +853,12 @@ public final class Library {
         synchronized (parsed) { parsed.clear(); }
     }
 
-    static String key(SliceRef s) { return s.info.file.getAbsolutePath() + "#" + s.frame; }
+    /** Built once per slice: it is asked for on every step through a series. */
+    static String key(SliceRef s) {
+        String k = s.key;
+        if (k == null) s.key = k = s.info.file.getAbsolutePath() + "#" + s.frame;
+        return k;
+    }
 
     static Object lockFor(String k) {
         Object n = new Object(), e = LOCKS.putIfAbsent(k, n);
@@ -949,28 +955,49 @@ public final class Library {
      * Warms the cache around the current slice: first ahead in the scrolling direction, then behind, then (if the
      * series fits comfortably in memory) the rest of the series, nearest first. A newer call cancels older work.
      */
-    public static void prefetch(final List<SliceRef> list, final int center, final int dir) {
+    public static void prefetch(List<SliceRef> list, int center, int dir) { prefetch(list, center, dir, false); }
+
+    /** wrap: the stack is playing in a loop, so past its last slice comes the first again. */
+    public static void prefetch(List<SliceRef> list, int center, int dir, boolean wrap) {
         final int g = ++gen;
         int n = list.size();
         if (n <= 1) return;
-        SliceRef any = list.get(Math.min(center, n - 1));
+        SliceRef any = list.get(Math.max(0, Math.min(center, n - 1)));
         long frame = Math.max(1, (long) Math.max(1, any.info.rows) * Math.max(1, any.info.cols) * 4 + 64);
         int budget = (int) Math.max(8, Math.min(n, (maxCache * 6 / 10) / frame));
-        List<Integer> order = new ArrayList<>();
-        int ahead = Math.min(budget, 16), behind = Math.min(budget, 6), d = dir >= 0 ? 1 : -1;
-        for (int k = 1; k <= Math.max(ahead, behind); k++) {
-            if (k <= ahead) order.add(center + d * k);
-            if (k <= behind) order.add(center - d * k);
+        int ahead = Math.min(budget, 16), behind = Math.min(budget, 6), d = dir >= 0 ? 1 : -1, c = 0;
+        int[] order = new int[2 * n + ahead + behind];
+        for (int k = 1; k <= ahead; k++) {
+            order[c++] = wrap ? (((center + d * k) % n) + n) % n : center + d * k;
+            if (k <= behind) order[c++] = center - d * k;
         }
-        if (budget >= n) for (int k = ahead + 1; k < n; k++) { order.add(center + d * k); order.add(center - d * k); }
-        for (final int idx : order) {
-            if (idx < 0 || idx >= n) continue;
-            EX.submit(new Runnable() {
-                public void run() {
-                    if (gen != g) return;
-                    try { load(list.get(idx)); } catch (Throwable ignored) { }
-                }
-            });
+        if (budget >= n) {
+            for (int k = behind + 1; k <= ahead && k < n; k++) order[c++] = center - d * k;
+            for (int k = ahead + 1; k < n; k++) { order[c++] = center + d * k; order[c++] = center - d * k; }
+        }
+        // One job per thread, each taking the next slice when it's free. (A job per slice queued hundreds of them on
+        // every step through a long series.)
+        Runnable w = new Warm(list, java.util.Arrays.copyOf(order, c), g);
+        for (int i = 0; i < PREFETCH_THREADS; i++) EX.submit(w);
+    }
+
+    /** Decodes the listed slices that aren't in memory yet, in order, shared between the prefetch threads. */
+    static final class Warm implements Runnable {
+        final List<SliceRef> list;
+        final int[] order;
+        final int g;
+        final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+
+        Warm(List<SliceRef> list, int[] order, int g) { this.list = list; this.order = order; this.g = g; }
+
+        public void run() {
+            int i;
+            while (gen == g && (i = next.getAndIncrement()) < order.length) {
+                if (order[i] < 0 || order[i] >= list.size()) continue;
+                SliceRef s = list.get(order[i]);
+                if (peek(s) != null) continue;
+                try { load(s); } catch (Throwable ignored) { }
+            }
         }
     }
 

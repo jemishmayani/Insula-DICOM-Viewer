@@ -31,6 +31,36 @@ final class Vol3D {
     }
 
     int n() { return nx * ny * nz; }
+
+    /** Blocks of 1 << BLOCK voxels a side, used by the processor renderer to step over empty space. */
+    static final int BLOCK = 3;
+    static int blocks(int n) { return (n + (1 << BLOCK) - 1) >> BLOCK; }
+    private short[] range;
+
+    /** Lowest and highest value of each block and the voxels touching it (x fastest). The values never change, so it's made once. */
+    synchronized short[] blockRange() {
+        if (range != null) return range;
+        final int bx = blocks(nx), by = blocks(ny), bz = blocks(nz), side = 1 << BLOCK;
+        final short[] r = new short[bx * by * bz * 2];
+        Volume.parallelRows(bz, new Volume.RowTask() {
+            public void rows(int k0, int k1) {
+                for (int k = k0; k < k1; k++) for (int j = 0; j < by; j++) for (int i = 0; i < bx; i++) {
+                    short lo = Short.MAX_VALUE, hi = Short.MIN_VALUE;
+                    int x0 = Math.max(0, i * side - 1), x1 = Math.min(nx, (i + 1) * side + 1);
+                    for (int z = Math.max(0, k * side - 1); z < Math.min(nz, (k + 1) * side + 1); z++)
+                        for (int y = Math.max(0, j * side - 1); y < Math.min(ny, (j + 1) * side + 1); y++) {
+                            int o = (z * ny + y) * nx;
+                            for (int x = x0; x < x1; x++) { short h = hu[o + x]; if (h < lo) lo = h; if (h > hi) hi = h; }
+                        }
+                    int o = ((k * by + j) * bx + i) * 2;
+                    r[o] = lo; r[o + 1] = hi;
+                }
+            }
+        });
+        range = r;
+        return r;
+    }
+
     int idx(int i, int j, int k) { return (k * ny + j) * nx + i; }
 
     /** Box half-extents in normalized model space: the longest side spans -1..1. */

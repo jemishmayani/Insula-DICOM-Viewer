@@ -370,28 +370,38 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     final class CpuStage extends View {
         final ExecutorService ex = Executors.newSingleThreadExecutor(Library.daemon("insula-vrt-cpu"));
         final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
-        volatile int token;
         Bitmap shown;
+        /** The camera of the picture on screen, for the direction letters. */
+        VrtState.Camera shownCam;
+        /** Size of the pictures drawn while turning, chosen from how long the last ones took. */
+        final Motion.Pace pace = new Motion.Pace(60);
 
         CpuStage(Context c) { super(c); }
 
-        void request(final boolean dragging) {
-            final Vol3D v = vol;
-            if (v == null || getWidth() == 0) { postInvalidate(); return; }
-            final int tok = ++token;
-            final double f = dragging ? 0.22 : 0.5;
-            final int w = Math.max(48, Math.min(dragging ? 220 : 420, (int) (getWidth() * f))), hh = Math.max(48, (int) Math.round(w * getHeight() / (double) getWidth()));
-            final VrtState s = VrtState.fromJson(safeJson(st));
-            ex.submit(new Runnable() {
-                public void run() {
-                    if (tok != token) return;
-                    int[] px = new CpuVrt(v, s).render(w, hh, dragging ? 2.0 : 1.0);
-                    if (tok != token) return;
-                    final Bitmap b = Bitmap.createBitmap(px, w, hh, Bitmap.Config.ARGB_8888);
-                    post(new Runnable() { public void run() { shown = b; invalidate(); } });
-                }
-            });
-        }
+        final class Job { Vol3D v; VrtState s; int w, hh; boolean fast; }
+
+        final LiveRender<Job, Bitmap> live = new LiveRender<Job, Bitmap>(ex) {
+            Job prepare(boolean fast) {
+                if (vol == null || getWidth() == 0) { postInvalidate(); return null; }
+                Job j = new Job();
+                double full = (double) getWidth() * getHeight(), f = fast ? pace.scale(full, 0.1, 0.4, 0.2) : 0.5;
+                j.v = vol; j.s = VrtState.fromJson(safeJson(st)); j.fast = fast;
+                j.w = Math.max(48, Math.min(420, (int) (getWidth() * f)));
+                j.hh = Math.max(48, (int) Math.round(j.w * getHeight() / (double) getWidth()));
+                return j;
+            }
+            Bitmap draw(Job j) {
+                long t = System.nanoTime();
+                int[] px = new CpuVrt(j.v, j.s).render(j.w, j.hh, j.fast ? 2.0 : 1.0, new CpuVrt.Stop() { public boolean stopped() { return live.stopped(); } });
+                if (px == null) return null;
+                if (j.fast) pace.took((System.nanoTime() - t) / 1e6, (double) j.w * j.hh);
+                return Bitmap.createBitmap(px, j.w, j.hh, Bitmap.Config.ARGB_8888);
+            }
+            void show(Job j, Bitmap b) { shown = b; shownCam = j.s.cam; invalidate(); if (overlay != null) overlay.invalidate(); }
+            void ui(Runnable r) { h.post(r); }
+        };
+
+        void request(boolean dragging) { live.request(dragging); }
 
         @Override protected void onSizeChanged(int w, int hh, int ow, int oh) { request(false); }
 
@@ -489,8 +499,9 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         @Override protected void onDraw(Canvas c) {
             if (vol != null) {
                 // Patient orientation letters at the edges, from the camera's right and up axes.
-                String r = dirLetter(st.cam.R[0], st.cam.R[1], st.cam.R[2]), u = dirLetter(st.cam.R[3], st.cam.R[4], st.cam.R[5]);
-                String l = dirLetter(-st.cam.R[0], -st.cam.R[1], -st.cam.R[2]), d = dirLetter(-st.cam.R[3], -st.cam.R[4], -st.cam.R[5]);
+                double[] R = cpu != null && cpu.shownCam != null ? cpu.shownCam.R : st.cam.R;
+                String r = dirLetter(R[0], R[1], R[2]), u = dirLetter(R[3], R[4], R[5]);
+                String l = dirLetter(-R[0], -R[1], -R[2]), d = dirLetter(-R[3], -R[4], -R[5]);
                 float pad = Ui.dp(getContext(), 10), th = label.getTextSize();
                 c.drawText(r, getWidth() - pad - label.measureText(r), getHeight() / 2f + th / 3, label);
                 c.drawText(l, pad, getHeight() / 2f + th / 3, label);
@@ -589,14 +600,19 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     final Runnable spinStep = new Runnable() {
         public void run() {
             if (!spinning) return;
-            st.cam.spin(gpu ? 0.035 : 0.12);
+            overlay.postOnAnimation(this);
+            if (cpu != null && cpu.live.busy()) return;
+            // Turned by the time that has passed, so the speed is the same whatever the phone can draw.
+            long now = android.os.SystemClock.uptimeMillis();
+            st.cam.spin((gpu ? 0.00105 : 0.0005) * Math.min(250, now - spinAt));
+            spinAt = now;
             redraw(true);
-            h.postDelayed(this, gpu ? 33 : 250);
         }
     };
 
-    void startSpin() { if (vol == null) return; spinning = true; tool = NAV; h.post(spinStep); updateQuick(); }
-    void stopSpin() { if (!spinning) return; spinning = false; h.removeCallbacks(spinStep); redraw(false); updateQuick(); }
+    void startSpin() { if (vol == null) return; spinning = true; tool = NAV; spinAt = android.os.SystemClock.uptimeMillis(); overlay.postOnAnimation(spinStep); updateQuick(); }
+    long spinAt;
+    void stopSpin() { if (!spinning) return; spinning = false; overlay.removeCallbacks(spinStep); redraw(false); updateQuick(); }
 
     // ---------------- editing ----------------
     void push(Seg.Edit e) {
@@ -685,6 +701,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin = Ui.dp(this, 20);
         stage.addView(bar, lp);
+        Ui.appear(bar);
         cutBar = bar;
         overlay.invalidate();
     }

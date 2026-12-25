@@ -275,7 +275,7 @@ public class MainActivity extends BaseActivity {
                 String n = albumNames.get(pos);
                 List<String> l = Store.albums(MainActivity.this).get(n);
                 int count = l == null ? 0 : l.size();
-                return listRow("album", n, count + " stud" + (count == 1 ? "y" : "ies"), Ui.SUB);
+                return listRow(cv, "album", n, count + " stud" + (count == 1 ? "y" : "ies"), Ui.SUB);
             }
         };
         albumList.setAdapter(albumAdapter);
@@ -312,7 +312,7 @@ public class MainActivity extends BaseActivity {
             public long getItemId(int i) { return i; }
             public View getView(int pos, View cv, ViewGroup parent) {
                 Store.Transfer t = transfers.get(pos);
-                return listRow(t.kind, t.title, t.detail + "\n" + when(t.time) + (!t.ok && !t.retry.isEmpty() ? "  ·  Tap to retry" : ""), t.ok ? Ui.SUB : Ui.WARN);
+                return listRow(cv, t.kind, t.title, t.detail + "\n" + when(t.time) + (!t.ok && !t.retry.isEmpty() ? "  ·  Tap to retry" : ""), t.ok ? Ui.SUB : Ui.WARN);
             }
         };
         transferList.setAdapter(transferAdapter);
@@ -330,17 +330,29 @@ public class MainActivity extends BaseActivity {
         return p;
     }
 
-    View listRow(String icon, String title, String sub, int subColor) {
+    /** One row of a plain list, reusing one that scrolled off (cv) when there is one, so long lists scroll evenly. */
+    View listRow(View cv, String icon, String title, String sub, int subColor) {
+        if (cv != null && cv.getTag() instanceof Object[]) {
+            Object[] t = (Object[]) cv.getTag();
+            if (!icon.equals(t[0])) { ((ImageView) t[1]).setImageDrawable(new Icons(icon, Ui.TEXT)); t[0] = icon; }
+            ((TextView) t[2]).setText(title);
+            ((TextView) t[3]).setText(sub);
+            ((TextView) t[3]).setTextColor(subColor);
+            return cv;
+        }
         LinearLayout r = Ui.row(this);
         r.setPadding(Ui.dp(this, 20), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
         r.setLayoutParams(new AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        r.addView(Ui.iconView(this, icon, 28, Ui.TEXT));
+        ImageView iv = Ui.iconView(this, icon, 28, Ui.TEXT);
+        r.addView(iv);
         LinearLayout c = Ui.col(this);
         c.setPadding(Ui.dp(this, 18), 0, 0, 0);
         TextView a = Ui.text(this, title, 16.5f, Ui.TEXT);
         a.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         c.addView(a);
-        c.addView(Ui.text(this, sub, 13.5f, subColor));
+        TextView s = Ui.text(this, sub, 13.5f, subColor);
+        c.addView(s);
+        r.setTag(new Object[]{icon, iv, a, s});
         r.addView(c, Ui.wrapWeight(1));
         return r;
     }
@@ -366,6 +378,9 @@ public class MainActivity extends BaseActivity {
     }
 
     boolean shownOnce;
+
+    /** Pictures that become ready close together are put in the list together, not with a new layout for each. */
+    final Runnable thumbsReady = new Runnable() { public void run() { studyAdapter.notifyDataSetChanged(); } };
 
     void toggleSearch() {
         InputMethodManager im = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -1151,7 +1166,7 @@ public class MainActivity extends BaseActivity {
             hd.badge.setText(mod.isEmpty() ? "?" : mod);
             Library.Series se = s.firstImageSeries();
             Bitmap bm = se == null ? null : (Bitmap) Library.thumbnail(se, new Library.ThumbCallback() {
-                public void done() { h.post(new Runnable() { public void run() { studyAdapter.notifyDataSetChanged(); } }); }
+                public void done() { h.removeCallbacks(thumbsReady); h.postDelayed(thumbsReady, 60); }
             });
             hd.thumb.setImageBitmap(bm);
             return cv;

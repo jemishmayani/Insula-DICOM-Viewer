@@ -34,7 +34,10 @@ class DeskView extends JComponent {
     static final int T_ROTATE = 40;
 
     interface Listener {
+        /** Another slice is on screen (its picture and number together). */
         void onIndexChanged(DeskView v);
+        /** Another slice was asked for (v.target); it's on screen now or once it has been read. */
+        default void onIndexRequested(DeskView v) { }
         void onActivated(DeskView v);
         void onWindowChanged(DeskView v);
         void onImageTap(DeskView v, float ix, float iy);
@@ -63,7 +66,12 @@ class DeskView extends JComponent {
     boolean wlOnRgb;
 
     SliceProvider prov;
+    /** The slice on screen. Its picture, number, position and measurements always belong together. */
     int index;
+    /** The slice asked for: the same as index, except while its picture is being read. */
+    int target;
+    private int shownToken;
+    private double loadingSince;
     RawImage img;
     String error;
     BufferedImage bmp, preview;
@@ -184,7 +192,10 @@ class DeskView extends JComponent {
         pending = null;
         wlSet = false;
         zoom = 1; panX = panY = 0; rot = 0; flipH = flipV = invert = false;
-        index = 0;
+        index = target = 0;
+        loadToken++;
+        loading = false;
+        glide.on = false;
         img = null;
         error = null;
         if (p != null && p.count() > 0) setIndex(start);
@@ -204,34 +215,72 @@ class DeskView extends JComponent {
         if (prov == null || prov.count() == 0) return;
         if (i < 0) i = 0;
         if (i >= prov.count()) i = prov.count() - 1;
-        if (i != index) { scrollDir = i > index ? 1 : -1; lastScrollMs = System.currentTimeMillis(); }
-        index = i;
-        if (pending != null && !pending.done) { removeAnn(pending); pending = null; }
-        if (selected != null) { selected = null; notifySel(); }
+        if (i != target) { scrollDir = i > target ? 1 : -1; lastScrollMs = System.currentTimeMillis(); }
+        target = i;
+        dropUnfinished();
+        final int tok = ++loadToken;
         if (prov.async()) {
             RawImage r = prov.peek(i);
-            if (r != null) { loadToken++; loading = false; apply(r); }
+            if (r != null) { loading = false; show(i, tok, r, null); }
             else {
+                if (img == null) index = i;
+                if (!loading) loadingSince = DeskTicker.now();
                 loading = true;
-                final int tok = ++loadToken;
+                final int asked = i;
+                final SliceProvider from = prov;
                 prov.load(i, new Pending(tok) {
                     public void done(final RawImage r, final Throwable err) {
                         SwingUtilities.invokeLater(() -> {
-                            if (tok != loadToken) return;
-                            loading = false;
-                            if (err != null) { img = null; error = DeskUi.friendly(err); dirty = true; }
-                            else apply(r);
-                            repaint();
+                            // A slice that was passed while it was read is still shown, under its own number, unless a
+                            // later one is already up: a long scroll then keeps moving instead of standing still.
+                            if (from != prov || tok <= shownToken || (tok != loadToken && err != null)) return;
+                            if (tok == loadToken) loading = false;
+                            show(asked, tok, r, err);
                             if (listener != null) listener.onImageReady(DeskView.this);
                         });
                     }
                 });
+                javax.swing.Timer t = new javax.swing.Timer(SLOW_MS + 20, e -> { if (loading) repaint(); });
+                t.setRepeats(false);
+                t.start();
             }
         } else {
-            try { apply(prov.image(i)); } catch (Throwable t) { img = null; error = DeskUi.friendly(t); dirty = true; }
+            loading = false;
+            RawImage r = null;
+            Throwable err = null;
+            try { r = prov.image(i); } catch (Throwable t) { err = t; }
+            show(i, tok, r, err);
         }
         repaint();
+        if (listener != null) listener.onIndexRequested(this);
+    }
+
+    /** A slice that takes longer than this to read is announced on the image. */
+    static final int SLOW_MS = 300;
+
+    /** Puts slice i on screen: the one place where the picture and the slice number change, together. */
+    private void show(int i, int tok, RawImage r, Throwable err) {
+        if (i != index) dropUnfinished();   // belongs to the slice it was being drawn on
+        index = i;
+        shownToken = tok;
+        if (err != null) { img = null; error = DeskUi.friendly(err); dirty = true; }
+        else apply(r);
+        repaint();
         if (listener != null) listener.onIndexChanged(this);
+    }
+
+    /** The same picture in full quality (MPR after a move): nothing else about the view changes. */
+    void improve(RawImage rough, RawImage full) {
+        if (img != rough) return;
+        img = full;
+        dirty = true;
+        repaint();
+    }
+
+    /** Ends a measurement being drawn or edited, before the slice under it changes. */
+    private void dropUnfinished() {
+        if (pending != null && !pending.done) { removeAnn(pending); pending = null; }
+        if (selected != null) { selected = null; notifySel(); }
     }
 
     abstract class Pending implements Library.Done, Library.Wanted {
@@ -254,13 +303,13 @@ class DeskView extends JComponent {
         if (listener != null) listener.onInteractionEnd(this);
     }
 
-    void refresh() { if (prov != null) setIndex(index); }
+    void refresh() { if (prov != null) setIndex(target); }
 
     void setIndexNow(int i) {
         if (prov == null || prov.count() == 0) return;
         i = Math.max(0, Math.min(prov.count() - 1, i));
-        index = i;
-        loadToken++;
+        index = target = i;
+        shownToken = ++loadToken;
         loading = false;
         try { apply(prov.image(i)); } catch (Throwable t) { img = null; error = t.getMessage(); dirty = true; }
         if (dirty) doRender();
@@ -273,7 +322,36 @@ class DeskView extends JComponent {
     void useVoiLut(int k) { if (img == null || img.voiLut(k) == null) return; double[] d = img.defaultWindow(); wc = d[0]; ww = d[1]; voiLut = k; wlSet = true; dirty = true; repaint(); }
     /** The VOI LUT to render with: the chosen one when this image has it, else none (the window). */
     GrayLut activeVoiLut(RawImage im) { return im == null ? null : im.voiLut(voiLut); }
-    void resetView() { zoom = 1; panX = panY = 0; rot = 0; flipH = flipV = false; repaint(); }
+    void resetView() {
+        // A turned or mirrored image goes straight back: only zoom and pan can be followed by eye.
+        if (rot != 0 || flipH || flipV) { glide.on = false; zoom = 1; panX = panY = 0; }
+        rot = 0; flipH = flipV = false;
+        glideTo(1, 0, 0);
+    }
+
+    // ---------- moving to another zoom ----------
+    final Motion.Glide glide = new Motion.Glide();
+    private final DeskTicker glideTick = new DeskTicker(this::glideStep);
+
+    /** Moves the image to this zoom and pan, over a moment when the system allows motion. */
+    void glideTo(float z, float x, float y) {
+        if (Motion.reduced || !isShowing()) { glide.on = false; zoom = z; panX = x; panY = y; repaint(); return; }
+        glide.begin(DeskTicker.now(), zoom, panX, panY, z, x, y);
+        if (glide.on) glideTick.start();
+        else { zoom = z; panX = x; panY = y; }
+        repaint();
+    }
+
+    private void glideStep() {
+        if (!glide.on) { glideTick.stop(); return; }
+        double[] g = glide.at(DeskTicker.now());
+        zoom = (float) g[0]; panX = (float) g[1]; panY = (float) g[2];
+        if (!glide.on) glideTick.stop();
+        repaint();
+    }
+
+    /** Ends the movement at its destination (before a picture is exported). */
+    void glideNow() { if (glide.on) { glide.on = false; glideTick.stop(); zoom = (float) glide.z1; panX = (float) glide.x1; panY = (float) glide.y1; } }
     void render() { dirty = true; repaint(); }
 
     static BufferedImage ensure(BufferedImage b, int w, int h) {
@@ -416,9 +494,7 @@ class DeskView extends JComponent {
         if (img == null) return;
         float nz = Math.max(0.1f, Math.min(60f, f / fitScale()));
         float k = nz / zoom;
-        panX *= k; panY *= k;
-        zoom = nz;
-        repaint();
+        glideTo(nz, panX * k, panY * k);
     }
 
     float[] map(float[] p) { float[] q = p.clone(); m.transform(q, 0, q, 0, q.length / 2); return q; }
@@ -539,6 +615,7 @@ class DeskView extends JComponent {
 
     // ---------- mouse ----------
     void press(MouseEvent e) {
+        glide.on = false;   // the hand takes over from where the image is
         requestFocusInWindow();
         int chip = SwingUtilities.isLeftMouseButton(e) ? chipAt(e.getX(), e.getY()) : -1;
         if (chip >= 0) { if (listener != null) { listener.onActivated(this); listener.onPlaneChip(this, chip); } chipPress = true; return; }
@@ -590,14 +667,21 @@ class DeskView extends JComponent {
         double r = e.getPreciseWheelRotation();
         if (e.isControlDown() || e.isMetaDown()) {
             float f = (float) Math.pow(1.12, -r);
-            zoomAt(e.getX(), e.getY(), f);
+            // from where the last notch is heading, so quick notches add up
+            float z0 = glide.on ? (float) glide.z1 : zoom, x0 = glide.on ? (float) glide.x1 : panX, y0 = glide.on ? (float) glide.y1 : panY;
+            float nz = Math.max(0.1f, Math.min(60f, z0 * f)), k = nz / z0;
+            float ox = e.getX() - getWidth() / 2f, oy = e.getY() - getHeight() / 2f;
+            float tx = ox - (ox - x0) * k, ty = oy - (oy - y0) * k;
+            // A trackpad already sends a smooth stream of small steps; only a wheel's notches need filling in.
+            if (Math.abs(r) < 0.9) { glide.on = false; zoom = nz; panX = tx; panY = ty; repaint(); }
+            else glideTo(nz, tx, ty);
             return;
         }
         if (prov == null) return;
         // Trackpads send many small steps; accumulate them so one notch is one slice.
         scrollAcc += (float) r;
         int step = e.isShiftDown() ? 5 : 1;
-        while (Math.abs(scrollAcc) >= 1) { int sg = scrollAcc > 0 ? 1 : -1; setIndex(index + sg * step); scrollAcc -= sg; }
+        while (Math.abs(scrollAcc) >= 1) { int sg = scrollAcc > 0 ? 1 : -1; setIndex(target + sg * step); scrollAcc -= sg; }
     }
 
     void zoomAt(float fx, float fy, float f) {
@@ -619,6 +703,13 @@ class DeskView extends JComponent {
         if (listener != null) listener.onWindowChanged(this);
     }
 
+    /** Redraws the edge bar when it starts to fade and until it's dim. One timer: every repaint used to add its own. */
+    final javax.swing.Timer barFade = new javax.swing.Timer(25, e -> {
+        long since = System.currentTimeMillis() - lastScrollMs;
+        if (since >= 900) repaint(getWidth() - 20, 0, 20, getHeight());
+        if (since > 1200 || !isShowing()) ((javax.swing.Timer) e.getSource()).stop();
+    });
+
     float scrubTop() { return topInset + 40 * dp; }
     float scrubBottom() { return getHeight() - 70 * dp; }
 
@@ -629,7 +720,7 @@ class DeskView extends JComponent {
     void scrubTo(float y) {
         float t = (y - scrubTop()) / Math.max(1, scrubBottom() - scrubTop());
         int i = Math.round(Math.max(0, Math.min(1, t)) * (count() - 1));
-        if (i != index) setIndex(i);
+        if (i != target) setIndex(i);
         repaint();
     }
 
@@ -736,7 +827,8 @@ class DeskView extends JComponent {
                 interacting = true;
                 scrollAcc += dy;
                 float step = Math.max(4, Math.min(16, getHeight() / (float) Math.max(10, count())));
-                while (Math.abs(scrollAcc) >= step) { int sg = scrollAcc > 0 ? 1 : -1; setIndex(index + sg); scrollAcc -= sg * step; }
+                int n = (int) (scrollAcc / step);
+                if (n != 0) { scrollAcc -= n * step; setIndex(target + n); }
                 break;
             }
             case T_ZOOM: zoomAt(pressX, pressY, (float) Math.exp(-dy / 150.0)); return;
@@ -960,7 +1052,7 @@ class DeskView extends JComponent {
         }
         if (img != null && grid) drawGrid(c);
         if (img != null) for (Ann a : annotations()) { if (!visible(a)) continue; drawAnn(c, a); }
-        if (img != null && triMark != null) drawTri(c);
+        if (img != null && triMark != null && !loading) drawTri(c);
         if (img != null && spine != null && overlay) drawSpine(c);
         if (img != null && magnifyAt != null && shown != null) drawMagnifier(c, shown);
 
@@ -994,6 +1086,10 @@ class DeskView extends JComponent {
                 shadowText(c, z, W - pad - fm.stringWidth(z), by - 2 * lh, dim);
             }
             if (img != null) drawOrientation(c, W, H, lh);
+            if (loading && img != null && !exporting && DeskTicker.now() - loadingSince >= SLOW_MS) {
+                String lt = "Loading image " + (target + 1) + "…";
+                shadowText(c, lt, (W - fm.stringWidth(lt)) / 2f, topInset + pad + 3.4f * lh, TEXT_C);
+            }
             Set<Integer> keys = prov.keyImages();
             if (keys != null && keys.contains(index)) {
                 c.setFont(orientF);
@@ -1005,15 +1101,16 @@ class DeskView extends JComponent {
         if (overlay && !exporting && prov != null && count() > 2 && scrubEnabled && !hooked()) {
             float x = W - 7 * dp, t0 = scrubTop(), t1 = scrubBottom();
             long since = System.currentTimeMillis() - lastScrollMs;
-            boolean hot = scrubbing || since < 900;
+            // lit while scrolling, then fades
+            float hot = scrubbing || since < 900 ? 1 : Motion.reduced ? 0 : Math.max(0, 1 - (since - 900) / 250f);
             c.setStroke(new BasicStroke(3 * dp, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            c.setColor(new Color(255, 255, 255, hot ? 110 : 45));
+            c.setColor(new Color(255, 255, 255, 45 + Math.round(65 * hot)));
             line(c, x, t0, x, t1);
-            float ty = t0 + (t1 - t0) * index / (float) (count() - 1);
+            float ty = t0 + (t1 - t0) * target / (float) (count() - 1);
             c.setStroke(new BasicStroke(6 * dp, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            c.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), hot ? 255 : 120));
+            c.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 120 + Math.round(135 * hot)));
             line(c, x, ty - 10 * dp, x, ty + 10 * dp);
-            if (hot && !scrubbing) { Timer t = new Timer(950, e -> repaint()); t.setRepeats(false); t.start(); }
+            if (hot > 0 && !scrubbing && !barFade.isRunning()) { barFade.setInitialDelay((int) Math.max(1, 900 - since)); barFade.start(); }
         }
         if (showBorder && active && !exporting) {
             c.setColor(accent);
@@ -1419,6 +1516,7 @@ class DeskView extends JComponent {
         c.scale(s, s);
         boolean old = hidePhi;
         hidePhi = old || noPhi;
+        glideNow();
         exporting = true;
         paintView(c, w, h);
         exporting = false;

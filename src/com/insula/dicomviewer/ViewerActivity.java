@@ -103,31 +103,52 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     final Handler h = new Handler(Looper.getMainLooper());
     Ui.Busy pd;
 
+    /** Once per screen refresh while playing: shows the next image when it's due, and never leaves one out. */
     final Runnable cine = new Runnable() {
         public void run() {
             if (!loop) return;
+            views[0].postOnAnimation(this);
+            long now = android.os.SystemClock.uptimeMillis();
+            // An image that's still being read is waited for; it then stays for its full time.
+            for (int k = 0; k < visibleCount(); k++) if (views[k].loading) { playWaits = true; return; }
             DicomView v = views[active];
+            if (playWaits) { playWaits = false; play.start(now, delay(v)); return; }
+            if (!play.ready(now, refreshMs / 2)) return;
             int n = v.count();
             if (n > 1) {
                 if (bounce) {
-                    if (v.index + playDir >= n || v.index + playDir < 0) playDir = -playDir;
-                    v.setIndex(Math.max(0, Math.min(n - 1, v.index + playDir)));
-                } else v.setIndex((v.index + 1) % n);
+                    if (v.target + playDir >= n || v.target + playDir < 0) playDir = -playDir;
+                    v.setIndex(Math.max(0, Math.min(n - 1, v.target + playDir)));
+                } else v.setIndex((v.target + 1) % n);
             }
-            h.postDelayed(this, delay(v));
+            if (!v.loading) play.shown(now, delay(v));
         }
     };
+    final Motion.Play play = new Motion.Play();
+    boolean playWaits;
+    double refreshMs = 1000 / 60.0;
+
+    void playOn(boolean on) {
+        loop = on;
+        views[0].removeCallbacks(cine);
+        if (!on) return;
+        float hz = getWindowManager().getDefaultDisplay().getRefreshRate();
+        refreshMs = 1000.0 / (hz >= 30 ? hz : 60);
+        playWaits = false;
+        play.start(android.os.SystemClock.uptimeMillis(), 0);
+        views[0].postOnAnimation(cine);
+    }
     DsaBar dsaBar;
     /** Play runs at the speed they were recorded (Frame Time / Frame Time Vector) when the file says. */
     boolean recordedSpeed = true;
 
     /** How long the frame shown now stays: its recorded time (variable frame rates included), or the chosen speed. */
-    int delay(DicomView v) {
+    double delay(DicomView v) {
         if (recordedSpeed && v.prov != null) {
             double ms = Dsa.frameDelay(v.prov, v.index);
-            if (ms > 0) return (int) Math.max(5, Math.min(5000, Math.round(ms)));
+            if (ms > 0) return Math.max(5, Math.min(5000, ms));
         }
-        return 1000 / Math.max(1, fps);
+        return 1000.0 / Math.max(1, fps);
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -386,7 +407,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         });
         Ui.menuAction(this, vp, "align", "Align linked viewports here", null, new View.OnClickListener() { public void onClick(View v) { drawer.close(); alignHere(); } });
         loopSwitch = Ui.menuSwitch(this, vp, "loop", "Play (loop)", false, new CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton b, boolean on) { loop = on; h.removeCallbacks(cine); if (on) h.post(cine); updateQuick(); }
+            public void onCheckedChanged(CompoundButton b, boolean on) { playOn(on); updateQuick(); }
         });
         Ui.menuSwitch(this, vp, "speed", "Recorded speed when available", recordedSpeed, new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) { recordedSpeed = on; Ui.prefs(ViewerActivity.this).edit().putBoolean("cine_recorded", on).apply(); }
@@ -593,7 +614,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
 
     void showPalette(boolean on) {
         railOpen = on;
-        if (on) attachRail(active); else detachRail();
+        if (on) { attachRail(active); Ui.appear(palette); } else detachRail();
         updateQuick();
         if (on) {
             if (!DicomView.isAnnTool(tool)) selectTool(DicomView.T_LENGTH);
@@ -601,6 +622,13 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         } else {
             selectTool(primaryTool);
         }
+    }
+
+    /** The line above the images; they make room for it smoothly. */
+    void showHint(boolean on) {
+        if (on == (hintBar.getVisibility() == View.VISIBLE)) return;
+        Ui.smoothNext((ViewGroup) hintBar.getParent());
+        hintBar.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     void updateKey() { if (mbar != null) mbar.updateKey(); }
@@ -622,9 +650,9 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     /** Shows the shortcut's current result; hides the bar if that measurement was deleted. */
     void updateResultHint() {
         if (resultAnn == null || hintText == null) return;
-        if (resultList == null || !resultList.contains(resultAnn)) { resultAnn = null; hintBar.setVisibility(View.GONE); return; }
+        if (resultList == null || !resultList.contains(resultAnn)) { resultAnn = null; showHint(false); return; }
         hintText.setText(resultView.describe(resultAnn) + "\n" + resultRef + " For guidance only; reference values vary.");
-        hintBar.setVisibility(View.VISIBLE);
+        showHint(true);
     }
 
     void setFps(int f) {
@@ -779,7 +807,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         if (loop && loopSwitch != null) loopSwitch.setChecked(false);
         DicomView v = views[active];
         int n = v.count();
-        if (n > 1) v.setIndex(((v.index + d) % n + n) % n);
+        if (n > 1) v.setIndex(((v.target + d) % n + n) % n);
     }
 
     void setClean(boolean on) {
@@ -791,17 +819,21 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     // ---------------- DicomView.Listener ----------------
     public void onActivated(DicomView v) { for (int k = 0; k < 4; k++) if (views[k] == v && k != active) setActive(k); }
 
-    public void onIndexChanged(DicomView v) {
+    public void onIndexRequested(DicomView v) {
         if (tileN > 0 && !syncing) {
             int k = java.util.Arrays.asList(views).indexOf(v);
-            if (k >= 0 && k < tileN && seriesOf(v) == tileSeries) { setTileBase(v.index - k); return; }
+            if (k >= 0 && k < tileN && seriesOf(v) == tileSeries) { setTileBase(v.target - k); return; }
         }
+        if (v != views[active]) return;
+        Library.Series se = seriesOf(v);
+        if (se != null && !(v.prov instanceof PlaneProvider)) Library.prefetch(se.slices(), v.target, v.scrollDir, loop && !bounce);
+        if (link && !syncing) syncFrom(v);
+    }
+
+    public void onIndexChanged(DicomView v) {
         if (v == views[active]) {
-            Library.Series se = seriesOf(v);
-            if (se != null && !(v.prov instanceof PlaneProvider)) Library.prefetch(se.slices(), v.index, v.scrollDir);
             updateKey();
             if (dsaBar != null) dsaBar.indexChanged();
-            if (link && !syncing) syncFrom(v);
         }
         if (!syncing) updateRefs();
     }
@@ -973,11 +1005,12 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         cl.setMargins(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 8));
         dim.addView(sv, cl);
         rootView.addView(dim, new FrameLayout.LayoutParams(-1, -1));
+        if (!Motion.reduced) { dim.setAlpha(0); dim.animate().alpha(1).setDuration(180).start(); Ui.appear(sv); }
         smartPanel = dim;
     }
 
     void hideSmart() {
-        if (smartPanel != null && smartPanel.getParent() != null) ((ViewGroup) smartPanel.getParent()).removeView(smartPanel);
+        if (smartPanel != null) Ui.vanish(smartPanel);
         smartPanel = null;
     }
 
@@ -1029,7 +1062,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         showPalette(true);
         selectTool(s.tool);
         hintText.setText(s.label + ": " + s.how);
-        hintBar.setVisibility(View.VISIBLE);
+        showHint(true);
     }
 
     void endShortcut() {
@@ -1037,7 +1070,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         resultAnn = null;
         resultList = null;
         for (DicomView v : views) v.nextText = "";
-        hintBar.setVisibility(View.GONE);
+        showHint(false);
     }
     public void onImageTap(DicomView v, float x, float y) { if (tool == Ann.T_TRI) triangulate(v, x, y); }
 
@@ -1059,7 +1092,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             if (fr == null || !fr.equals(o.prov.frameOfRef())) { o.triMark = null; o.invalidate(); continue; }
             double[] r = Triangulate.locate(o.prov, P, o.img != null ? o.img.colSp : 0, o.img != null ? o.img.rowSp : 0);
             if (r == null) continue;
-            if ((int) r[0] != o.index) o.setIndex((int) r[0]);
+            if ((int) r[0] != o.target) o.setIndex((int) r[0]);
             o.triMark = new float[]{(float) r[1], (float) r[2]};
             o.invalidate();
             found++;
@@ -1092,7 +1125,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     void syncFrom(DicomView src) {
         if (src.prov == null) return;
         int si = viewIndex(src);
-        double[] sp = src.prov.position(src.index), so = src.prov.orientation(src.index);
+        double[] sp = src.prov.position(src.target), so = src.prov.orientation(src.target);
         syncing = true;
         for (int k = 0; k < visibleCount(); k++) {
             DicomView o = views[k];
@@ -1105,9 +1138,9 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                 if (Math.abs(Library.dot(Volume.norm(Library.cross(so)), n)) < 0.7) continue;
                 target = Compare.nearest(o.prov, n, Library.dot(sp, n) + align[k] - align[si]);
             } else {
-                target = Math.round(src.index * (o.count() - 1) / (float) Math.max(1, src.count() - 1));
+                target = Math.round(src.target * (o.count() - 1) / (float) Math.max(1, src.count() - 1));
             }
-            if (target >= 0 && target != o.index) o.setIndex(target);
+            if (target >= 0 && target != o.target) o.setIndex(target);
         }
         syncing = false;
         updateRefs();
@@ -1447,6 +1480,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         // Window presets appear while the brightness tool is in use.
         if (presetScroll != null) {
             boolean wl = !railOpen && tool == DicomView.T_WL;
+            if (wl != (presetScroll.getVisibility() == View.VISIBLE)) Ui.smoothNext((ViewGroup) presetScroll.getParent());
             presetScroll.setVisibility(wl ? View.VISIBLE : View.GONE);
             if (wl) buildPresetRow();
         }
@@ -1604,7 +1638,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         int n = views[0].count();
         base = Math.max(0, Math.min(Math.max(0, n - tileN), base));
         syncing = true;
-        for (int k = 0; k < tileN; k++) { int i = Math.min(n - 1, base + k); if (views[k].index != i) views[k].setIndex(i); }
+        for (int k = 0; k < tileN; k++) { int i = Math.min(n - 1, base + k); if (views[k].target != i) views[k].setIndex(i); }
         syncing = false;
         updateRefs();
     }

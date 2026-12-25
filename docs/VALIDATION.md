@@ -364,6 +364,34 @@ The spine labels no longer count from ribs, discs, the carina and the sacrum. A 
 
 **Correction to the test.** On tilted scans the test placed the expert centres up to 122 mm beside their vertebrae. Corrected, 1.23.1 scores 55 right, 72 wrong, 100 unnumbered and 179 not found, against 55, 72, 98 and 181 as published.
 
+## 15. Smooth motion (after 1.23.1)
+
+**Method.** 1.23.1 and the new version ran the same movements on the same computer (4 cores, no graphics card, virtual screen, 125 mouse events a second) with a synthetic CT of 240 slices at 512 × 512. Every repaint was recorded with the slice number drawn and the image drawn.
+
+| Movement | 1.23.1 | New |
+|---|---|---|
+| 3D, turned by dragging (processor) | no new picture until the mouse stops | 28 to 36 pictures a second |
+| 3D, turning by itself (processor) | 8 pictures a second | 24 pictures a second |
+| MPR crosshair, 20 mm MIP | 37 pictures a second, longest halt 59 ms | 107 pictures a second, longest halt 26 ms |
+| MPR, window blocked after letting go of a 20 mm MIP | 70 ms | none |
+| Scrolling 150 slices that take 60 ms each to read | previous image stays, under the new slice's number | about 27 images on the way, each under its own number |
+
+Scrolling and playing images already in memory ran at the full rate in both versions, with no slice left out.
+
+**Phone app.** Both versions ran one after the other in the same Android 14 emulator (4 cores, everything drawn by the processor, so slower than a phone), with synthetic touches and a CT of 120 slices at 512 × 512.
+
+| Movement | 1.23.1 | New |
+|---|---|---|
+| Playing at 30 a second | 19 images a second | 28 images a second |
+| MPR crosshair, 20 mm MIP | 8 pictures a second | 22 pictures a second |
+| 3D, turned by a finger (Basic, processor) | no new picture until the finger stops | 6 to 7 pictures a second |
+| 3D, turning by itself (Basic, processor) | 4 pictures a second | 15 pictures a second |
+| 3D on the graphics path, thin MPR, brightness, side menu | | about the same |
+
+**Images unchanged.** 74 3D pictures (all presets, volume rendering, MIP, MinIP and surface, from random directions, with cuts and removed tissue) and 12 MPR planes (thin, MIP and average) are bit-for-bit the same as those of 1.23.1.
+
+**Slice numbers.** `DeskMotionTest` compares the number with the image after every repaint, with images that take 60 ms each to read: none differ, playing shows every image in order, and a measurement started before the next image arrives never lands on it. 1.23.1 fails the first and the last of these.
+
 ## Not yet verified
 
 - The spine labels on a phone (speed and memory), and on scans from other hospitals than those in VerSe
@@ -374,6 +402,7 @@ The spine labels no longer count from ribs, discs, the carina and the sacrum. A 
 - The desktop app on real Windows and macOS computers and on HiDPI screens: the automated smoke test (desktop/tests) runs on Linux on a virtual screen; Windows and macOS installers are built by CI but not driven automatically
 - 3D VRT on real graphics cards in computers (NVIDIA, AMD, Intel, Apple) and the Windows and macOS OpenGL paths: verified on Mesa only; the processor renderer takes over if the one-time GPU test fails
 - Performance on low-memory phones with very large series
+- Smooth motion on a real phone
 - 3D VRT on physical GPUs (Adreno, Mali, PowerVR): shader precision, memory limits, and frame rates. The shader is verified on Mesa only
 - Tissue separation on more real patient scans (four checked so far, see section 6)
 - Triangulation between series acquired in different planes on real scans (verified on one series shown twice)

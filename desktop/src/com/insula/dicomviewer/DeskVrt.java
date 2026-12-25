@@ -50,7 +50,9 @@ final class DeskVrt extends JFrame {
     final JPanel side = new DeskViewer.TrackingPanel();
     final JScrollPane sideScroll;
     final Map<String, DeskUi.Btn> quick = new HashMap<>();
-    final javax.swing.Timer spin = new javax.swing.Timer(120, e -> { st.cam.spin(0.06); redraw(true); });
+    /** Turns once in about 12 s, however fast this computer draws: each picture shows where the turn has got to. */
+    final DeskTicker spin = new DeskTicker(this::spinStep);
+    double spinAt;
     JPanel cutBar;
 
     static void open(Component parent, Library.Series se, String preset) {
@@ -311,14 +313,17 @@ final class DeskVrt extends JFrame {
 
     static org.json.JSONObject safeJson(VrtState s) { try { return s.json(); } catch (Exception e) { return new org.json.JSONObject(); } }
 
+    /** One picture for the renderer: the volume, the view as it was when drawing began, and the size. */
+    static final class Job { Vol3D v; VrtState s; int w, h; boolean fast; }
+
     final class Stage extends JComponent {
-        volatile int token;
         BufferedImage shown;
+        /** The camera of the picture on screen, for the direction letters. */
+        VrtState.Camera shownCam = st.cam;
         String busyText;
         final List<float[]> pts = new ArrayList<>();
         float lx, ly;
         int button;
-        long lastSharp;
 
         Stage() {
             setOpaque(true);
@@ -375,24 +380,38 @@ final class DeskVrt extends JFrame {
 
         void busy(String m) { SwingUtilities.invokeLater(() -> { busyText = m; repaint(); }); }
 
-        void request(boolean dragging) {
-            Vol3D v = vol;
-            if (v == null || getWidth() == 0) { repaint(); return; }
-            int tok = ++token;
-            boolean fast = gpu != null;
-            double f = fast ? (dragging ? 0.6 : 1.0) : dragging ? 0.3 : 0.6;
-            int w = Math.max(64, Math.min(fast ? (dragging ? 900 : 1600) : dragging ? 360 : 760, (int) (getWidth() * f))), hh = Math.max(64, (int) Math.round(w * getHeight() / (double) getWidth()));
-            VrtState s = snapshot();
-            renderer.submit(() -> {
-                if (tok != token) return;
-                int[] px = gpuRender(v, s, w, hh, dragging ? 1.5 : 1.0);
-                if (px == null) px = new CpuVrt(v, s).render(w, hh, dragging ? 2.0 : 1.0);
-                if (tok != token) return;
-                BufferedImage b = new BufferedImage(w, hh, BufferedImage.TYPE_INT_RGB);
-                b.setRGB(0, 0, w, hh, px, 0, w);
-                SwingUtilities.invokeLater(() -> { shown = b; repaint(); });
-            });
-        }
+        /** Size of the pictures drawn while turning, chosen from how long the last ones took. */
+        final Motion.Pace pace = new Motion.Pace(40), gpuPace = new Motion.Pace(20);
+        final LiveRender<Job, BufferedImage> live = new LiveRender<Job, BufferedImage>(renderer) {
+            Job prepare(boolean fast) {
+                if (vol == null || getWidth() == 0) { repaint(); return null; }
+                Job j = new Job();
+                boolean onGpu = gpu != null;
+                double full = (double) getWidth() * getHeight();
+                double f = onGpu ? (fast ? gpuPace.scale(full, 0.25, 1, 0.6) : 1.0) : fast ? pace.scale(full, 0.15, 0.6, 0.24) : 0.6;
+                j.v = vol; j.s = snapshot(); j.fast = fast;
+                j.w = Math.max(64, Math.min(onGpu ? 1600 : 760, (int) (getWidth() * f)));
+                j.h = Math.max(64, (int) Math.round(j.w * getHeight() / (double) getWidth()));
+                return j;
+            }
+
+            BufferedImage draw(Job j) {
+                long t = System.nanoTime();
+                int[] px = gpuRender(j.v, j.s, j.w, j.h, j.fast ? 1.5 : 1.0);
+                boolean onGpu = px != null;
+                if (px == null) px = new CpuVrt(j.v, j.s).render(j.w, j.h, j.fast ? 2.0 : 1.0, this::stopped);
+                if (px == null) return null;
+                if (j.fast) (onGpu ? gpuPace : pace).took((System.nanoTime() - t) / 1e6, (double) j.w * j.h);
+                BufferedImage b = new BufferedImage(j.w, j.h, BufferedImage.TYPE_INT_RGB);
+                System.arraycopy(px, 0, ((java.awt.image.DataBufferInt) b.getRaster().getDataBuffer()).getData(), 0, px.length);
+                return b;
+            }
+
+            void show(Job j, BufferedImage b) { shown = b; shownCam = j.s.cam; repaint(); }
+            void ui(Runnable r) { SwingUtilities.invokeLater(r); }
+        };
+
+        void request(boolean dragging) { if (vol == null) repaint(); live.request(dragging); }
 
         protected void paintComponent(Graphics g0) {
             Graphics2D g = (Graphics2D) g0.create();
@@ -407,8 +426,9 @@ final class DeskVrt extends JFrame {
             FontMetrics fm = g.getFontMetrics();
             Color lab = (st.bg & 0xFFFFFF) == 0xFFFFFF ? new Color(0x333333) : new Color(255, 255, 255, 220);
             if (vol != null) {
-                String r = dirLetter(st.cam.R[0], st.cam.R[1], st.cam.R[2]), u = dirLetter(st.cam.R[3], st.cam.R[4], st.cam.R[5]);
-                String l = dirLetter(-st.cam.R[0], -st.cam.R[1], -st.cam.R[2]), d = dirLetter(-st.cam.R[3], -st.cam.R[4], -st.cam.R[5]);
+                double[] R = shownCam.R;
+                String r = dirLetter(R[0], R[1], R[2]), u = dirLetter(R[3], R[4], R[5]);
+                String l = dirLetter(-R[0], -R[1], -R[2]), d = dirLetter(-R[3], -R[4], -R[5]);
                 g.setColor(lab);
                 int pad = 12;
                 g.drawString(r, getWidth() - pad - fm.stringWidth(r), getHeight() / 2 + fm.getAscent() / 3);
@@ -475,7 +495,15 @@ final class DeskVrt extends JFrame {
         stage.repaint();
     }
 
-    void startSpin() { if (vol == null) return; spinning = true; tool = NAV; spin.start(); updateQuick(); }
+    void startSpin() { if (vol == null) return; spinning = true; tool = NAV; spinAt = DeskTicker.now(); spin.start(); updateQuick(); }
+
+    void spinStep() {
+        if (!spinning || stage.live.busy()) return;
+        double now = DeskTicker.now();
+        st.cam.spin(0.0005 * Math.min(250, now - spinAt));
+        spinAt = now;
+        redraw(true);
+    }
     void stopSpin() { if (!spinning) return; spinning = false; spin.stop(); redraw(false); updateQuick(); }
 
     void push(Seg.Edit e) {

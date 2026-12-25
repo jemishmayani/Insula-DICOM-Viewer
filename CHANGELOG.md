@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Smoother movement.** Turning a 3D volume without a graphics card used to stand still until the mouse stopped; it now follows the drag. MPR with thick slabs follows the crosshair without halts, letting go no longer freezes the window, and 3D spin keeps a steady speed. Zoom, fit, panels, sheets and messages move instead of jumping, a flicked stack slows down evenly, and playing follows the screen's own rhythm at the speed set
+- **The slice number always belongs to the image on the screen.** While a slow image was being read, the previous image stayed on the screen under the new slice's number, and a measurement could start on it. The image, its number, its labels and its measurements now change together. Fast scrolling keeps showing images on the way, and playing waits for a slow image instead of leaving it out
+- Movement is shown at once, without animation, when the phone or computer is set to reduce or remove animations
+- Pixel values, 3D pictures and MPR planes are unchanged: compared bit for bit with 1.23.1
+- Tests: new motion tests for the shared timing code and, with images that are slow to read, for the desktop viewer
 - **Spine labels name most vertebrae right.** The labels no longer count from ribs, discs and the sacrum, which many scans don't show clearly. A small neural network now recognizes each vertebra by its look, and all are counted together. On the 35 VerSe scans used since 1.21.0, right names rose from 55 to 380 of 406 and wrong ones fell from 72 to 25; on 109 other scans it had never seen, 95% are right. It runs inside the app, with no connection
 - **The "?" means something again.** On those 144 scans every wrong name carries one, as do about 3 in 10 of the right ones; on other scans a wrong name without a "?" is still possible. A vertebra whose level can't be told is shown as V1, V2… Most errors left are whole scans one level off, often in people with an extra or missing vertebra: count the levels yourself before reporting one
 - The sacrum is no longer labelled

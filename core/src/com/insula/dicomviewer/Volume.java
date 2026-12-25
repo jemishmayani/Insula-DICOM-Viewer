@@ -142,6 +142,9 @@ final class Volume {
         return pl;
     }
 
+    /** Samples taken through a slab of this thickness at each point. */
+    int slabSamples(double thickness, int mode) { return mode == THIN || thickness <= minSp ? 1 : Math.min(96, (int) Math.round(thickness / minSp) + 1); }
+
     RawImage reslice(final Plane pl, double thickness, final int mode) { return reslice(pl, thickness, mode, 1); }
 
     /**
@@ -154,7 +157,7 @@ final class Volume {
         im.w = pl.w; im.h = pl.h; im.rowSp = pl.s; im.colSp = pl.s;
         im.pix = new int[pl.w * pl.h];
         final double[] v0 = toVoxel(pl.origin), du = dirVoxel(mul(pl.u, pl.s)), dv = dirVoxel(mul(pl.v, pl.s));
-        final int ns = mode == THIN || thickness <= minSp ? 1 : Math.min(96, (int) Math.round(thickness / minSp) + 1);
+        final int ns = slabSamples(thickness, mode);
         final double[] dn = dirVoxel(mul(pl.n, ns > 1 ? thickness / (ns - 1) : 0));
         final double half = (ns - 1) / 2.0;
         final int blocksY = (pl.h + stride - 1) / stride;
@@ -347,8 +350,11 @@ final class Volume {
     interface RowTask { void rows(int y0, int y1); }
 
     static void parallelRows(int h, final RowTask t) {
-        int n = Math.min(h, Math.max(1, Runtime.getRuntime().availableProcessors()));
-        if (n <= 1 || h < 32) { t.rows(0, h); return; }
+        int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
+        if (cores <= 1 || h < 32) { t.rows(0, h); return; }
+        // More parts than cores: rows through the body take far longer than rows through air, and with one part per
+        // core most cores would wait for the slowest.
+        int n = Math.min(h / 8, cores * 4);
         List<Callable<Void>> jobs = new ArrayList<>();
         int chunk = (h + n - 1) / n;
         for (int i = 0; i < n; i++) {

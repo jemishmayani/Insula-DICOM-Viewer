@@ -63,7 +63,7 @@ The logo (SVG, with and without its teal background) and the GitHub social previ
 - Spine and rib labels (Beta, CT), triangulation, free rotation, scale bar, clean view, DICOM overlays, manual and ultrasound calibration, your own window presets
 - Smart tools by study type: recognizes spine, CVJ, brain, cardiac CTA, CTA, CTPA, trauma, neck, chest, and abdomen studies and offers suited window presets, MPR planes, MIP/MinIP slabs, 3D, and measurement shortcuts (ADI, BDI, Chamberlain, McGregor, canal diameter, Cobb, midline shift, hematoma ABC/2) with reference values for guidance
 - Window presets strip with the brightness tool; Study quality report (spacing, gaps, resolution, compression, dose settings, measured noise)
-- Smooth scrolling (background decoding, direction-aware prefetch), flick to glide, a scrub bar, and long-press presets
+- Smooth scrolling (background decoding, direction-aware prefetch; never skips a slice in cine), flick to glide, a scrub bar, and long-press presets
 - One-tap quick bar; side-by-side comparison with prior studies and linked scrolling across studies
 - Remembered window settings per series; a synthetic demo study and welcome screen for first use
 - Window/level with CT presets, zoom, pan, rotate, flip, invert
@@ -191,7 +191,7 @@ It checks:
 - **PACS:** mock servers for multiple institutions, HTTP 406 recovery, and download speed.
 - **Import:** about 2,000 files imported by eight threads at once, with duplicates and a non-DICOM file; every image arrives once and byte-identical, and the start-up scan finds the same library.
 
-The desktop app has its own smoke test, which starts it on a virtual screen and drives the library, viewer, measurements, comparison, layouts, drag and drop, triangulation, MPR, 3D, DSA, background tasks, and dialogs, failing on any error:
+The desktop app has its own smoke test, which starts it on a virtual screen and drives the library, viewer, measurements, comparison, layouts, drag and drop, triangulation, MPR, 3D, DSA, background tasks, and dialogs, failing on any error. It then scrolls and plays a stack whose images are slow to read, and checks that every slice number belongs to its image and that playing leaves none out:
 
 ```bash
 ./desktop/tests/smoke.sh      # Linux needs xvfb

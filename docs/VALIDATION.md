@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.23.1. Last updated 22 December 2026.*
+*Insula DICOM Viewer 1.24.0. Last updated 25 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -326,7 +326,7 @@ The 25 wrong names that 1.23.0 showed without a "?" were on three scans. On two 
 
 **Not checked here:** the computer app's GPU 3D code needs Java 22 to compile and was not built in this check (no change to how it renders); the Android changes were built and their permissions read back from the APK, not run on a phone.
 
-## 14. Spine labels recognized by a network (after 1.23.1)
+## 14. Spine labels recognized by a network (1.24.0)
 
 The spine labels no longer count from ribs, discs, the carina and the sacrum. A small neural network (`SpineNet`, 1.6 million weights, [tools/spine-net](../tools/spine-net/README.md)) finds each vertebra on a 3 mm grid and says how much it looks like each level; all vertebrae are then numbered together. The results below replace the VerSe results of sections 9 and 13, which describe versions up to 1.23.1.
 
@@ -364,9 +364,9 @@ The spine labels no longer count from ribs, discs, the carina and the sacrum. A 
 
 **Correction to the test.** On tilted scans the test placed the expert centres up to 122 mm beside their vertebrae. Corrected, 1.23.1 scores 55 right, 72 wrong, 100 unnumbered and 179 not found, against 55, 72, 98 and 181 as published.
 
-## 15. Smooth motion (after 1.23.1)
+## 15. Smooth motion (1.24.0)
 
-**Method.** 1.23.1 and the new version ran the same movements on the same computer (4 cores, no graphics card, virtual screen, 125 mouse events a second) with a synthetic CT of 240 slices at 512 × 512. Every repaint was recorded with the slice number drawn and the image drawn.
+**Method.** 1.23.1 and 1.24.0 ran the same movements on the same computer (4 cores, no graphics card, virtual screen, 125 mouse events a second) with a synthetic CT of 240 slices at 512 × 512. Every repaint was recorded with the slice number drawn and the image drawn.
 
 | Movement | 1.23.1 | New |
 |---|---|---|

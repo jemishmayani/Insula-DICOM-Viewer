@@ -1,6 +1,6 @@
 # User guide
 
-*Insula DICOM Viewer 1.23.1*
+*Insula DICOM Viewer 1.24.0*
 
 The same information is in the app under **Settings › Guide**, with search. Long-press any icon in the app to see its name.
 
@@ -73,7 +73,9 @@ A tips card appears the first time you open the viewer.
 | Drag along the right edge | Jumps through the series |
 | Long-press (Scroll, Window, or Pan tool) | Window presets |
 
-Slices load in the background, so scrolling never pauses for a slow image: the previous slice stays until the next is ready, and the app reads ahead in the direction you're scrolling.
+Slices load in the background, so scrolling never pauses for a slow image: the previous slice stays, with its own number, until the next is ready, and the app reads ahead in the direction you're scrolling. When a slice takes longer, **Loading image** and its number appear. Playing waits for a slow image instead of leaving it out.
+
+If your phone or computer is set to remove or reduce animations, Insula moves things at once.
 
 ### Tools menu
 
@@ -225,7 +227,7 @@ A separate mode for volume rendering with tissue separation, like the 3D tools o
 | High | GPU, lots of memory, 6+ cores | Up to 320 voxels on the longest side |
 | Standard | GPU, typical phones | About 256 voxels |
 | Low | Low-memory phones | About 192 voxels; small vessels are softer |
-| Basic (CPU) | No OpenGL ES 3.0 | Drawn by the processor at reduced resolution: rotation is slow and the image sharpens after you let go |
+| Basic (CPU) | No OpenGL ES 3.0 | Drawn by the processor at reduced resolution: the picture is coarser while you turn it and sharpens after you let go |
 
 If the GPU runs out of memory, Insula drops a level automatically. You can choose a level in Display › Quality; higher than recommended may be slow or fail.
 

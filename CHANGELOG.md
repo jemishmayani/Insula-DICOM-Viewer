@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.24.0
 - **Smoother movement.** Turning a 3D volume without a graphics card used to stand still until the mouse stopped; it now follows the drag. MPR with thick slabs follows the crosshair without halts, letting go no longer freezes the window, and 3D spin keeps a steady speed. Zoom, fit, panels, sheets and messages move instead of jumping, a flicked stack slows down evenly, and playing follows the screen's own rhythm at the speed set
 - **The slice number always belongs to the image on the screen.** While a slow image was being read, the previous image stayed on the screen under the new slice's number, and a measurement could start on it. The image, its number, its labels and its measurements now change together. Fast scrolling keeps showing images on the way, and playing waits for a slow image instead of leaving it out
 - Movement is shown at once, without animation, when the phone or computer is set to reduce or remove animations

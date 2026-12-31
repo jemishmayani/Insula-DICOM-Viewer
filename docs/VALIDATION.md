@@ -418,3 +418,21 @@ tests/run_tests.sh
 
 Reference-software versions are pinned in `tests/requirements.txt`.
 
+## 16. Meaning of numbers, units, and sides (unreleased)
+
+**Method** (`MeaningTest`). Made-up files with known contents are opened, measured, and reformatted by the app's own classes, and the result is compared with the known answer. The same test ran on 1.24.0 and on the changed code. No patient images are used.
+
+| What | Known answer | 1.24.0 | Now |
+|---|---|---|---|
+| Length on a Doppler trace | time and velocity | 10.8 mm | time and velocity |
+| Angle on pixels twice as tall as wide | 45° | 26.6° | 45° |
+| 20 mm slab at the end of a scan | 40 HU | -406 HU | 40 HU |
+| Hottest voxel in a PET reformat | 60,000 Bq/ml | 32,767, no SUV | 60,000 Bq/ml, SUV |
+| SUV of images reconstructed again later | same as before | 3.1 times too high | same |
+| Slice shown by linked scrolling, 25° tilt | same level | 42 mm away | same level |
+| Curved MPR length, 90 close points | 62.8 mm | 45.0 mm | 62.5 mm |
+| Download in which 2 of 5 images are lost | says so | reported as complete | fetches them again, says what is missing |
+
+**Phones** (`tests/device`). A test copy of the app opens the library, viewer, MPR, 3D, and every other screen on virtual phones, measures on made-up scans, turns the screen, saves and deletes, then receives 4,000 random taps.
+
+**Not checked:** a physical phone, a graphics card for 3D on a computer, and a hospital PACS. Values were checked on made-up files, not on scans from each manufacturer.

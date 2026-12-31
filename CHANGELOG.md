@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+Fixes from a check of every feature against made-up scans with known answers.
+
+Numbers, units, and sides that could mislead:
+
+- **Ultrasound:** a length drawn on a Doppler trace gave millimetres. It now gives time and velocity, each region of the image uses its own scale, and images with two depths side by side can be measured in mm
+- **Subtracted angiograms and curves:** lengths taken at the detector now say "(at detector)" here too, as they already did on plain X-rays
+- **Images with tall or wide pixels** are shown and measured in their true shape: angles and point-to-line distances were wrong on them
+- **X-rays show R, L, H and F** when the file gives Patient Orientation. Before, they showed no side at all
+- **"HU" appears only on values in Hounsfield units.** Iodine maps, screen captures, and other CT images were labelled HU. Maps with small values, such as fractions, show their decimals instead of 0.00
+- **PET:** reformats no longer cut values off at 32,767 and keep SUV; SUV is right when a scan was reconstructed again later, and isn't shown without attenuation or decay correction; GE (g/ml) and Philips scale factors are read
+- **MR maps and other scaled images** keep their values in MPR; diffusion maps came out as 0
+- **Thick slabs at the ends of a scan** no longer mix in empty space (a 20 mm slab of 40 HU read -406)
+- **Linked scrolling of tilted stacks** follows the middle of the slice; at 25° of tilt it was up to 42 mm off
+- **Fusion colour** is removed when a scan from another session is opened under it
+- **Compare** no longer treats two people with the same ID and different birth dates as one patient
+- **Curved MPR** has the right length along paths with close points
+- **Time–intensity curves** on angiograms give the time when contrast is darkest, not brightest
+
+Features that didn't work:
+
+- **Phone, 3D:** a session could not be saved until one existed, because the list was hidden behind its message
+- **PACS downloads that lose images** ask for them again, and say so when the study is still incomplete. Before, the download was reported as complete. A search that reaches the limit of 100 studies says so
+- **Download links that move from http to https** are followed; annotations in a downloaded study set are kept
+- **More files open correctly:** pixel data stored with a high bit or overlays inside it, packed 12-bit images, segmented palettes, extended offset tables, JPEG 2000 images split over several fragments, and lossless JPEG in YBR
+- **Names in Hindi, Arabic, Chinese and other scripts** stay readable in saved reformats, and in key-image PDFs on a computer. They turned into question marks
+- **Discs and exports** say how many files were left out, and compressed (deflated) files go on the disc instead of being skipped
+- **Notes on images without an identifier** stay with them after a restart
+- **3D work that runs out of memory** says so instead of staying busy
+- **Receiving images (computer):** a change to the name, port, or allowed senders counts at once, not after switching the receiver off and on
+
+Tests: `MeaningTest` (phantoms with known answers) and `tests/device`, which opens every screen of the phone app on virtual phones
+
 ## 1.24.0
 - **Smoother movement.** Turning a 3D volume without a graphics card used to stand still until the mouse stopped; it now follows the drag. MPR with thick slabs follows the crosshair without halts, letting go no longer freezes the window, and 3D spin keeps a steady speed. Zoom, fit, panels, sheets and messages move instead of jumping, a flicked stack slows down evenly, and playing follows the screen's own rhythm at the speed set
 - **The slice number always belongs to the image on the screen.** While a slow image was being read, the previous image stayed on the screen under the new slice's number, and a measurement could start on it. The image, its number, its labels and its measurements now change together. Fast scrolling keeps showing images on the way, and playing waits for a slow image instead of leaving it out

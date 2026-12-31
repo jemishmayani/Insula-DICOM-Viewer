@@ -419,7 +419,9 @@ final class DeskPacs extends JFrame {
         DeskActions.bg(() -> {
             List<Result> res = new ArrayList<>();
             StringBuilder errs = new StringBuilder();
+            boolean more = false;
             for (Store.Profile p : ts) {
+                int before = res.size();
                 try {
                     if (DimseLink.is(p)) {
                         for (DimseLink.Hit h : DimseLink.search(p, nm, id, dt, mo, 100)) {
@@ -427,6 +429,7 @@ final class DeskPacs extends JFrame {
                             r.p = p; r.uid = h.uid; r.name = h.name; r.id = h.id; r.date = h.date; r.mods = h.mods; r.desc = h.desc; r.count = h.count;
                             res.add(r);
                         }
+                        more |= res.size() - before >= 100;
                         continue;
                     }
                     byte[] d;
@@ -440,16 +443,18 @@ final class DeskPacs extends JFrame {
                         r.date = DicomWeb.jv(o, "00080020"); r.mods = DicomWeb.jv(o, "00080061"); r.desc = DicomWeb.jv(o, "00081030"); r.count = DicomWeb.jv(o, "00201208");
                         res.add(r);
                     }
+                    more |= res.size() - before >= 100;
                 } catch (Exception e) {
                     if (errs.length() > 0) errs.append("  ");
                     errs.append(p.name).append(": ").append(e.getMessage());
                 }
             }
             res.sort((a, b) -> b.date.compareTo(a.date));
+            String cut = more ? " Only the first 100 per server are listed: add a name, ID, or date to see the rest." : "";
             DeskActions.ui(() -> {
                 model.clear();
                 for (Result r : res) model.addElement(r);
-                String s = res.size() + " stud" + (res.size() == 1 ? "y" : "ies") + " found" + (res.isEmpty() ? "." : ". Double-click one to download.");
+                String s = res.size() + " stud" + (res.size() == 1 ? "y" : "ies") + " found" + (res.isEmpty() ? "." : ". Double-click one to download." + cut);
                 status.setText(errs.length() > 0 ? "<html>" + DeskUi.esc(s) + "<br>" + DeskUi.esc(errs.toString()) + "</html>" : s);
                 status.setForeground(errs.length() > 0 && res.isEmpty() ? DeskUi.WARN : DeskUi.SUB);
             });

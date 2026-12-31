@@ -12,6 +12,7 @@ The first run downloads pydicom's test data and the org.json sources, so it need
 | Suite | What it checks |
 |---|---|
 | Smooth motion | Timing shared by the phone and desktop apps: movements start and end exactly on their values and take no time when the system asks for less motion; playing keeps the speed set over time and waits for a slow image instead of skipping it; a flick never passes more than one slice per screen refresh; 3D while turning shows every picture it finishes and ends on a full-quality one; quick MPR pictures keep the full picture's geometry. `desktop/tests/smoke.sh` also runs `DeskMotionTest`, which scrolls and plays images that take 60 ms each to read and compares the slice number with the image after every repaint. |
+| Numbers, units, sides and names | `MeaningTest`: made-up files with known answers (`Phantoms`). Lengths, angles, Doppler traces, units, PET SUV, slabs, tilted stacks, fusion, pixel encodings, names in other scripts, lost downloads, and time curves must give the known value or say why not. |
 | Decoders vs pydicom/OpenJPEG | Every decodable pydicom test file, pixel for pixel, plus HTJ2K files made with OpenJPH (`tests/data/htj2k`: signed 16-bit CT lossless, odd size with 32×32 blocks, tiles with RPCL, lossy, RGB). Lossless must match exactly; lossy JPEG 2000 and HTJ2K may differ by 2 levels. JPEG baseline goes through Java ImageIO (as in the desktop app) and may differ by 4 levels; on phones Android's BitmapFactory decodes it. |
 | MPR geometry | Phantoms with known sizes: true planes from axial, sagittal, and gantry-tilted acquisitions; oblique planes; MIP/MinIP/average slabs; curved MPR; 3D MIP and volume rendering. PNG renders are written to `tests/.work/`. |
 | DICOM writer | A saved oblique MIP reformat is re-read by the app and by pydicom, and its geometry tags locate the phantom correctly. |
@@ -30,6 +31,10 @@ The first run downloads pydicom's test data and the org.json sources, so it need
 | PACS: download speed | 180 images at 120 ms latency, old one-by-one approach vs the new downloader. Also tests the per-image fallback and the streaming multipart parser with 1–9 byte reads. |
 | DICOM over TLS | `make_tls_certs.sh` makes a throwaway CA and certificates; `mock_dimse.py` (pynetdicom) runs in TLS mode and requires a client certificate. Checks C-ECHO, C-FIND, C-GET, C-MOVE back over TLS and C-STORE through dicoms:// profiles; the messages for a missing client certificate or CA, a certificate from another CA, a server certificate for another name, and plain/TLS mix-ups; Insula's own TLS receiver; PEM and DER CA files, wrong .p12 passwords, and host name rules (wildcards, IP addresses). |
 | Hospital sign-in | `mock_oauth.py` is a sign-in server with PKCE, refresh token rotation, short-lived tokens and revocation, and a DICOMweb server that needs its tokens. Checks the loopback sign-in, renewal after a 401 and before expiry, the saved rotated token, a restart, the hospital ending the sign-in, a refused sign-in, a wrong state or verifier, settings files, and the same over HTTPS with the test CA and a client certificate (and without them). |
+
+## On virtual phones
+
+`tests/device/build.sh` builds a test copy of the phone app with `DeviceCheck`, and `tests/device/run.sh` runs it on a connected virtual phone: it opens every screen with made-up scans, checks what they show, takes pictures into `out/device`, then sends random taps. On GitHub: Actions › *Virtual phone*. Use a virtual phone only: it changes the app's settings and adds and deletes studies.
 
 ## Spine label accuracy
 

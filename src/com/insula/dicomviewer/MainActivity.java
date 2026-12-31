@@ -433,6 +433,7 @@ public class MainActivity extends BaseActivity {
         else if (all.isEmpty()) setEmpty("empty", "No studies yet", "Import DICOM files, a ZIP, or a folder copied from a patient CD, download from a hospital PACS, or explore the demo study.");
         else if (shown.isEmpty()) {
             if (albumFilter != null && q.isEmpty()) setEmpty("album", "This album is empty", "Long-press a study in the list and choose Add to album.");
+            else if (q.isEmpty()) setEmpty("search", "No matching studies", "No study fits the period or modality chosen above.");
             else setEmpty("search", "No matching studies", "Nothing matches \u201c" + q + "\u201d. Search looks at names, IDs, descriptions, accession numbers, modalities, and dates. Try fewer letters.");
         }
         emptyPanel.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);

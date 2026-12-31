@@ -147,7 +147,7 @@ Tap the **pencil** on a viewport. The tools appear as a rail directly below it, 
 
 When a measurement is selected, a bar shows its value with **Edit label** (arrows only), **Duplicate**, **Delete**, and **Deselect**. In any drawing tool, touching an existing handle edits that measurement instead of starting a new one.
 
-**Scale.** The scale label at the bottom says where the scale comes from. On X-rays that give only the detector's pixel size, lengths and areas are marked **(at detector)**: the body part is magnified on the detector, so true sizes are smaller. When the file gives the magnification, Insula corrects for it and the label says **magnif. corrected**. Ultrasound images with panes at different scales get no scale, so measurements show pixels.
+**Scale.** The scale label at the bottom says where the scale comes from. On X-rays that give only the detector's pixel size, lengths and areas are marked **(at detector)**: the body part is magnified on the detector, so true sizes are smaller. When the file gives the magnification, Insula corrects for it and the label says **magnif. corrected**. Ultrasound images with panes at different scales get no scale, so measurements show pixels. On ultrasound each region has its own scale: a line on a Doppler trace gives time and velocity, not mm.
 
 Measurements and key images on stored series are **saved automatically** and included in study sets. Measurements on MPR planes last until the planes change.
 
@@ -247,7 +247,7 @@ If the GPU runs out of memory, Insula drops a level automatically. You can choos
 
 ### PET, curves, and filters (1.15)
 
-**SUV.** On PET images with the patient's weight and the injected dose, the pixel probe shows SUV (body weight) and regions show SUVmax and SUVmean. Check the weight and dose in the DICOM tags if a value looks wrong.
+**SUV.** On PET images with the patient's weight and the injected dose, corrected for attenuation and decay, the pixel probe shows SUV (body weight) and regions show SUVmax and SUVmean. Check the weight and dose in the DICOM tags if a value looks wrong.
 
 **Time–intensity curve.** Draw an ellipse, circle, rectangle, or freehand region on a run of frames (angiography, ultrasound, cine) or on a dynamic stack, then ROI › Time–intensity curve (phone: More). It shows the mean in the region over time, the peak, time to peak, and the area under the curve; copy or save the values as CSV.
 

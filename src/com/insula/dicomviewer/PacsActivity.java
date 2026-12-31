@@ -601,7 +601,9 @@ public class PacsActivity extends BaseActivity {
             public void run() {
                 final List<Result> res = new ArrayList<>();
                 final StringBuilder errs = new StringBuilder();
+                boolean more = false;
                 for (Store.Profile p : ts) {
+                    int before = res.size();
                     try {
                         if (DimseLink.is(p)) {
                             for (DimseLink.Hit hh : DimseLink.search(p, fnm, fid, fdt, fmo, 100)) {
@@ -609,6 +611,7 @@ public class PacsActivity extends BaseActivity {
                                 r.p = p; r.uid = hh.uid; r.name = hh.name; r.id = hh.id; r.date = hh.date; r.mods = hh.mods; r.desc = hh.desc; r.count = hh.count;
                                 res.add(r);
                             }
+                            more |= res.size() - before >= 100;
                             continue;
                         }
                         byte[] d;
@@ -622,11 +625,13 @@ public class PacsActivity extends BaseActivity {
                             r.date = jv(o, "00080020"); r.mods = jv(o, "00080061"); r.desc = jv(o, "00081030"); r.count = jv(o, "00201208");
                             res.add(r);
                         }
+                        more |= res.size() - before >= 100;
                     } catch (Exception e) {
                         if (errs.length() > 0) errs.append("\n");
                         errs.append(p.name).append(": ").append(e.getMessage());
                     }
                 }
+                final String cut = more ? " Only the first 100 per server are listed: add a name, ID, or date to see the rest." : "";
                 java.util.Collections.sort(res, new java.util.Comparator<Result>() {
                     public int compare(Result a, Result b) { return b.date.compareTo(a.date); }
                 });
@@ -635,7 +640,7 @@ public class PacsActivity extends BaseActivity {
                         results.clear();
                         results.addAll(res);
                         adapter.notifyDataSetChanged();
-                        String s = res.size() + " stud" + (res.size() == 1 ? "y" : "ies") + " found" + (res.isEmpty() ? "." : ". Tap one to download.");
+                        String s = res.size() + " stud" + (res.size() == 1 ? "y" : "ies") + " found" + (res.isEmpty() ? "." : ". Tap one to download." + cut);
                         status.setText(errs.length() > 0 ? s + "\n" + errs : s);
                         status.setTextColor(errs.length() > 0 && res.isEmpty() ? Ui.WARN : Ui.SUB);
                     }

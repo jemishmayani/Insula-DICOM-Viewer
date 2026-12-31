@@ -511,6 +511,7 @@ final class DeskLibrary extends JFrame {
         else if (all.isEmpty()) studyEmpty.set("empty", "No studies yet", "Import DICOM files, a ZIP, or a folder copied from a patient CD, download from a hospital PACS, or explore the demo study. You can also drop files onto this window.", true);
         else if (shown.isEmpty()) {
             if (albumFilter != null && q.isEmpty()) studyEmpty.set("album", "This album is empty", "Right-click a study and choose Add to album.", false);
+            else if (q.isEmpty()) studyEmpty.set("search", "No matching studies", "No study fits the period or modality chosen above.", false);
             else studyEmpty.set("search", "No matching studies", "Nothing matches “" + q + "”. Search looks at names, IDs, descriptions, accession numbers, modalities, and dates. Try fewer letters.", false);
         }
         studyCards.show(studyHost, shown.isEmpty() ? "empty" : "list");

@@ -1,0 +1,58 @@
+name: Virtual phone
+
+# Opens every screen of the phone app on virtual phones with made-up files (tests/device).
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-broken-features]
+
+concurrency:
+  group: device-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 30, image: "system-images;android-30;default;x86_64" }
+          - { api: 35, image: "system-images;android-35;google_apis;x86_64" }
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Android build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq openjdk-21-jdk-headless android-sdk-platform-23 aapt dalvik-exchange apksigner zipalign
+      - name: Build the test copy
+        run: tests/device/build.sh
+      - name: Start a virtual phone (Android API ${{ matrix.api }})
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          T="$ANDROID_HOME/cmdline-tools/latest/bin"
+          # licences already accepted on GitHub's image are used as they are; nothing is accepted here
+          "$T/sdkmanager" "emulator" "platform-tools" "${{ matrix.image }}" < /dev/null > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$T/avdmanager" create avd -n phone -k "${{ matrix.image }}" -d pixel_6 --force
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emu.log 2>&1 &
+          export PATH="$PATH:$ANDROID_HOME/platform-tools"
+          timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
+          adb shell settings put global window_animation_scale 0; adb shell input keyevent 82
+      - name: Check every screen
+        run: tests/device/run.sh
+      - name: Pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-api${{ matrix.api }}
+          path: out/device
+          retention-days: 3

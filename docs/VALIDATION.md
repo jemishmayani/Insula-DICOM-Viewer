@@ -433,6 +433,6 @@ Reference-software versions are pinned in `tests/requirements.txt`.
 | Curved MPR length, 90 close points | 62.8 mm | 45.0 mm | 62.5 mm |
 | Download in which 2 of 5 images are lost | says so | reported as complete | fetches them again, says what is missing |
 
-**Phones** (`tests/device`). A test copy of the app opens the library, viewer, MPR, 3D, and every other screen on virtual phones, measures on made-up scans, turns the screen, saves and deletes, then receives 4,000 random taps.
+**Phones** (`tests/device`). A test copy of the app opens the library, viewer, MPR, 3D, and every other screen on virtual phones, measures on made-up scans, turns the screen, saves and deletes, then receives about 800 random taps and swipes. It passed on Android 8, 11 and 15.
 
 **Not checked:** a physical phone, a graphics card for 3D on a computer, and a hospital PACS. Values were checked on made-up files, not on scans from each manufacturer.

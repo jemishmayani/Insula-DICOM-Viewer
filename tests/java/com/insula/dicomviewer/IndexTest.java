@@ -43,7 +43,7 @@ public class IndexTest {
             if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
             f.setAccessible(true);
             Object v = f.get(g);
-            b.append(v instanceof double[] ? Arrays.toString((double[]) v) : v instanceof float[] ? Arrays.toString((float[]) v) : String.valueOf(v)).append(',');
+            b.append(v instanceof Object[] ? Arrays.deepToString((Object[]) v) : v instanceof double[] ? Arrays.toString((double[]) v) : v instanceof float[] ? Arrays.toString((float[]) v) : String.valueOf(v)).append(',');
         }
         return b.append('}').toString();
     }

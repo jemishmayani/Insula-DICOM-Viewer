@@ -154,6 +154,15 @@ final class Downloader {
         return -1;
     }
 
+    /** Images the server listed that never came, even when asked for one by one. */
+    final AtomicInteger absent = new AtomicInteger();
+
+    static List<String> missing(List<String> sops) {
+        List<String> l = new ArrayList<>();
+        synchronized (Library.class) { for (String s : sops) if (!s.isEmpty() && !Library.bySop.containsKey(s)) l.add(s); }
+        return l;
+    }
+
     void importPart(byte[] data) {
         int[] local = new int[3];
         Library.importBytes(data, local);
@@ -270,6 +279,14 @@ final class Downloader {
                             usedFallback = true;
                             fetchInstances(se, list);
                         }
+                        // A connection that drops can end an answer early without an error, and some servers leave images
+                        // out of it: ask again for what didn't come, so slices are never missing without a word.
+                        List<String> gone = missing(list);
+                        if (!gone.isEmpty() && !cancel) {
+                            usedFallback = true;
+                            try { fetchInstances(se, gone); } catch (Exception ignored) { }   // counted below
+                            absent.addAndGet(missing(gone).size());
+                        }
                         return null;
                     }
                 }));
@@ -279,6 +296,7 @@ final class Downloader {
             for (Future<Void> f : fs) {
                 try { f.get(); } catch (java.util.concurrent.ExecutionException e) { if (err == null) err = e.getCause() == null ? e.toString() : e.getCause().getMessage(); }
             }
+            if (err == null && !cancel && absent.get() > 0) err = absent.get() + (absent.get() == 1 ? " image" : " images") + " of " + total + " didn't arrive, so the study is incomplete. Download it again";
             return err;
         } catch (Exception e) {
             return e.getMessage();

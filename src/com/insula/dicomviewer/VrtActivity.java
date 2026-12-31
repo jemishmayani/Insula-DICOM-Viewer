@@ -636,10 +636,29 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     int viewW() { return overlay.getWidth(); }
     int viewH() { return overlay.getHeight(); }
 
+    /** Background work that says so when it fails (usually too little memory), instead of leaving the screen busy for good. */
+    void work(final Runnable r) {
+        worker.submit(new Runnable() {
+            public void run() {
+                try { r.run(); }
+                catch (final Throwable e) {
+                    android.util.Log.e("Insula", "3D", e);
+                    h.post(new Runnable() {
+                        public void run() {
+                            busyNow = false;
+                            showBusy(null);
+                            Ui.toast(VrtActivity.this, e instanceof OutOfMemoryError ? "Not enough memory for that. Choose a lower quality in Display." : "That didn't work. Try again, or choose a lower quality in Display.");
+                        }
+                    });
+                }
+            }
+        });
+    }
+
     void pick(final float x, final float y) {
         final int w = viewW(), hh = viewH();
         showBusy("Finding the structure…");
-        worker.submit(new Runnable() {
+        work(new Runnable() {
             public void run() {
                 int seed = new CpuVrt(vol, st).pick(Math.round(x), Math.round(y), w, hh);
                 final Seg.IntList comp = seed < 0 ? null : Seg.component(vol, seed);
@@ -716,7 +735,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     void runCut(final float[] poly, final boolean inside, final int cls) {
         final int w = viewW(), hh = viewH();
         showBusy("Cutting…");
-        worker.submit(new Runnable() {
+        work(new Runnable() {
             public void run() {
                 Seg.IntList sel = Seg.cut(vol, st.cam, poly, w, hh, inside);
                 if (cls >= 0) {
@@ -823,7 +842,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     void resegment(final int vesselThr, final int boneThr) {
         busyNow = true;
         showBusy("Separating tissues…");
-        worker.submit(new Runnable() {
+        work(new Runnable() {
             public void run() {
                 Seg.Params p = st.params;
                 p.vessel = vesselThr;
@@ -894,8 +913,8 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
             }
         });
         if (st.mode == VrtState.MIP || st.mode == VrtState.MINIP) {
-            Ui.slider(this, g, "brightness", 0, "Window level", -1000, 2000, (int) st.winC, "", new Ui.OnValue() { public void value(int v) { st.winC = v; redraw(false); } });
-            Ui.slider(this, g, "brightness", 0, "Window width", 10, 4000, (int) st.winW, "", new Ui.OnValue() { public void value(int v) { st.winW = v; redraw(false); } });
+            Ui.slider(this, g, "brightness", 0, "Window level", vol.ct ? -1000 : vol.huMin, vol.ct ? 2000 : Math.max(vol.huMin + 1, vol.huMax), (int) st.winC, "", new Ui.OnValue() { public void value(int v) { st.winC = v; redraw(false); } });
+            Ui.slider(this, g, "brightness", 0, "Window width", vol.ct ? 10 : 1, vol.ct ? 4000 : Math.max(2, vol.huMax - vol.huMin), (int) st.winW, "", new Ui.OnValue() { public void value(int v) { st.winW = v; redraw(false); } });
         }
         LinearLayout l = Ui.group(this, c, "Lighting");
         Ui.slider(this, l, "brightness", 0, "Ambient", 0, 100, Math.round(st.ka * 100), "%", new Ui.OnValue() { public void value(int v) { st.ka = v / 100f; redraw(false); } });
@@ -982,7 +1001,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         final VrtState snap = VrtState.fromJson(safeJson(st));
         final File out = new File(Library.exportDir, "Insula 3D video.avi");
         showBusy("Rendering the video…");
-        worker.submit(new Runnable() {
+        work(new Runnable() {
             public void run() {
                 String err = null;
                 try {
@@ -1064,7 +1083,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         final int w = s[0], hh = s[1];
         final VrtState snap = VrtState.fromJson(safeJson(st));
         showBusy("Rendering…");
-        worker.submit(new Runnable() {
+        work(new Runnable() {
             public void run() {
                 final int[] px = new CpuVrt(vol, snap).render(w, hh, 1.0);
                 h.post(new Runnable() { public void run() { showBusy(null); onCaptured(px, w, hh, tag); } });
@@ -1077,7 +1096,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         final String name = "insula_3d_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(new Date()) + ".png";
         if (TAG_STUDY.equals(tag)) {
             showBusy("Adding to the study…");
-            worker.submit(new Runnable() {
+            work(new Runnable() {
                 public void run() {
                     String err = null;
                     try {
@@ -1130,7 +1149,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         if (gl != null) { gl.capture(s[0], s[1], i); return; }
         final int w = s[0], hh = s[1];
         final VrtState snap = VrtState.fromJson(safeJson(st));
-        worker.submit(new Runnable() {
+        work(new Runnable() {
             public void run() {
                 final int[] px = new CpuVrt(vol, snap).render(w, hh, 1.0);
                 h.post(new Runnable() { public void run() { rotationFrame(px, w, hh, i); } });
@@ -1139,7 +1158,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     }
 
     void rotationFrame(final int[] argb, final int w, final int hh, final int i) {
-        worker.submit(new Runnable() {
+        work(new Runnable() {
             public void run() {
                 String err = null;
                 try { VrtStore.saveCapture(series, argb, w, hh, rotSeries, "3D VRT rotation (" + ROT_FRAMES + " views)", 9903, i + 1); }
@@ -1169,10 +1188,10 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         if (vol == null) return;
         final List<VrtStore.Saved> saved = VrtStore.states(series);
         List<String> items = new ArrayList<>();
-        items.add("Save this session…");
+        items.add(saved.isEmpty() ? "Save this session inside the study…" : "Save this session…");
         for (VrtStore.Saved s : saved) items.add(s.name + "  ·  " + fmt(s.created));
+        // no message here: Android leaves the list out of a dialog that has one, and with it the only way to save
         new AlertDialog.Builder(this).setTitle("Sessions")
-                .setMessage(saved.isEmpty() ? "Sessions are saved inside the study (series \"" + VrtStore.STATES_DESC + "\"), so they travel with study-set exports and can be continued later." : null)
                 .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         if (w == 0) saveSession();
@@ -1197,7 +1216,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
                         s.created = System.currentTimeMillis();
                         st.name = s.name;
                         showBusy("Saving into the study…");
-                        worker.submit(new Runnable() {
+                        work(new Runnable() {
                             public void run() {
                                 String err = null;
                                 try { VrtStore.saveState(series, s, vol); } catch (Exception e) { err = Ui.friendly(e); }
@@ -1231,7 +1250,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
     void openState(final VrtStore.Saved s) {
         busyNow = true;
         showBusy("Opening " + s.name + "…");
-        worker.submit(new Runnable() {
+        work(new Runnable() {
             public void run() {
                 String err = null;
                 try { VrtStore.loadLabels(s, vol); } catch (Exception e) { err = Ui.friendly(e); }

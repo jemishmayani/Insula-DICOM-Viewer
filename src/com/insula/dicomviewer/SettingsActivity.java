@@ -192,7 +192,7 @@ public class SettingsActivity extends BaseActivity {
     // ---------------- settings file ----------------
     void exportSettings() {
         boolean hasSecrets = false;
-        for (Store.Profile p : Store.profiles(this)) if (!p.secret.isEmpty()) hasSecrets = true;
+        for (Store.Profile p : Store.profiles(this)) if (!p.secret.isEmpty() || !p.tlsKey.isEmpty()) hasSecrets = true;
         if (!hasSecrets) { writeSettings(null); return; }
         new AlertDialog.Builder(this).setTitle("Include PACS passwords?")
                 .setItems(new String[]{"No, leave passwords and tokens out", "Yes, protect them with a passphrase"}, new DialogInterface.OnClickListener() {

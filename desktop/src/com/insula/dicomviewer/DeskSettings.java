@@ -224,7 +224,7 @@ final class DeskSettings {
                 allow.setText(p().getString("scp_allow", ""));
                 allow.setColumns(18);
                 c.add(DeskUi.settingRow("Accept images only from", "AE titles or IP addresses of your PACS and modalities, separated by commas. Leave empty to accept any sender that uses this AE title.", allow));
-                c.add(DeskUi.settingRow("Receive images", null, new DeskUi.Toggle(p().getBoolean("scp_on", false), on -> {
+                java.util.function.Consumer<Boolean> receive = on -> {
                     String a2 = ae.getText().trim().toUpperCase(Locale.ROOT);
                     int pt;
                     try { pt = Integer.parseInt(port.getText().trim()); } catch (NumberFormatException e) { pt = 11112; }
@@ -232,7 +232,21 @@ final class DeskSettings {
                     p().edit().putString("scp_ae", a2).putInt("scp_port", pt).putString("scp_allow", allow.getText().trim()).putBoolean("scp_on", on).apply();
                     String err = DeskScp.apply();
                     state.setText(err != null ? err : DeskScp.status());
-                })));
+                };
+                // A change here counts at once, also while receiving: a sender that was taken off the list must not get in.
+                String[] was = {ae.getText() + "\n" + port.getText() + "\n" + allow.getText()};
+                Runnable changed = () -> {
+                    String now = ae.getText() + "\n" + port.getText() + "\n" + allow.getText();
+                    if (now.equals(was[0])) return;
+                    was[0] = now;
+                    receive.accept(p().getBoolean("scp_on", false));
+                };
+                for (JTextField f : new JTextField[]{ae, port, allow}) {
+                    f.addActionListener(e -> changed.run());
+                    f.addFocusListener(new java.awt.event.FocusAdapter() { public void focusLost(java.awt.event.FocusEvent e) { changed.run(); } });
+                }
+                d.addWindowListener(new java.awt.event.WindowAdapter() { public void windowClosed(java.awt.event.WindowEvent e) { changed.run(); } });
+                c.add(DeskUi.settingRow("Receive images", null, new DeskUi.Toggle(p().getBoolean("scp_on", false), receive::accept)));
                 c.add(state);
                 break;
             }
@@ -354,7 +368,7 @@ final class DeskSettings {
     // ---------------- settings file ----------------
     static void exportSettings(Component parent) {
         boolean hasSecrets = false;
-        for (Store.Profile pr : Store.profiles(null)) if (!pr.secret.isEmpty()) hasSecrets = true;
+        for (Store.Profile pr : Store.profiles(null)) if (!pr.secret.isEmpty() || !pr.tlsKey.isEmpty()) hasSecrets = true;
         String pass = null;
         if (hasSecrets) {
             int w = DeskUi.choose(parent, "Include PACS passwords?", null, new String[]{"close", "lock"},

@@ -214,6 +214,13 @@ public final class DeskSmokeTest {
         doc.pages.add(pg);
         doc.write(pdf);
         check(pdf.length() > 1000 && new String(java.nio.file.Files.readAllBytes(pdf.toPath()), "ISO-8859-1").startsWith("%PDF-1.4"), "key-image PDF is written");
+        doc = new DeskPdf();
+        pg = new DeskPdf.Page();
+        pg.lines.add("\u092a\u091f\u0947\u0932, \u0906\u0936\u093e   ID 7");
+        doc.pages.add(pg);
+        doc.write(pdf);
+        String pdfText = new String(java.nio.file.Files.readAllBytes(pdf.toPath()), "ISO-8859-1");
+        check(pdfText.contains("/Im1 Do") && !pdfText.contains("???"), "a name in Hindi is drawn in the PDF, not turned into question marks");
 
         System.out.println("MPR");
         SwingUtilities.invokeLater(() -> v.mpr(v.activeSeries(), -1, -1, 0));

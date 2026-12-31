@@ -24,6 +24,8 @@ public final class Tic {
         public int[] index;
         public String timeLabel = "Frame", valueUnit = "";
         public double peak, timeToPeak, auc;
+        /** Contrast darkens the region (angiography): peak is then the lowest value. */
+        public boolean falls;
         public String csv() {
             StringBuilder b = new StringBuilder(timeLabel + ",Mean" + (valueUnit.isEmpty() ? "" : " (" + valueUnit + ")") + ",Image\n");
             for (int i = 0; i < t.length; i++) b.append(String.format(Locale.ROOT, "%.3f,%.3f,%d%n", t[i], v[i], index[i] + 1));
@@ -32,7 +34,7 @@ public final class Tic {
         public String summary() {
             String u = valueUnit.isEmpty() ? "" : " " + valueUnit;
             String tl = timeLabel.startsWith("Time") ? " s" : "";
-            return String.format(Locale.ROOT, "Peak %.1f%s at %s%s · area under the curve %.1f · %d points", peak, u, Measure.fmtVal(Math.round(timeToPeak * 100) / 100.0), tl, auc, t.length);
+            return String.format(Locale.ROOT, (falls ? "Darkest" : "Peak") + " %.1f%s at %s%s · area under the curve %.1f · %d points", peak, u, Measure.fmtVal(Math.round(timeToPeak * 100) / 100.0), tl, auc, t.length);
         }
     }
 
@@ -83,8 +85,24 @@ public final class Tic {
             acq[k] = r == null ? Double.NaN : r.info.acqTime;
             if (Double.isNaN(acq[k])) haveAcq = false;
         }
-        if (haveAcq) { for (int k = 1; k < acq.length; k++) if (acq[k] <= acq[0] && acq[k] != acq[0]) acq[k] += 86400; }
-        boolean acqVaries = haveAcq && acq[acq.length - 1] != acq[0];
+        boolean acqVaries = false;
+        if (haveAcq) {
+            // Past midnight the clock starts again; otherwise an earlier time means the images aren't stored in time order.
+            double latest = acq[0];
+            for (double a : acq) latest = Math.max(latest, a);
+            for (int k = 0; k < acq.length; k++) if (latest - acq[k] > 43200) acq[k] += 86400;
+            if (!timed) {
+                Integer[] order = new Integer[acq.length];
+                for (int k = 0; k < order.length; k++) order[k] = k;
+                final double[] at = acq;
+                java.util.Arrays.sort(order, new java.util.Comparator<Integer>() { public int compare(Integer a, Integer b) { return Double.compare(at[a], at[b]); } });
+                double[] sorted = new double[acq.length];
+                List<Integer> ids = new ArrayList<>();
+                for (int k = 0; k < order.length; k++) { sorted[k] = acq[order[k]]; ids.add(idx.get(order[k])); }
+                acqVaries = sorted[sorted.length - 1] != sorted[0];
+                if (acqVaries) { acq = sorted; idx = ids; }
+            }
+        }
         double tAcc = 0;
         for (int k = 0; k < idx.size(); k++) {
             int i = idx.get(k);
@@ -98,8 +116,13 @@ public final class Tic {
             if (k == 0) c.valueUnit = img.units;
             if (prog != null) prog.update(k + 1, idx.size());
         }
-        int pk = 0;
-        for (int k = 1; k < c.v.length; k++) if (c.v[k] > c.v[pk]) pk = k;
+        if (Double.isNaN(c.v[0])) throw new Exception("The region covers no pixels. Draw it on the image.");
+        int pk = 0, low = 0;
+        for (int k = 1; k < c.v.length; k++) { if (c.v[k] > c.v[pk]) pk = k; if (c.v[k] < c.v[low]) low = k; }
+        Library.SliceRef r0 = p.ref(idx.get(0));
+        String mod = r0 == null ? "" : r0.info.modality;
+        // Iodine is dark on angiography, so its arrival is the lowest value, not the highest.
+        if (("XA".equals(mod) || "RF".equals(mod)) && c.v[0] - c.v[low] > c.v[pk] - c.v[0]) { c.falls = true; pk = low; }
         c.peak = c.v[pk]; c.timeToPeak = c.t[pk] - c.t[0];
         for (int k = 1; k < c.v.length; k++) c.auc += (c.t[k] - c.t[k - 1]) * (c.v[k] + c.v[k - 1]) / 2;
         return c;

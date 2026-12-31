@@ -37,7 +37,7 @@ public class MeaningTest extends Phantoms {
         Library.init(new File(work, "files"), new File(work, "cache"));
         Runner[] all = {new Runner("lengths", MeaningTest::lengths), new Runner("ultrasound", MeaningTest::ultrasound), new Runner("units", MeaningTest::units),
                 new Runner("volumes", MeaningTest::volumes), new Runner("levels", MeaningTest::levels), new Runner("fusion", MeaningTest::fusion),
-                new Runner("suv", MeaningTest::suv), new Runner("pixels", MeaningTest::pixels), new Runner("names", MeaningTest::names), new Runner("sharing", MeaningTest::sharing)};
+                new Runner("suv", MeaningTest::suv), new Runner("pixels", MeaningTest::pixels), new Runner("names", MeaningTest::names), new Runner("sharing", MeaningTest::sharing), new Runner("curves", MeaningTest::curves)};
         for (Runner r : all) {
             System.out.println("-- " + r.name);
             try { r.t.run(); } catch (Throwable t) { check(r.name + ": ran to the end", false, t.toString() + " at " + (t.getStackTrace().length > 0 ? t.getStackTrace()[0] : "")); }
@@ -377,7 +377,57 @@ public class MeaningTest extends Phantoms {
         err = "";
         try { open(base + "/loop"); } catch (Exception e) { err = String.valueOf(e.getMessage()); }
         check("a link that redirects for ever stops with a reason", err.contains("keeps redirecting"), err);
+
+        // a PACS that leaves two of five images out of the series answer, and has one of them when asked for it alone
+        final List<byte[]> five = new ArrayList<>();
+        for (int k = 0; k < 5; k++) five.add(image("CT", CT, 91, k + 1, 8, 8).words(flat(64, k)).file(EXPL));
+        final StringBuilder list = new StringBuilder("[");
+        for (int k = 0; k < 5; k++) list.append(k == 0 ? "" : ",").append("{\"00080018\":{\"vr\":\"UI\",\"Value\":[\"").append(sop(five.get(k))).append("\"]}}");
+        list.append("]");
+        final String third = sop(five.get(3));
+        hs.createContext("/pacs/", x -> {
+            String p = x.getRequestURI().getPath();
+            byte[] r; String type = "application/dicom+json";
+            if (p.endsWith("/series")) r = "[{\"0020000E\":{\"vr\":\"UI\",\"Value\":[\"1.77.91.1\"]}}]".getBytes("UTF-8");
+            else if (p.endsWith("/instances")) r = list.toString().getBytes("UTF-8");
+            else if (p.contains("/instances/")) { r = p.endsWith("/" + third) ? parts(five.subList(3, 4), true) : null; type = "multipart/related; type=\"application/dicom\"; boundary=xyz"; }
+            else { r = parts(five.subList(0, 3), false); type = "multipart/related; type=\"application/dicom\"; boundary=xyz"; }   // ends early, as a dropped connection does
+            if (r == null) x.sendResponseHeaders(404, -1);
+            else { x.getResponseHeaders().add("Content-Type", type); x.sendResponseHeaders(200, r.length); x.getResponseBody().write(r); }
+            x.close();
+        });
+        Store.Profile pr = new Store.Profile();
+        pr.name = "Test"; pr.url = base + "/pacs"; pr.auth = "none";
+        String said = new Downloader(pr, "1.77.91").run(new Downloader.Listener() { public void progress(int d1, int t1, long b1) { } });
+        Library.Series ds = Library.series("1.77.91.1");
+        check("a PACS download that lost images fetches them again, and says so when one never comes", ds != null && ds.images.size() == 4 && said != null && said.contains("1 image of 5"), (ds == null ? 0 : ds.images.size()) + " images, " + said);
         hs.stop(0);
+    }
+    static String sop(byte[] f) { try { return Dicom.parse(f).getString(0x00080018); } catch (Exception e) { return ""; } }
+    static byte[] parts(List<byte[]> l, boolean end) throws java.io.IOException {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        for (byte[] f : l) { o.write("--xyz\r\nContent-Type: application/dicom\r\n\r\n".getBytes("UTF-8")); o.write(f); o.write("\r\n".getBytes("UTF-8")); }
+        o.write((end ? "--xyz--\r\n" : "--xyz\r\nContent-Type: application/dicom\r\n\r\nDIC").getBytes("UTF-8"));
+        return o.toByteArray();
+    }
+
+    // ---------------- curves over time ----------------
+    static void curves() throws Exception {
+        // a dynamic series stored out of time order: 10, 0, 20, 30, 40 s with the peak at 20 s
+        int[] sec = {10, 0, 20, 30, 40}, v = {50, 10, 200, 90, 40};
+        List<byte[]> l = new ArrayList<>();
+        for (int k = 0; k < 5; k++) l.add(placed(image("MR", MR, 92, k + 1, 8, 8), 0, 0, 0, AX, 1, "1.77.92.9").s(0x00080032, "TM", "1200" + (sec[k] < 10 ? "0" : "") + sec[k]).words(flat(64, v[k])).file(EXPL));
+        Tic.Curve c = Tic.compute(new SliceProvider.SeriesProvider(add(92, l)), 0, new Ann(Ann.T_RECT, new float[]{1, 1, 6, 6}), null);
+        check("a time curve runs in time order", near(c.t[4], 40, 1e-6) && near(c.v[0], 10, 1e-6) && near(c.timeToPeak, 20, 1e-6) && near(c.auc, 3650, 1e-6), c.summary());
+        // iodine darkens an angiogram
+        l.clear();
+        int[] xa = {1000, 990, 400, 700, 950};
+        for (int k = 0; k < 5; k++) l.add(image("XA", "1.2.840.10008.5.1.4.1.1.12.1", 93, k + 1, 8, 8).s(0x00080032, "TM", "12000" + k).words(flat(64, xa[k])).file(EXPL));
+        c = Tic.compute(new SliceProvider.SeriesProvider(add(93, l)), 0, new Ann(Ann.T_RECT, new float[]{1, 1, 6, 6}), null);
+        check("on an angiogram the curve gives when the contrast arrives", c.summary().contains("400") && near(c.timeToPeak, 2, 1e-6), c.summary());
+        String err = "";
+        try { Tic.compute(new SliceProvider.SeriesProvider(Library.series("1.77.93.1")), 0, new Ann(Ann.T_RECT, new float[]{20, 20, 26, 26}), null); } catch (Exception e) { err = e.getMessage(); }
+        check("a region off the image gives a reason, not an empty curve", err.contains("no pixels"), err);
     }
     static java.net.HttpURLConnection open(String u) throws Exception {
         try { return (java.net.HttpURLConnection) Class.forName("com.insula.dicomviewer.Links").getDeclaredMethod("open", String.class).invoke(null, u); }

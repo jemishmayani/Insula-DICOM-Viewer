@@ -21,6 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { api: 24, image: "system-images;android-24;default;x86_64" }
           - { api: 30, image: "system-images;android-30;default;x86_64" }
           - { api: 35, image: "system-images;android-35;google_apis;x86_64" }
     env:

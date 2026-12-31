@@ -145,7 +145,11 @@ public class DeviceCheck extends Instrumentation {
         for (Library.ImageInfo i : Library.series("1.77.4.1").images) f.add(i.file);
         zip[0] = new File(Library.exportDir, "check.zip");
         int n = Anonymizer.writeZip(f, zip[0], new boolean[1], null);
-        check("an anonymized ZIP of a series", n == 40 && zip[0].length() > 100000, n + " files");
+        int entries = 0;
+        java.util.zip.ZipFile zf = new java.util.zip.ZipFile(zip[0]);
+        for (java.util.Enumeration<? extends java.util.zip.ZipEntry> e = zf.entries(); e.hasMoreElements(); ) if (e.nextElement().getName().endsWith(".dcm")) entries++;
+        zf.close();
+        check("an anonymized ZIP of a series", n == 40 && entries == 40, n + " files, " + entries + " in the ZIP");
         close(m);
     }
 
@@ -239,6 +243,13 @@ public class DeviceCheck extends Instrumentation {
         Thread.sleep(4000);
         shot("10-3d");
         ui(new Do() { public void run() { v.tissuesPanel(); } }); shot("11-3d-tissues");
+        ui(new Do() { public void run() { v.sheet.close(); v.sessions(); } });
+        Thread.sleep(1200);
+        android.view.accessibility.AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+        check("the first 3D session can be saved", root != null && !root.findAccessibilityNodeInfosByText("Save this session").isEmpty(), "");
+        shot("18-3d-sessions");
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+        Thread.sleep(500);
         close(v);
     }
 

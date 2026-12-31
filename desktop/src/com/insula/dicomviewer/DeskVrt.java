@@ -247,7 +247,7 @@ final class DeskVrt extends JFrame {
         if (vol == null) return;
         busyNow = true;
         stage.busy("Isolating the heart…");
-        worker.submit(() -> {
+        work(() -> {
             Seg.IntList rm = Seg.isolateHeart(vol, (m, pct) -> stage.busy(m + "… " + pct + "%"));
             DeskActions.ui(() -> {
                 busyNow = false;
@@ -258,6 +258,17 @@ final class DeskVrt extends JFrame {
                 redraw(false);
                 DeskUi.toast(this, auto ? "Cardiac CT recognized: the heart is isolated. Undo shows the whole chest." : "Heart isolated. Undo brings the rest back.");
             });
+        });
+    }
+
+    /** Background work that says so when it fails (usually too little memory), instead of leaving the window busy for good. */
+    void work(Runnable r) {
+        worker.submit(() -> {
+            try { r.run(); }
+            catch (Throwable e) {
+                DeskLog.error("3D", e);
+                DeskActions.ui(() -> { busyNow = false; stage.busy(null); DeskUi.toast(this, e instanceof OutOfMemoryError ? "Not enough memory for that. Choose a lower quality in Display." : "That didn't work: " + DeskUi.friendly(e)); });
+            }
         });
     }
 
@@ -595,7 +606,7 @@ final class DeskVrt extends JFrame {
         int w = stage.getWidth(), hh = stage.getHeight();
         stage.busy("Cutting…");
         VrtState s = snapshot();
-        worker.submit(() -> {
+        work(() -> {
             Seg.IntList sel = Seg.cut(vol, s.cam, poly, w, hh, inside);
             if (cls >= 0) {
                 Seg.IntList vis = new Seg.IntList(sel.size + 1);
@@ -708,7 +719,7 @@ final class DeskVrt extends JFrame {
     void resegment(int vesselThr, int boneThr) {
         busyNow = true;
         stage.busy("Separating tissues…");
-        worker.submit(() -> {
+        work(() -> {
             Seg.Params p = st.params;
             p.vessel = vesselThr;
             if (vol.ct) { p.boneSeed = boneThr; p.calcium = Math.max(boneThr, p.calcium); }
@@ -779,8 +790,8 @@ final class DeskVrt extends JFrame {
         mode.addActionListener(e -> { st.mode = mode.getSelectedIndex(); redraw(false); displayPanel(); });
         c.add(DeskUi.settingRow("Mode", null, mode));
         if (st.mode == VrtState.MIP || st.mode == VrtState.MINIP) {
-            c.add(DeskUi.slider("Window level", -1000, 2000, (int) st.winC, "", v -> { st.winC = v; redraw(true); stage.sharpLater.restart(); }));
-            c.add(DeskUi.slider("Window width", 10, 4000, (int) st.winW, "", v -> { st.winW = v; redraw(true); stage.sharpLater.restart(); }));
+            c.add(DeskUi.slider("Window level", vol.ct ? -1000 : vol.huMin, vol.ct ? 2000 : Math.max(vol.huMin + 1, vol.huMax), (int) st.winC, "", v -> { st.winC = v; redraw(true); stage.sharpLater.restart(); }));
+            c.add(DeskUi.slider("Window width", vol.ct ? 10 : 1, vol.ct ? 4000 : Math.max(2, vol.huMax - vol.huMin), (int) st.winW, "", v -> { st.winW = v; redraw(true); stage.sharpLater.restart(); }));
         }
         c.add(DeskUi.heading("Lighting"));
         c.add(DeskUi.slider("Ambient", 0, 100, Math.round(st.ka * 100), "%", v -> { st.ka = v / 100f; redraw(true); stage.sharpLater.restart(); }));
@@ -899,7 +910,7 @@ final class DeskVrt extends JFrame {
         int w = s[0], hh = s[1];
         VrtState snap = snapshot();
         stage.busy("Rendering…");
-        worker.submit(() -> {
+        work(() -> {
             int[] px = new CpuVrt(vol, snap).render(w, hh, 1.0);
             if (kind == 2) {
                 String err = null;
@@ -955,7 +966,7 @@ final class DeskVrt extends JFrame {
         busyNow = true;
         VrtState base = snapshot();
         File out = new File(Library.exportDir, "Insula 3D video.avi");
-        worker.submit(() -> {
+        work(() -> {
             String err = null;
             try (Movie.Avi avi = new Movie.Avi(out, vw, vh, fps)) {
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(vw, vh, java.awt.image.BufferedImage.TYPE_INT_RGB);
@@ -995,7 +1006,7 @@ final class DeskVrt extends JFrame {
         int[] s = captureSize();
         busyNow = true;
         VrtState base = snapshot();
-        worker.submit(() -> {
+        work(() -> {
             String err = null;
             int done = 0;
             try {
@@ -1042,7 +1053,7 @@ final class DeskVrt extends JFrame {
         s.created = System.currentTimeMillis();
         st.name = s.name;
         stage.busy("Saving into the study…");
-        worker.submit(() -> {
+        work(() -> {
             String err = null;
             try { VrtStore.saveState(series, s, vol); } catch (Exception e) { err = DeskUi.friendly(e); }
             String fe = err;
@@ -1066,7 +1077,7 @@ final class DeskVrt extends JFrame {
     void openState(VrtStore.Saved s) {
         busyNow = true;
         stage.busy("Opening " + s.name + "…");
-        worker.submit(() -> {
+        work(() -> {
             String err = null;
             try { VrtStore.loadLabels(s, vol); } catch (Exception e) { err = DeskUi.friendly(e); }
             String fe = err;

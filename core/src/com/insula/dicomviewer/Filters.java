@@ -23,12 +23,8 @@ public final class Filters {
         int w = img.w, h = img.h;
         int r = kind == EDGE ? 2 : 1;
         float[] blur = gauss(img.pix, w, h, r == 1 ? 1.0 : 2.0);
-        RawImage o = new RawImage();
-        o.w = w; o.h = h; o.rgb = false; o.mono1 = img.mono1;
-        o.slope = img.slope; o.intercept = img.intercept; o.rowSp = img.rowSp; o.colSp = img.colSp;
-        o.wc = img.wc; o.ww = img.ww; o.units = img.units; o.calib = img.calib; o.truncated = img.truncated; o.overlay = img.overlay; o.suv = img.suv;
-        o.modLut = img.modLut; o.voiLuts = img.voiLuts; o.wcs = img.wcs; o.wws = img.wws; o.windowNames = img.windowNames;
-        o.voiFunction = img.voiFunction; o.presInverse = img.presInverse;
+        RawImage o = new RawImage().describedLike(img);
+        o.w = w; o.h = h; o.rgb = false;
         o.pix = new int[w * h];
         double amount = kind == EDGE ? 1.5 : 1.0;
         int lo = img.min, hi = img.max;

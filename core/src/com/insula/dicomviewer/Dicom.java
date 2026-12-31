@@ -115,7 +115,8 @@ public final class Dicom {
                 switch (e.vr) {
                     case "FD": { int n = e.length / 8; double[] r = new double[n]; for (int i = 0; i < n; i++) r[i] = Double.longBitsToDouble(s64(e.offset + 8 * i)); return r; }
                     case "FL": { int n = e.length / 4; double[] r = new double[n]; for (int i = 0; i < n; i++) r[i] = Float.intBitsToFloat(s32(e.offset + 4 * i)); return r; }
-                    case "US": case "SS": case "UL": case "SL": return new double[]{getInt(tag, 0)};
+                    case "US": case "SS": { int n = e.length / 2; double[] r = new double[n]; for (int i = 0; i < n; i++) { int v = u16(e.offset + 2 * i); r[i] = e.vr.equals("SS") ? (short) v : v; } return r; }
+                    case "UL": case "SL": { int n = e.length / 4; double[] r = new double[n]; for (int i = 0; i < n; i++) { int v = s32(e.offset + 4 * i); r[i] = e.vr.equals("UL") ? v & 0xFFFFFFFFL : v; } return r; }
                     default: {
                         String s = trim(new String(buf, e.offset, e.length, LATIN1));
                         if (s.isEmpty()) return null;
@@ -281,6 +282,10 @@ public final class Dicom {
                     len = s32(pos + 4);
                     pos += 8;
                 }
+                // Some systems write tags they don't know as UN ("unknown"), which hides sequences and numbers this app
+                // does know. What's inside is always little endian without VRs (PS3.5 6.2.2), as here.
+                boolean unknown = explicit && !big && vr.equals("UN") && (group & 1) == 0;
+                if (unknown) vr = Dict.vr(tag);
                 e.vr = vr;
                 if (len == -1) {
                     e.offset = pos;
@@ -290,7 +295,7 @@ public final class Dicom {
                         pos = parseFragments(e, pos, end);
                     } else {
                         e.items = new ArrayList<>();
-                        Parser p = vr.equals("UN") ? new Parser(b, false, false) : this;
+                        Parser p = unknown || vr.equals("UN") ? new Parser(b, false, false) : this;
                         pos = p.parseItems(e, ds, pos, end, depth);
                     }
                     e.length = pos - e.offset;
@@ -300,7 +305,7 @@ public final class Dicom {
                     e.length = len;
                     if (vr.equals("SQ") && depth < MAX_DEPTH) {
                         e.items = new ArrayList<>();
-                        parseItems(e, ds, pos, pos + len, depth);
+                        (unknown ? new Parser(b, false, false) : this).parseItems(e, ds, pos, pos + len, depth);
                     }
                     pos += len;
                 }

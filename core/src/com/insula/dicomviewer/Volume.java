@@ -30,6 +30,25 @@ final class Volume {
     float bg;
     boolean ct;
     String units = "";
+    /**
+     * Voxels are 16-bit whole numbers; the value they stand for is voxel · scale + shift. CT keeps HU as they are
+     * (scale 1). PET activity (often above 32,767 Bq/ml) and maps of small fractions (diffusion, perfusion) get a scale
+     * that keeps their full range and detail; images made from the volume carry it as their rescale slope and intercept.
+     */
+    double scale = 1, shift = 0;
+    /** PET: value · suv is the SUV, or 0. */
+    double suv;
+    /** Low values are shown bright (MONOCHROME1), as in the original images. */
+    boolean mono1;
+
+    double value(double voxel) { return voxel * scale + shift; }
+    double voxel(double value) { return (value - shift) / scale; }
+
+    /** Marks an image made from this volume with what its numbers mean and how to show them. */
+    private void describe(RawImage im) {
+        im.slope = scale; im.intercept = shift; im.suv = suv; im.wc = defWc; im.ww = defWw; im.units = units;
+        im.computeRange();
+    }
 
     Volume(short[] d, int nx, int ny, int nz, double[] O, double[] A, double[] B, double[] C) {
         this.d = d; this.nx = nx; this.ny = ny; this.nz = nz; this.O = O; this.A = A; this.B = B; this.C = C;
@@ -98,7 +117,11 @@ final class Volume {
     }
 
     final float tri(double x, double y, double z) {
-        if (x < 0 || y < 0 || z < 0 || x > nx - 1 || y > ny - 1 || z > nz - 1) return bg;
+        if (x < 0 || y < 0 || z < 0 || x > nx - 1 || y > ny - 1 || z > nz - 1) {
+            // a plane exactly on the first or last slice lands a rounding error outside it: that is still the slice
+            if (outside(x, y, z)) return bg;
+            x = Math.max(0, Math.min(nx - 1, x)); y = Math.max(0, Math.min(ny - 1, y)); z = Math.max(0, Math.min(nz - 1, z));
+        }
         int x0 = (int) x, y0 = (int) y, z0 = (int) z;
         int x1 = x0 < nx - 1 ? x0 + 1 : x0, y1 = y0 < ny - 1 ? y0 + 1 : y0, z1 = z0 < nz - 1 ? z0 + 1 : z0;
         float fx = (float) (x - x0), fy = (float) (y - y0), fz = (float) (z - z0);
@@ -110,6 +133,31 @@ final class Volume {
         float c11 = d[b11 + x0] + (d[b11 + x1] - d[b11 + x0]) * fx;
         float c0 = c00 + (c01 - c00) * fy, c1 = c10 + (c11 - c10) * fy;
         return c0 + (c1 - c0) * fz;
+    }
+
+    static final double EDGE = 1e-3;
+    final boolean outside(double x, double y, double z) {
+        return x < -EDGE || y < -EDGE || z < -EDGE || x > nx - 1 + EDGE || y > ny - 1 + EDGE || z > nz - 1 + EDGE;
+    }
+
+    /**
+     * One pixel of a slab: the brightest, darkest or average of ns samples a step d apart, centred on p (voxels).
+     * Samples outside the scan don't count: counting them as background made minimum and average slabs black, and HU
+     * wrong, wherever a slab reached past the first or last slice.
+     */
+    final float slab(double px, double py, double pz, double[] d, int ns, int mode) {
+        double half = (ns - 1) / 2.0;
+        float acc = mode == MIP ? -Float.MAX_VALUE : mode == MINIP ? Float.MAX_VALUE : 0;
+        double sum = 0;
+        int n = 0;
+        for (int k = 0; k < ns; k++) {
+            double t = k - half, x = px + t * d[0], y = py + t * d[1], z = pz + t * d[2];
+            if (outside(x, y, z)) continue;
+            float s = tri(x, y, z);
+            n++;
+            if (mode == MIP) { if (s > acc) acc = s; } else if (mode == MINIP) { if (s < acc) acc = s; } else sum += s;
+        }
+        return n == 0 ? bg : mode == AVG ? (float) (sum / n) : acc;
     }
 
     final float near(double x, double y, double z) {
@@ -142,8 +190,8 @@ final class Volume {
         return pl;
     }
 
-    /** Samples taken through a slab of this thickness at each point. */
-    int slabSamples(double thickness, int mode) { return mode == THIN || thickness <= minSp ? 1 : Math.min(96, (int) Math.round(thickness / minSp) + 1); }
+    /** Samples taken through a slab of this thickness at each point: one per voxel, so a thin vessel can't fall between two. */
+    int slabSamples(double thickness, int mode) { return mode == THIN || thickness <= minSp ? 1 : Math.min(512, (int) Math.ceil(thickness / minSp - 1e-6) + 1); }
 
     RawImage reslice(final Plane pl, double thickness, final int mode) { return reslice(pl, thickness, mode, 1); }
 
@@ -159,7 +207,6 @@ final class Volume {
         final double[] v0 = toVoxel(pl.origin), du = dirVoxel(mul(pl.u, pl.s)), dv = dirVoxel(mul(pl.v, pl.s));
         final int ns = slabSamples(thickness, mode);
         final double[] dn = dirVoxel(mul(pl.n, ns > 1 ? thickness / (ns - 1) : 0));
-        final double half = (ns - 1) / 2.0;
         final int blocksY = (pl.h + stride - 1) / stride;
         parallelRows(blocksY, new RowTask() {
             public void rows(int b0, int b1) {
@@ -169,16 +216,7 @@ final class Volume {
                     for (int x = 0; x < pl.w; x += stride) {
                         double px = bx + x * du[0], py = byy + x * du[1], pz = bz + x * du[2];
                         float val;
-                        if (ns == 1) val = tri(px, py, pz);
-                        else {
-                            float acc = mode == MIP ? -Float.MAX_VALUE : mode == MINIP ? Float.MAX_VALUE : 0;
-                            for (int k = 0; k < ns; k++) {
-                                double t = k - half;
-                                float s = tri(px + t * dn[0], py + t * dn[1], pz + t * dn[2]);
-                                if (mode == MIP) { if (s > acc) acc = s; } else if (mode == MINIP) { if (s < acc) acc = s; } else acc += s;
-                            }
-                            val = mode == AVG ? acc / ns : acc;
-                        }
+                        val = ns == 1 ? tri(px, py, pz) : slab(px, py, pz, dn, ns, mode);
                         int v = Math.round(val);
                         int ye = Math.min(pl.h, y + stride), xe = Math.min(pl.w, x + stride);
                         for (int yy = y; yy < ye; yy++) { int o = yy * pl.w; for (int xx = x; xx < xe; xx++) im.pix[o + xx] = v; }
@@ -186,8 +224,8 @@ final class Volume {
                 }
             }
         });
-        im.wc = defWc; im.ww = defWw; im.units = units;
-        im.computeRange();
+        im.mono1 = mono1;
+        describe(im);
         return im;
     }
 
@@ -196,16 +234,21 @@ final class Volume {
      * rows run along -up. offset shifts the path sideways (paging), thickness makes a curved slab.
      */
     RawImage curved(final List<double[]> path, final double[] up, final double s, final double offset, double thickness, final int mode) {
+        // Points exactly s apart along the whole path, so a length measured along the image is the length along the
+        // curve (rounding each drawn segment to whole steps stretched or shrank it, most with closely placed points).
         final List<double[]> pts = new ArrayList<>(), nrm = new ArrayList<>();
+        double next = 0;   // distance from the current segment's start to the next point
         for (int i = 0; i + 1 < path.size(); i++) {
             double[] a = path.get(i), b = path.get(i + 1);
             double L = len(sub(b, a));
-            int steps = Math.max(1, (int) Math.round(L / s));
+            if (L < 1e-9) continue;
             double[] t = norm(sub(b, a));
             double[] side = norm(cross(up, t));
-            for (int k = 0; k < steps; k++) { pts.add(add(a, mul(sub(b, a), k / (double) steps))); nrm.add(side); }
+            for (; next <= L + 1e-9; next += s) { pts.add(add(a, mul(t, next))); nrm.add(side); }
+            next -= L;
         }
-        if (path.size() >= 2) { pts.add(path.get(path.size() - 1)); nrm.add(nrm.isEmpty() ? new double[]{1, 0, 0} : nrm.get(nrm.size() - 1)); }
+        if (pts.isEmpty()) { pts.add(path.isEmpty() ? center : path.get(0)); nrm.add(new double[]{1, 0, 0}); }
+        while (pts.size() < 2) { pts.add(pts.get(0)); nrm.add(nrm.get(0)); }
         final RawImage im = new RawImage();
         double[] r = range(up);
         final double tc = (r[0] + r[1]) / 2;
@@ -213,7 +256,7 @@ final class Volume {
         im.h = Math.max(2, (int) Math.ceil((r[1] - r[0]) / s) + 1);
         im.rowSp = s; im.colSp = s;
         im.pix = new int[im.w * im.h];
-        final int ns = mode == THIN || thickness <= minSp ? 1 : Math.min(64, (int) Math.round(thickness / minSp) + 1);
+        final int ns = slabSamples(thickness, mode);
         final double tstep = ns > 1 ? thickness / (ns - 1) : 0;
         final int H = im.h;
         parallelRows(im.w, new RowTask() {
@@ -227,23 +270,14 @@ final class Volume {
                     for (int y = 0; y < H; y++) {
                         double px = v0[0] + y * dv[0], py = v0[1] + y * dv[1], pz = v0[2] + y * dv[2];
                         float val;
-                        if (ns == 1) val = tri(px, py, pz);
-                        else {
-                            float acc = mode == MIP ? -Float.MAX_VALUE : mode == MINIP ? Float.MAX_VALUE : 0;
-                            for (int k = 0; k < ns; k++) {
-                                double t = k - (ns - 1) / 2.0;
-                                float sv = tri(px + t * dsd[0], py + t * dsd[1], pz + t * dsd[2]);
-                                if (mode == MIP) { if (sv > acc) acc = sv; } else if (mode == MINIP) { if (sv < acc) acc = sv; } else acc += sv;
-                            }
-                            val = mode == AVG ? acc / ns : acc;
-                        }
+                        val = ns == 1 ? tri(px, py, pz) : slab(px, py, pz, dsd, ns, mode);
                         im.pix[y * im.w + c] = Math.round(val);
                     }
                 }
             }
         });
-        im.wc = defWc; im.ww = defWw; im.units = units;
-        im.computeRange();
+        im.mono1 = mono1;
+        describe(im);
         return im;
     }
 
@@ -270,7 +304,7 @@ final class Volume {
         im.w = N; im.h = N; im.rowSp = s; im.colSp = s;
         im.pix = new int[N * N];
         im.rgb = mode != R_MIP;
-        final float flo = (float) lo, fhi = (float) Math.max(lo + 1, hi);
+        final float flo = (float) voxel(lo), fhi = Math.max(flo + 1, (float) voxel(hi));
         final float[] tint = TINT[Math.min(mode, TINT.length - 1)];
         final float stepScale = (float) (step / 1.0);
         final float bgF = bg;
@@ -327,8 +361,7 @@ final class Volume {
                 }
             }
         });
-        im.wc = defWc; im.ww = defWw; im.units = units;
-        im.computeRange();
+        describe(im);
         return im;
     }
 
@@ -410,6 +443,15 @@ final class Volume {
 
     /** Builds a volume from a sorted series, downsampling in-plane if needed to fit memory. */
     static Volume build(Library.Series series, Library.Progress prog) throws Exception {
+        // Values are first kept as whole numbers, as they nearly always are. Only when that would cut off high values
+        // (PET) or round away the detail (maps of small fractions) are the images read again with a suitable scale.
+        double[] fit = new double[2];
+        Volume v = build(series, prog, null, fit);
+        return v != null ? v : build(series, prog, fit, null);
+    }
+
+    /** scaling is {scale, shift}, or null for whole numbers: then null is returned, with the scaling needed in fit, when those won't do. */
+    private static Volume build(Library.Series series, Library.Progress prog, double[] scaling, double[] fit) throws Exception {
         List<Library.SliceRef> sl = series.slices();
         int nz = sl.size();
         if (nz < 3) throw new Exception("MPR needs a series with at least 3 slices.");
@@ -432,7 +474,12 @@ final class Volume {
         double sx = (g0.colSp > 0 ? g0.colSp : 1) * ds, sy = (g0.rowSp > 0 ? g0.rowSp : 1) * ds;
         final short[] vol = new short[nx * ny * nz];
         final double[] wcw = {Double.NaN, Double.NaN};
-        final String[] unitsOut = {""};
+        final double sc = scaling == null ? 1 : scaling[0], sh = scaling == null ? 0 : scaling[1];
+        final Library.Geo gm = sl.get(nz / 2).geo();
+        final boolean[] mono = {false};
+        // {lowest and highest value, lowest and highest stored number}, whether any value has a fraction or its own rescale
+        final double[] span = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
+        final boolean[] kind = {false, false};
         // Group volume slices by file so each file is read and parsed once, then decode files in parallel.
         java.util.LinkedHashMap<File, List<int[]>> byFile = new java.util.LinkedHashMap<>();
         for (int k = 0; k < nz; k++) {
@@ -446,6 +493,7 @@ final class Volume {
         final int fnx = nx, fny = ny, fds = ds, fnz = nz;
         final List<Library.SliceRef> fsl = sl;
         final Library.Progress fprog = prog;
+        final Library.Geo g0f = g0;
         List<Callable<Void>> jobs = new ArrayList<>();
         for (final java.util.Map.Entry<File, List<int[]>> e : byFile.entrySet()) {
             jobs.add(new Callable<Void>() {
@@ -459,19 +507,33 @@ final class Volume {
                             if (im.rgb) { failure[0] = "MPR works on grayscale series only."; return null; }
                             Library.Geo g = s.geo();
                             double slope = g.slope, icpt = g.intercept;
+                            GrayLut lut = dset.has(0x00283000) ? GrayLut.read(dset.item(0x00283000, 0), dset.getInt(0x00280103, 0) == 1) : null;
                             if (kk[0] == fnz / 2) {
                                 im.slope = slope; im.intercept = icpt; im.wc = g.wc; im.ww = g.ww; im.computeRange();
+                                try { GrayLut.readDisplay(dset, s.frame, im); } catch (Exception ignored) { }
+                                mono[0] = im.mono1 || im.presInverse;
                                 double[] dw = im.defaultWindow();
                                 wcw[0] = dw[0]; wcw[1] = dw[1];
-                                unitsOut[0] = "CT".equals(s.info.modality) ? "HU" : "";
                             }
                             int base = kk[0] * fnx * fny;
+                            double v0 = Double.MAX_VALUE, v1 = -Double.MAX_VALUE;
+                            int s0 = Integer.MAX_VALUE, s1 = Integer.MIN_VALUE;
                             for (int y = 0; y < fny; y++) {
                                 int row = (y * fds) * im.w;
                                 for (int x = 0; x < fnx; x++) {
-                                    double v = im.pix[row + x * fds] * slope + icpt;
-                                    vol[base + y * fnx + x] = (short) Math.max(-32768, Math.min(32767, Math.round(v)));
+                                    int raw = im.pix[row + x * fds];
+                                    double v = lut != null ? lut.at(raw) : raw * slope + icpt;
+                                    if (raw < s0) s0 = raw;
+                                    if (raw > s1) s1 = raw;
+                                    if (v < v0) v0 = v;
+                                    if (v > v1) v1 = v;
+                                    vol[base + y * fnx + x] = (short) Math.max(-32768, Math.min(32767, Math.round((v - sh) / sc)));
                                 }
+                            }
+                            synchronized (span) {
+                                span[0] = Math.min(span[0], v0); span[1] = Math.max(span[1], v1); span[2] = Math.min(span[2], s0); span[3] = Math.max(span[3], s1);
+                                if (lut == null && (slope != Math.rint(slope) || icpt != Math.rint(icpt))) kind[0] = true;
+                                if (lut != null || slope != g0f.slope || icpt != g0f.intercept) kind[1] = true;
                             }
                             int d = done.incrementAndGet();
                             if (fprog != null && d % 8 == 0) fprog.update(d, fnz, "Building volume");
@@ -488,7 +550,13 @@ final class Volume {
         try { POOL.invokeAll(jobs); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw new Exception("Stopped."); }
         if (failure[0] != null) throw new Exception(failure[0]);
         double wc = wcw[0], ww = wcw[1];
-        String units = unitsOut[0];
+        String units = gm.units;
+        if (scaling == null && !"HU".equals(units) && (span[0] < -32768 || span[1] > 32767 || (kind[0] && span[1] - span[0] < 2000 && span[1] > span[0]))) {
+            // one rescale for the whole series: keep the stored numbers themselves, exactly
+            if (!kind[1] && g0.slope > 0 && span[2] >= -32768 && span[3] <= 32767) { fit[0] = g0.slope; fit[1] = g0.intercept; }
+            else { fit[0] = (span[1] - span[0]) / 32000; fit[1] = span[0]; }
+            return null;
+        }
         double[] O = g0.pos.clone();
         // Each slice's true distance along the stack. Voxel k sits at O + k·step, so slices that aren't evenly spaced
         // (a missing slice, multi-block helical scans) are resampled onto an even grid from their real positions:
@@ -533,7 +601,8 @@ final class Volume {
         }
         Volume v = new Volume(data, nx, ny, nzOut, O, mul(r, sx), mul(c, sy), step);
         v.defWc = wc; v.defWw = ww; v.units = units;
-        v.ct = "CT".equals(series.modality);
+        v.ct = "CT".equals(series.modality) && "HU".equals(units);
+        v.scale = sc; v.shift = sh; v.suv = gm.suv; v.mono1 = mono[0];
         v.downsample = ds;
         v.unevenSpacing = note != null;
         v.spacingNote = note;

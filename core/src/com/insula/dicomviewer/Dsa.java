@@ -290,7 +290,9 @@ public final class Dsa {
         if (lm > 0) { int c = 0; for (float v : m) if (!Float.isNaN(v)) { mean += v; c++; } mean /= Math.max(1, c); }
         int sign = live.mono1 ? -1 : 1;   // keep the native display's polarity
         RawImage o = new RawImage();
-        o.w = live.w; o.h = live.h; o.rowSp = live.rowSp; o.colSp = live.colSp;
+        // the size of a pixel and how it is known ("at detector", your calibration) stay true of the subtracted image
+        o.w = live.w; o.h = live.h; o.rowSp = live.rowSp; o.colSp = live.colSp; o.calib = live.calib; o.pixelAspect = live.pixelAspect; o.regions = live.regions; o.patientOrient = live.patientOrient;
+        o.truncated = live.truncated;
         o.pix = new int[l.length];
         for (int k = 0; k < l.length; k++) {
             if (Float.isNaN(m[k])) continue;   // no mask data here (the mask was shifted away): blank

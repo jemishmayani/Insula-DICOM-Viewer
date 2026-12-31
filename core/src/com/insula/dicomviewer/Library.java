@@ -39,6 +39,14 @@ public final class Library {
         public String calib;
         /** Multiplier from stored PET values (Bq/ml) to SUV (body weight), or 0. */
         public double suv;
+        /** What the values are ("HU", "Bq/ml", "mg/ml" …), "" when the file doesn't say. */
+        public String units = "";
+        /** Height ÷ width of a pixel, for images with no pixel size. */
+        public double pixelAspect = 1;
+        /** Patient Orientation: the way rows and columns run, for images without Image Orientation (Patient); or null. */
+        public String[] patientOrient;
+        /** Ultrasound regions with their own scale (see RawImage.regions), or null. */
+        public double[][] regions;
     }
 
     public static final class ImageInfo {
@@ -170,6 +178,7 @@ public final class Library {
      * Regions (0018,6011). The largest 2D tissue region measured in cm in both directions gives the spacing.
      */
     static void usRegion(Dicom.DataSet ds, Geo g) {
+        usRegions(ds, g);
         Dicom.Element e = ds.get(0x00186011);
         if (e == null || e.items == null) return;
         double best = 0, sx0 = 0, sy0 = 0;
@@ -189,9 +198,68 @@ public final class Library {
         if (differ) { g.colSp = 0; g.rowSp = 0; g.calib = null; }
     }
 
+    /** Every region with its own scale (see RawImage.regions), so a measurement uses the scale of the part it is on. */
+    static void usRegions(Dicom.DataSet ds, Geo g) {
+        Dicom.Element e = ds.get(0x00186011);
+        if (e == null || e.items == null) return;
+        List<double[]> l = new ArrayList<>();
+        for (Dicom.DataSet r : e.items) {
+            double[] q = {r.getInt(0x00186018, 0), r.getInt(0x0018601A, 0), r.getInt(0x0018601C, 0), r.getInt(0x0018601E, 0),
+                    r.getInt(0x00186024, 0), r.getInt(0x00186026, 0), Math.abs(r.getDouble(0x0018602C, 0)), Math.abs(r.getDouble(0x0018602E, 0))};
+            boolean tissue = r.getInt(0x00186012, 1) <= 1, noScale = !(q[6] > 0) || !(q[7] > 0);
+            if (noScale && ((q[4] == 3 && q[5] == 3) || (tissue && q[4] == 0))) continue;   // a picture the file gives no scale for
+            if (q[2] > q[0] && q[3] > q[1]) l.add(q);
+        }
+        if (!l.isEmpty()) g.regions = l.toArray(new double[0][]);
+    }
+
+    /** What the pixel values are: "HU" only where the file says or implies it, not for every image from a CT scanner. */
+    static String valueUnits(Dicom.DataSet ds, Dicom.DataSet rescale) {
+        String m = ds.str(0x00080060).trim(), type = rescale != null ? rescale.str(0x00281054).trim() : "";
+        if (type.isEmpty()) type = ds.str(0x00281054).trim();
+        type = type.toUpperCase(java.util.Locale.ROOT);
+        if (m.equals("PT")) {
+            String u = ds.str(0x00541001).trim().toUpperCase(java.util.Locale.ROOT);
+            return u.equals("BQML") ? "Bq/ml" : u.equals("CNTS") || u.equals("PROPCNTS") ? "counts" : "";
+        }
+        // Dual-energy CT makes maps that aren't Hounsfield units (iodine in mg/ml, effective atomic number)
+        switch (type) {
+            case "HU": case "HU_MOD": return "HU";
+            case "MGML": return "mg/ml";
+            case "Z_EFF": return "Z eff";
+            case "ED": return "10\u00b2\u00b3/ml";
+            case "EDW": return "\u00d7 water";
+            case "PCT": return "%";
+            default:
+                if (type.startsWith("HOUNSFIELD")) return "HU";
+                if (!m.equals("CT") || !(type.isEmpty() || type.equals("US"))) return "";
+        }
+        // Not said: the standard's default for CT images is HU. A screen capture or report page filed under CT holds
+        // grey levels, unless it carries a CT rescale of its own.
+        String cls = ds.str(0x00080016).trim();
+        boolean ct = cls.isEmpty() || cls.startsWith("1.2.840.10008.5.1.4.1.1.2");
+        boolean rescaled = (rescale != null ? rescale : ds).getDouble(0x00281052, 0) < 0;
+        return (ct && type.isEmpty()) || rescaled ? "HU" : "";   // "US" is "unspecified": HU when the numbers are rescaled like HU
+    }
+
     /** Pixel size you set by measuring something of known length (mm per pixel), per series; 0 = none. */
     static double manualCalibration(String seriesUid) {
         try { return Double.parseDouble(Platform.get().prefs("insula").getString("calib_" + seriesUid, "0")); } catch (Exception e) { return 0; }
+    }
+
+    /** The series a calibration belongs to: a stack split off a mixed series has its own, else the whole series'. */
+    static String calibrationKey(SliceRef s) {
+        Series whole = series(s.info.seriesUid);
+        if (whole != null) for (Series p : whole.parts()) if (p != whole && p.images.contains(s.info)) { if (manualCalibration(p.uid) > 0) return p.uid; break; }
+        return s.info.seriesUid;
+    }
+
+    /** With your own calibration, only the parts that aren't measured in centimetres keep their scale. */
+    static double[][] notMillimetres(double[][] r) {
+        if (r == null) return null;
+        List<double[]> l = new ArrayList<>();
+        for (double[] q : r) if (q[4] != 3 || q[5] != 3) l.add(q);
+        return l.isEmpty() ? null : l.toArray(new double[0][]);
     }
 
     static void setManualCalibration(String seriesUid, double mmPerPx) {
@@ -205,6 +273,9 @@ public final class Library {
         g.orient = ds.getDoubles(0x00200037);
         double[] ps = ds.getDoubles(0x00280030);
         boolean detector = false;
+        Dicom.DataSet rescale = null;
+        double[] par = ds.getDoubles(0x00280034);   // Pixel Aspect Ratio: height \ width, for images with no pixel size
+        if (par != null && par.length >= 2 && par[0] > 0 && par[1] > 0 && par[0] / par[1] > 0.1 && par[0] / par[1] < 10) g.pixelAspect = par[0] / par[1];
         if (ps == null) {
             // Imager Pixel Spacing is measured at the detector, which lies further from the X-ray tube than the patient,
             // so lengths at the patient are smaller by the magnification factor (often 1.1 to 1.5). Corrected when the
@@ -229,15 +300,22 @@ public final class Library {
             it = fg(ds, frame, 0x00289110);
             if (it != null) { double[] p = it.getDoubles(0x00280030); if (p != null) ps = p; double t = it.getDouble(0x00180050, Double.NaN); if (!Double.isNaN(t)) g.thick = t; }
             it = fg(ds, frame, 0x00289145);
+            rescale = it;
             if (it != null) { g.slope = it.getDouble(0x00281053, g.slope); g.intercept = it.getDouble(0x00281052, g.intercept); }
             it = fg(ds, frame, 0x00289132);
             if (it != null) { double[] a = it.getDoubles(0x00281050), b = it.getDoubles(0x00281051); if (a != null) wc = a; if (b != null) ww = b; }
         }
         if (ps != null && ps.length >= 2 && ps[0] > 0 && ps[1] > 0) { g.rowSp = ps[0]; g.colSp = ps[1]; }
         else { if (detector) g.calib = null; usRegion(ds, g); }
+        if (g.orient != null && g.orient.length < 6) g.orient = null;
+        if (g.regions == null && ds.has(0x00186011)) usRegions(ds, g);
+        g.units = valueUnits(ds, rescale);
+        if (g.orient == null) {
+            String[] po = ds.getStrings(0x00200020);
+            if (po != null && po.length == 2 && po[0].trim().matches("[LRAPHF]{1,3}") && po[1].trim().matches("[LRAPHF]{1,3}")) g.patientOrient = new String[]{po[0].trim(), po[1].trim()};
+        }
         if (wc != null && ww != null && wc.length > 0 && ww.length > 0 && ww[0] > 0) { g.wc = wc[0]; g.ww = ww[0]; }
         if (g.pos != null && g.pos.length < 3) g.pos = null;
-        if (g.orient != null && g.orient.length < 6) g.orient = null;
         g.sliceLoc = ds.getDouble(0x00201041, Double.NaN);
         if (g.slope == 0) g.slope = 1;
         try { g.suv = Pet.suvFactor(ds); } catch (Exception ignored) { }
@@ -537,7 +615,11 @@ public final class Library {
                                     if (head == null && len <= (1 << 20)) head = readFile(f);   // deflated: keep small files whole
                                     if (head != null) { LibIndex.Entry ne = new LibIndex.Entry(); ne.len = len; ne.mtime = mt; ne.head = head; fresh.put(f.getName(), ne); }
                                 }
-                                add(ImageInfo.from(f, ds));
+                                ImageInfo info = ImageInfo.from(f, ds);
+                                // a file with no SOP Instance UID was given one from its contents when it was imported,
+                                // which is its file name: use it again, so its measurements and key image are found
+                                if (info.sopUid.isEmpty()) info.sopUid = f.getName().substring(0, f.getName().length() - 4);
+                                add(info);
                             } catch (Throwable ignored) { }
                         }
                         int d = done.incrementAndGet();
@@ -903,7 +985,7 @@ public final class Library {
                 try {
                     ds = s.info.frames > 1 ? parsedFile(s.info.file) : Dicom.parse(readFile(s.info.file));
                     r = PixelDecoder.decode(ds, s.frame);
-                    if (Overlays.has(ds)) { try { r.overlay = Overlays.mask(ds, s.frame, r.w, r.h, null); } catch (Exception ignored) { } }
+                    if (r.overlay == null && Overlays.has(ds)) { try { r.overlay = Overlays.mask(ds, s.frame, r.w, r.h, null); } catch (Exception ignored) { } }
                 } catch (OutOfMemoryError oom) {
                     clearCache();
                     throw new Exception("Not enough memory to decode this image.");
@@ -911,10 +993,13 @@ public final class Library {
                 Geo g = s.geo();
                 r.slope = g.slope; r.intercept = g.intercept; r.rowSp = g.rowSp; r.colSp = g.colSp;
                 r.calib = g.calib;
-                double manual = manualCalibration(s.info.seriesUid);
-                if (manual > 0) { r.rowSp = r.colSp = manual; r.calib = "your calibration"; }
+                r.pixelAspect = g.pixelAspect;
+                r.regions = g.regions;
+                r.patientOrient = g.patientOrient;
+                double manual = manualCalibration(calibrationKey(s));
+                if (manual > 0) { double ratio = r.aspect(); r.colSp = manual; r.rowSp = manual * ratio; r.calib = "your calibration"; r.regions = notMillimetres(g.regions); }
                 r.wc = g.wc; r.ww = g.ww;
-                r.units = "CT".equals(s.info.modality) ? "HU" : g.suv > 0 ? "Bq/ml" : "";
+                r.units = g.units;
                 r.suv = g.suv;
                 r.computeRange();
                 try { GrayLut.readDisplay(ds, s.frame, r); } catch (Exception ignored) { }   // a damaged LUT falls back to the window

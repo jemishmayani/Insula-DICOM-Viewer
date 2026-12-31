@@ -125,6 +125,7 @@ audit_fixes() {
   $JAVA -Xmx2g -Dwork="$WORK/audit" -Dcharsets="$cs" -cp "$CP" com.insula.dicomviewer.AuditFixesTest
 }
 step "Safety limits, measurement scales, spine labels, character sets, PET timing" audit_fixes
+step "Numbers, units, sides and names mean what they say (phantoms with known answers)" $JAVA -Djava.awt.headless=true -Xmx2g -Dfile.encoding=UTF-8 -Dwork="$WORK/meaning" -cp "$CP" com.insula.dicomviewer.MeaningTest
 step "Update checker (version compare, release parsing, download verification)" $JAVA -cp "$CP" com.insula.dicomviewer.UpdateCheckTest
 step "PACS: two institutions, password and token" with_server $T/python/mock_two_hospitals.py com.insula.dicomviewer.PacsProfilesTest
 step "PACS: HTTP 406 recovery and path discovery" with_server $T/python/mock_406_portal.py com.insula.dicomviewer.Pacs406Test

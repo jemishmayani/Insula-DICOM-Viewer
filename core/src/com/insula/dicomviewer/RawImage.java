@@ -23,6 +23,30 @@ public final class RawImage {
     public String units = "";
     /** PET: multiply a value (Bq/ml) by this for SUV (body weight); 0 when not available. */
     public double suv;
+    /** Height of a pixel relative to its width, from Pixel Aspect Ratio, for images with no pixel size (1 = square). */
+    public double pixelAspect = 1;
+    /**
+     * Ultrasound: the parts of the screen that have their own scale, each {x0, y0, x1, y1, unitX, unitY, perPixelX,
+     * perPixelY} (units as in Physical Units, 0018,6024: 3 = cm, 4 = seconds, 7 = cm/s), or null. A length is in
+     * millimetres only inside a part measured in centimetres; a Doppler trace beside it has other units.
+     */
+    public double[][] regions;
+
+    /** Patient Orientation (0020,0020): which way the rows and columns run ("L", "F"), for X-rays with no position; or null. */
+    public String[] patientOrient;
+
+    /** Copies everything that says what the pixels mean and how large they are (not the pixels, size or range). */
+    RawImage describedLike(RawImage s) {
+        mono1 = s.mono1; slope = s.slope; intercept = s.intercept; rowSp = s.rowSp; colSp = s.colSp; wc = s.wc; ww = s.ww;
+        calib = s.calib; truncated = s.truncated; overlay = s.overlay; units = s.units; suv = s.suv;
+        pixelAspect = s.pixelAspect; regions = s.regions; patientOrient = s.patientOrient;
+        modLut = s.modLut; voiLuts = s.voiLuts; wcs = s.wcs; wws = s.wws; windowNames = s.windowNames;
+        voiFunction = s.voiFunction; presInverse = s.presInverse;
+        return this;
+    }
+
+    /** Height ÷ width of a pixel for drawing and for angles: from the pixel size when known, else Pixel Aspect Ratio. */
+    public double aspect() { return rowSp > 0 && colSp > 0 ? rowSp / colSp : pixelAspect > 0 ? pixelAspect : 1; }
 
     // ---- the file's grayscale display settings (DICOM PS3.3 C.11), set by GrayLut.readDisplay ----
     /** Modality LUT: replaces slope and intercept when present. */
@@ -81,9 +105,28 @@ public final class RawImage {
         return l == null || l.explanation.isEmpty() ? "Curve " + (k + 1) : l.explanation;
     }
 
+    /** True for maps of small fractional numbers (diffusion coefficients, ratios), where a window narrower than 1 makes sense. */
+    boolean fineValues() {
+        if (rgb || slope == Math.rint(slope) || modLut != null) return false;
+        double span = Math.abs(max - (double) min) * Math.abs(slope);
+        return span > 0 && span < 100;
+    }
+
+    /** The narrowest window worth offering: 1 for whole-number images, a thousandth of the range for fine maps. */
+    public double minWindow() { return fineValues() ? Math.abs(max - (double) min) * Math.abs(slope) / 1000 : 1; }
+
+    /** A window level or width as text: whole numbers, or enough decimals to be useful for fine maps. */
+    public String windowText(double v) {
+        if (!fineValues()) return Measure.fmtVal(Math.round(v));
+        double span = Math.abs(max - (double) min) * Math.abs(slope);
+        return String.format(java.util.Locale.US, "%." + Math.max(0, Math.min(8, 2 - (int) Math.floor(Math.log10(span)))) + "f", v);
+    }
+
     public double[] autoWindow() {
         double lo = modMin(), hi = modMax();
-        return new double[]{(lo + hi) / 2, Math.max(1, hi - lo)};
+        // Maps of small numbers (diffusion coefficients, ratios, fractions) span less than 1: a width of 1 would show
+        // them as one flat grey. Whole-number images keep the standard's minimum width.
+        return new double[]{(lo + hi) / 2, fineValues() ? hi - lo : Math.max(1, hi - lo)};
     }
 
     public double value(int x, int y) { return modality(pix[y * w + x]); }
@@ -118,13 +161,16 @@ public final class RawImage {
             return;
         }
         final boolean inv = invert ^ (mono1 || presInverse);
-        final double ww2 = Math.max(1, width);
+        // The standard's LINEAR window moves by half a unit and needs a width of 1 or more, which only suits
+        // whole-number values: narrower windows (maps of small fractions) use the exact form, which has no such limit.
+        final boolean exact = width < 1 || (fineValues() && !hasFileWindow());
+        final double ww2 = exact ? Math.max(1e-12, width) : Math.max(1, width);
         final double lo = c - 0.5 - (ww2 - 1) / 2, hi = c - 0.5 + (ww2 - 1) / 2, cc = c;
         long range = (long) max - min + 1;
         Volume.RowTask t;
         if (range > 0 && range <= (1 << 20)) {
             final int[] lut = new int[(int) range];
-            for (int i = 0; i < range; i++) lut[i] = shade(modality(min + i), c, ww2, lo, hi, inv, voi);
+            for (int i = 0; i < range; i++) lut[i] = shade(modality(min + i), c, ww2, lo, hi, inv, voi, exact);
             final int mn = min;
             t = new Volume.RowTask() {
                 public void rows(int y0, int y1) {
@@ -140,7 +186,7 @@ public final class RawImage {
                 public void rows(int y0, int y1) {
                     for (int y = y0; y < y1; y++) {
                         int so = y * step * w, o = y * ow;
-                        for (int x = 0; x < ow; x++) out[o + x] = shade(modality(pix[so + x * step]), cc, ww2, lo, hi, inv, voi);
+                        for (int x = 0; x < ow; x++) out[o + x] = shade(modality(pix[so + x * step]), cc, ww2, lo, hi, inv, voi, exact);
                     }
                 }
             };
@@ -149,11 +195,11 @@ public final class RawImage {
     }
 
     /** One modality value to a gray ARGB pixel: through voi when given, else the window with this image's VOI LUT Function. */
-    int shade(double v, double c, double w, double lo, double hi, boolean inv, GrayLut voi) {
+    int shade(double v, double c, double w, double lo, double hi, boolean inv, GrayLut voi, boolean exact) {
         int y;
         if (voi != null) y = (int) Math.round(voi.at(v) * 255.0 / voi.maxOut());
         else if (voiFunction == GrayLut.SIGMOID) y = (int) Math.round(255 / (1 + Math.exp(-4 * (v - c) / w)));
-        else if (voiFunction == GrayLut.LINEAR_EXACT) {
+        else if (voiFunction == GrayLut.LINEAR_EXACT || exact) {
             if (v <= c - w / 2) y = 0;
             else if (v > c + w / 2) y = 255;
             else y = (int) (((v - c) / w + 0.5) * 255);

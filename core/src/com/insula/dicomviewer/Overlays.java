@@ -22,7 +22,8 @@ final class Overlays {
             int rows = ds.getInt(base | 0x0010, 0), cols = ds.getInt(base | 0x0011, 0);
             if (rows <= 0 || cols <= 0) continue;
             int[] origin = ds.getIntArray(base | 0x0050);
-            int r0 = origin != null && origin.length >= 2 ? origin[0] - 1 : 0, c0 = origin != null && origin.length >= 2 ? origin[1] - 1 : 0;
+            // the origin may be negative (an overlay that starts outside the image): it is a signed number
+            int r0 = origin != null && origin.length >= 2 ? (short) origin[0] - 1 : 0, c0 = origin != null && origin.length >= 2 ? (short) origin[1] - 1 : 0;
             int frames = Math.max(1, ds.getInt(base | 0x0015, 1)), first = Math.max(1, ds.getInt(base | 0x0051, 1)) - 1;
             int f = frame - first;
             if (f < 0 || f >= frames) continue;
@@ -48,8 +49,8 @@ final class Overlays {
                 // retired: the overlay lives in an unused bit of the pixel data itself
                 int bp = ds.getInt(base | 0x0102, -1);
                 if (bp < 0 || bp > 15) continue;
-                for (int y = 0; y < rows && y + r0 < h; y++)
-                    for (int x = 0; x < cols && x + c0 < w; x++) {
+                for (int y = Math.max(0, -r0); y < rows && y + r0 < h; y++)
+                    for (int x = Math.max(0, -c0); x < cols && x + c0 < w; x++) {
                         int i = (y + r0) * w + x + c0;
                         if (i >= 0 && i < rawPixels.length && ((rawPixels[i] >> bp) & 1) != 0) { m[i] = 1; any = true; }
                     }
@@ -57,6 +58,16 @@ final class Overlays {
             if (!any && m != null) { boolean blank = true; for (byte b : m) if (b != 0) { blank = false; break; } if (blank) m = null; }
         }
         return m;
+    }
+
+    /** True when an overlay is stored in spare bits of the pixels themselves (retired, but still found in old files). */
+    static boolean embedded(Dicom.DataSet ds) {
+        for (int g = 0x6000; g <= 0x601E; g += 2) {
+            int base = g << 16;
+            Dicom.Element e = ds.get(base | 0x3000);
+            if ((e == null || e.length <= 0) && ds.getInt(base | 0x0010, 0) > 0 && ds.getInt(base | 0x0100, 1) > 1 && ds.getInt(base | 0x0102, -1) >= 0) return true;
+        }
+        return false;
     }
 
     /** Overlay planes' descriptions, for the image info. */

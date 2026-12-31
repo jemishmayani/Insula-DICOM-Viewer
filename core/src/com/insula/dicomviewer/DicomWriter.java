@@ -42,7 +42,9 @@ final class DicomWriter {
 
     void str(int tag, String vr, String s) {
         if (s == null) s = "";
-        byte[] v = s.getBytes(LATIN1);
+        // Text is written as UTF-8 and toBytes says so, so a name in any script survives (Latin-1 turned Hindi,
+        // Gujarati, Arabic or Chinese names into question marks).
+        byte[] v = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         if (v.length % 2 == 1) { byte[] p = new byte[v.length + 1]; System.arraycopy(v, 0, p, 0, v.length); p[v.length] = (byte) (vr.equals("UI") ? 0 : ' '); v = p; }
         els.put(tag & 0xFFFFFFFFL, element(tag, vr, v));
     }
@@ -53,13 +55,46 @@ final class DicomWriter {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < vals.length; i++) {
             if (i > 0) sb.append('\\');
-            String t = String.format(java.util.Locale.ROOT, "%.6g", vals[i]);
-            if (t.contains("e") || t.contains("E")) t = String.format(java.util.Locale.ROOT, "%.4f", vals[i]);
-            if (t.contains(".")) { t = t.replaceAll("0+$", ""); if (t.endsWith(".")) t = t.substring(0, t.length() - 1); }
-            if (t.length() > 16) t = t.substring(0, 16);
-            sb.append(t);
+            sb.append(decimal(vals[i]));
         }
         str(tag, "DS", sb.toString());
+    }
+
+    /** A Decimal String: as many digits as fit in the 16 characters the standard allows, small numbers included. */
+    static String decimal(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v) || Math.abs(v) < 1e-14) return "0";
+        for (int digits = 12; digits >= 4; digits--) {
+            java.math.BigDecimal b = new java.math.BigDecimal(v).round(new java.math.MathContext(digits)).stripTrailingZeros();
+            String t = b.toPlainString();
+            if (t.length() > 16) t = b.toString().replace("E+", "E");
+            if (t.length() <= 16) return t;
+        }
+        return String.format(java.util.Locale.ROOT, "%.3e", v);
+    }
+
+    /**
+     * The pixels of an image made from a volume, with what their numbers mean: rescale, units, and the window wc, ww.
+     * PET with a known SUV is stored in SUV, so the saved images still show it.
+     */
+    void values(RawImage im, Volume vol, double wc, double ww) {
+        double k = im.suv > 0 ? im.suv : 1;
+        us(0x00280002, 1);
+        str(0x00280004, "CS", im.mono1 ? "MONOCHROME1" : "MONOCHROME2");
+        us(0x00280010, im.h);
+        us(0x00280011, im.w);
+        us(0x00280100, 16); us(0x00280101, 16); us(0x00280102, 15); us(0x00280103, 1);
+        ds(0x00281050, wc * k);
+        ds(0x00281051, ww * k);
+        ds(0x00281052, im.intercept * k);
+        ds(0x00281053, im.slope * k);
+        if (vol.ct) str(0x00281054, "LO", "HU");
+        else str(0x00281054, "LO", "US");   // unspecified
+        if (im.suv > 0) { str(0x00541001, "CS", "GML"); str(0x00541006, "CS", "BW"); }
+        else if (im.units.equals("Bq/ml")) str(0x00541001, "CS", "BQML");
+        else if (im.units.equals("counts")) str(0x00541001, "CS", "CNTS");
+        short[] px = new short[im.pix.length];
+        for (int q = 0; q < px.length; q++) px[q] = (short) Math.max(-32768, Math.min(32767, im.pix[q]));
+        pixels16(px);
     }
 
     /** Any element with raw bytes (padded to even length), for example private OB data. */
@@ -88,6 +123,7 @@ final class DicomWriter {
     }
 
     byte[] toBytes(String sopClass, String sopUid) {
+        str(0x00080005, "CS", "ISO_IR 192");
         ByteArrayOutputStream meta = new ByteArrayOutputStream();
         writeTo(meta, element(0x00020001, "OB", new byte[]{0, 1}));
         writeTo(meta, strEl(0x00020002, "UI", sopClass));

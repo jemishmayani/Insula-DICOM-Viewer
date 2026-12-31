@@ -51,7 +51,13 @@ public final class Fusion {
         suv = mid.suv;
         // Default window: 0 to SUV 5 when SUV is known, else 0 to 60% of the brightest value in the middle slice.
         if (suv > 0) { lo = 0; hi = 5 / suv; }
-        else { lo = Math.max(0, mid.value(0, 0)); double mx = 0; for (int y = 0; y < mid.h; y += 2) for (int x = 0; x < mid.w; x += 2) mx = Math.max(mx, mid.value(x, y)); hi = Math.max(lo + 1, mx * 0.6); }
+        else { lo = Math.max(0, mid.value(0, 0)); double mx = 0; for (int y = 0; y < mid.h; y += 2) for (int x = 0; x < mid.w; x += 2) mx = Math.max(mx, mid.value(x, y)); hi = mx * 0.6 > lo ? mx * 0.6 : lo + 1; }
+    }
+
+    /** Whether the overlay belongs on images from p: only when both are in the same frame of reference. */
+    public boolean fits(SliceProvider p) {
+        String a = p == null ? null : p.frameOfRef(), b = over.frameOfRef();
+        return a != null && b != null && !a.trim().isEmpty() && a.trim().equals(b.trim());
     }
 
     /** The overlay slice nearest to patient point p (within 1.5 slice spacings), or -1. */

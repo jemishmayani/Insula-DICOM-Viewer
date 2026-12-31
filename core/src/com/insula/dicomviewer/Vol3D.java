@@ -21,6 +21,8 @@ final class Vol3D {
     final double[] origin;       // patient position of voxel (0,0,0) centre
     final boolean ct;
     final double defWc, defWw;
+    /** What the voxels stand for: value = voxel · scale + shift (1 and 0 for CT; see Volume). */
+    double scale = 1, shift = 0;
     final int huMin, huMax;      // range mapped onto the transfer-function axis
 
     Vol3D(int nx, int ny, int nz, double sx, double sy, double sz, double[] origin, boolean ct, double wc, double ww, int huMin, int huMax) {
@@ -86,7 +88,8 @@ final class Vol3D {
         final int nx = Math.max(2, (int) Math.ceil(ex / s)), ny = Math.max(2, (int) Math.ceil(ey / s)), nz = Math.max(2, (int) Math.ceil(ez / s));
         final double[] org = {lo[0] - v.minSp / 2 + s / 2, lo[1] - v.minSp / 2 + s / 2, lo[2] - v.minSp / 2 + s / 2};
         int hmin = v.ct ? -1024 : Math.min(0, v.minV), hmax = v.ct ? 3071 : Math.max(1, v.maxV);
-        final Vol3D r = new Vol3D(nx, ny, nz, s, s, s, org, v.ct, v.defWc, v.defWw, hmin, hmax);
+        final Vol3D r = new Vol3D(nx, ny, nz, s, s, s, org, v.ct, v.voxel(v.defWc), v.defWw / v.scale, hmin, hmax);
+        r.scale = v.scale; r.shift = v.shift;
         double la = Volume.len(v.A), lb = Volume.len(v.B), lc = Volume.len(v.C);
         double pix = Math.min(la, lb), gap = lc;
         if (gap > 2.5 * pix && gap > 1.6)

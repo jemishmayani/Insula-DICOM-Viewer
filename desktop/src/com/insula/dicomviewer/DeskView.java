@@ -188,6 +188,8 @@ class DeskView extends JComponent {
     // ---------- data ----------
     void setProvider(SliceProvider p, int start) {
         prov = p;
+        // a fused series is drawn in patient coordinates: over another scan it would show uptake that isn't there
+        if (fusion != null && !fusion.fits(p)) fusion = null;
         anns.clear();
         pending = null;
         wlSet = false;
@@ -315,7 +317,7 @@ class DeskView extends JComponent {
         if (dirty) doRender();
     }
 
-    void setWindow(double c, double w) { wc = c; ww = Math.max(1, w); voiLut = -1; wlSet = true; dirty = true; repaint(); }
+    void setWindow(double c, double w) { wc = c; ww = Math.max(img != null ? img.minWindow() : 1, w); voiLut = -1; wlSet = true; dirty = true; repaint(); }
     void autoWindow() { if (img == null) return; double[] d = img.autoWindow(); setWindow(d[0], d[1]); }
     void defaultWindow() { if (img == null) return; double[] d = img.defaultWindow(); setWindow(d[0], d[1]); voiLut = img.defaultVoiLut(); }
     /** Shows the file's k-th VOI LUT (curve) instead of a window. */
@@ -386,14 +388,18 @@ class DeskView extends JComponent {
         if (fusion == null || prov == null) return "";
         double[] p = prov.position(index), o = prov.orientation(index);
         if (p == null || o == null) return "";
-        double rx = x * img.colSp, ry = y * img.rowSp;
+        double[] sp = Triangulate.spacing(prov, index, img.colSp, img.rowSp);
+        if (sp == null) return "";
+        double rx = (x - 0.5) * sp[0], ry = (y - 0.5) * sp[1];   // a pixel's centre is half a pixel in
         try { String v = fusion.valueAt(p[0] + o[0] * rx + o[3] * ry, p[1] + o[1] * rx + o[4] * ry, p[2] + o[2] * rx + o[5] * ry); return v == null ? "" : "  ·  " + v; }
         catch (Exception e) { return ""; }
     }
 
     void fuse(int[] px, int step) {
         if (fusion == null || prov == null || img == null || img.rgb) return;
-        try { fusion.blend(px, img.w, img.h, step, prov.position(index), prov.orientation(index), img.rowSp, img.colSp); } catch (Exception ignored) { }
+        double[] sp = Triangulate.spacing(prov, index, img.colSp, img.rowSp);
+        if (sp == null) return;
+        try { fusion.blend(px, img.w, img.h, step, prov.position(index), prov.orientation(index), sp[1], sp[0]); } catch (Exception ignored) { }
     }
 
     /** Display filter (Filters.SMOOTH, SHARPEN, EDGE); measurements always use the original pixels. */
@@ -592,7 +598,7 @@ class DeskView extends JComponent {
     }
 
     // ---------- geometry ----------
-    float aspect() { return img != null && img.rowSp > 0 && img.colSp > 0 ? (float) (img.rowSp / img.colSp) : 1f; }
+    float aspect() { return img != null ? (float) img.aspect() : 1f; }
 
     void computeMatrix() {
         m.setToIdentity();
@@ -696,7 +702,7 @@ class DeskView extends JComponent {
 
     void windowBy(float dx, float dy) {
         if (img.rgb && !wlOnRgb) return;
-        double range = Math.max(1, img.modMax() - img.modMin());
+        double range = Math.max(img.minWindow(), img.modMax() - img.modMin());
         double s = range / Math.max(1, getWidth()) * 1.2;
         interacting = true;
         setWindow(wc - dy * s, ww + dx * s);
@@ -1073,8 +1079,8 @@ class DeskView extends JComponent {
             float by = H - pad;
             if (img != null && !img.rgb && activeVoiLut(img) != null) segs(c, pad, by, false, "VOI LUT: ", img.voiLutName(voiLut));
             else if (img != null && !img.rgb) {
-                segs(c, pad, by, false, "WW: ", Measure.fmtVal(Math.round(ww)));
-                segs(c, pad, by - lh, false, "WL: ", Measure.fmtVal(Math.round(wc)));
+                segs(c, pad, by, false, "WW: ", img.windowText(ww));
+                segs(c, pad, by - lh, false, "WL: ", img.windowText(wc));
             }
             segs(c, W - pad, by, true, "IM: ", String.valueOf(index + 1), "/" + prov.count());
             segs(c, W - pad, by - lh, true, "SE: ", String.valueOf(prov.seriesNumber()));
@@ -1490,14 +1496,17 @@ class DeskView extends JComponent {
 
     void dot(Graphics2D c, float x, float y, float r) { c.draw(new Ellipse2D.Float(x - r * dp, y - r * dp, 2 * r * dp, 2 * r * dp)); }
 
+    static String letters(double ix, double iy, double[] o, String[] po) { return o != null ? Measure.letters(ix, iy, o) : Measure.letters(ix, iy, po); }
+
     void drawOrientation(Graphics2D c, int W, int H, float lh) {
         double[] o = prov.orientation(index);
-        if (o == null) return;
+        String[] po = o == null ? img.patientOrient : null;
+        if (o == null && po == null) return;
         Point2D vx = inv.deltaTransform(new Point2D.Float(1, 0), null), vy = inv.deltaTransform(new Point2D.Float(0, 1), null);
         double sx = Measure.sx(img), sy = Measure.sy(img);
         double kx = sx > 0 ? sx : 1, ky = sy > 0 ? sy : 1;
-        String right = Measure.letters(vx.getX() * kx, vx.getY() * ky, o), bottom = Measure.letters(vy.getX() * kx, vy.getY() * ky, o);
-        String left = Measure.letters(-vx.getX() * kx, -vx.getY() * ky, o), top = Measure.letters(-vy.getX() * kx, -vy.getY() * ky, o);
+        String right = letters(vx.getX() * kx, vx.getY() * ky, o, po), bottom = letters(vy.getX() * kx, vy.getY() * ky, o, po);
+        String left = letters(-vx.getX() * kx, -vx.getY() * ky, o, po), top = letters(-vy.getX() * kx, -vy.getY() * ky, o, po);
         c.setFont(orientF);
         FontMetrics fm = c.getFontMetrics();
         shadowText(c, top, (W - fm.stringWidth(top)) / 2f, topInset + fm.getAscent() + 8 * dp, ORIENT_C);

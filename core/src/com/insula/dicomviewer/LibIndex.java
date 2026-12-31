@@ -22,14 +22,14 @@ import java.util.zip.InflaterInputStream;
 
 /**
  * A start-up index of the library: for each file (by name, size, and modification time) a trimmed copy of its header,
- * without private tags, large binary values, or pixels. Loading the library then reads one compressed file instead
+ * without private tags (but for Philips PET scale factors), large binary values, or pixels. Loading the library then reads one compressed file instead
  * of opening every image, and a file that changed or isn't in the index is simply read again. The index is a cache:
  * deleting it only costs one slower start.
  */
 final class LibIndex {
     private LibIndex() { }
 
-    static final int MAGIC = 0x494E5831;   // "INX1"
+    static final int MAGIC = 0x494E5832;   // "INX2": also keeps the PET scale factors Philips stores in private tags
 
     static final class Entry { long len, mtime; byte[] head; }
 
@@ -87,7 +87,7 @@ final class LibIndex {
             int group = e.tag >>> 16;
             int end = Math.min(ds.buf.length, e.offset + Math.max(0, e.length));
             if (e.tag == Dicom.PIXEL_DATA) { o.write(ds.buf, e.headerOffset, e.offset - e.headerOffset); break; }
-            if (group != 2 && (group & 1) == 1) continue;                     // private
+            if (group != 2 && (group & 1) == 1 && !(group == 0x7053 && e.length <= 1024)) continue;   // private, except Philips PET scale factors
             boolean bulk = (e.vr.equals("OB") || e.vr.equals("OW") || e.vr.equals("OF") || e.vr.equals("OD") || e.vr.equals("UN")) && e.length > 1024;
             if (bulk || e.tag == 0x00880200) continue;                        // icons and other large binaries
             if (end < e.headerOffset) continue;

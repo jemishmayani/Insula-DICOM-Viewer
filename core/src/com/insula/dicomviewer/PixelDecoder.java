@@ -118,6 +118,17 @@ public final class PixelDecoder {
 
         if (spp == 1) {
             int[] v = comps[0];
+            if (pe.fragments != null && ba == 16 && bs > 0 && bs < 16) {
+                // Bits beyond the stored ones may hold an old-style overlay, and the value may not start at bit 0
+                String ts = ds.transferSyntax;
+                boolean whole = ts.equals(Dicom.TS_RLE) || ts.equals("1.2.840.10008.1.2.4.57") || ts.equals("1.2.840.10008.1.2.4.70") || ts.equals("1.2.840.10008.1.2.4.80");
+                int hb = ds.getInt(0x00280102, bs - 1), sh = hb >= bs && hb < ba ? hb - bs + 1 : 0;
+                if (whole) {
+                    if (Overlays.embedded(ds)) { try { r.overlay = Overlays.mask(ds, frame, r.w, r.h, v); } catch (Exception ignored) { } }
+                    for (int i = 0; i < v.length; i++) v[i] = (v[i] >>> sh) & ((1 << bs) - 1);
+                }
+            }
+            if (pe.fragments == null && ba == 16 && bs < 16 && Overlays.embedded(ds)) { try { r.overlay = Overlays.mask(ds, frame, cols, rows, words(ds, pe, frame, n)); } catch (Exception ignored) { } }
             if (pe.fragments != null && pr == 1 && bs > 0 && bs < 32) {
                 int sign = 1 << (bs - 1), full = 1 << bs;
                 for (int i = 0; i < v.length; i++) if ((v[i] & sign) != 0) v[i] = (v[i] & (full - 1)) - full;
@@ -142,7 +153,10 @@ public final class PixelDecoder {
             int shift = (pe.fragments != null && ds.transferSyntax.equals(Dicom.TS_RLE)) ? Math.max(0, ba - 8) : 0;
             if (shift > 0) for (int[] cc : comps) for (int i = 0; i < cc.length; i++) cc[i] = (cc[i] >>> shift) & 255;
             int[] c0 = comps[0], c1 = comps[1], c2 = comps[2];
-            boolean ybr = photo.startsWith("YBR") && pe.fragments == null || (photo.startsWith("YBR") && ds.transferSyntax.equals(Dicom.TS_RLE));
+            String cts = ds.transferSyntax;
+            // The JPEG 2000 decoder undoes its own colour transform; lossless JPEG and JPEG-LS leave colours as stored
+            boolean ybr = photo.startsWith("YBR") && (pe.fragments == null || cts.equals(Dicom.TS_RLE) || (photo.startsWith("YBR_FULL")
+                    && (cts.equals("1.2.840.10008.1.2.4.57") || cts.equals("1.2.840.10008.1.2.4.70") || cts.equals("1.2.840.10008.1.2.4.80") || cts.equals("1.2.840.10008.1.2.4.81"))));
             for (int i = 0; i < n; i++) {
                 int a = c0[i], b = c1[i], c = c2[i];
                 if (ybr) {
@@ -161,6 +175,14 @@ public final class PixelDecoder {
 
     static int clamp8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
     static int clampIdx(int i, int n) { return i < 0 ? 0 : (i >= n ? n - 1 : i); }
+
+    /** One frame's 16-bit words as they are in the file, before Bits Stored and High Bit are applied. */
+    static int[] words(Dicom.DataSet ds, Dicom.Element pe, int frame, int n) {
+        int[] v = new int[n];
+        long s = pe.offset + (long) frame * n * 2, lim = (long) pe.offset + pe.length;
+        for (int i = 0; i < n && s + 2L * i + 1 < lim; i++) v[i] = ds.u16((int) (s + 2L * i));
+        return v;
+    }
 
     static int[][] decodeNative(Dicom.DataSet ds, Dicom.Element pe, int frame, int n, int spp, int ba, int planar, String photo) throws Exception {
         byte[] b = ds.buf;
@@ -189,6 +211,19 @@ public final class PixelDecoder {
             }
             return new int[][]{v};
         }
+        if (ba == 12 && spp == 1) {   // retired: two 12-bit values packed into three bytes
+            long bit0 = (long) frame * n * 12;
+            int[] v = new int[n];
+            for (int i = 0; i < n; i++) {
+                long nib = (bit0 + 12L * i) / 4, o = pe.offset + nib / 2;
+                if (o + 1 >= (long) pe.offset + pe.length) break;
+                int a = b[(int) o] & 255, c = b[(int) o + 1] & 255;
+                int x = (nib & 1) == 0 ? a | ((c & 15) << 8) : (a >> 4) | (c << 4);
+                v[i] = pr == 1 && (x & 0x800) != 0 ? x - 4096 : x;
+            }
+            return new int[][]{v};
+        }
+        if (ba != 8 && ba != 16 && ba != 32) throw new Exception("Pixels of " + ba + " bits aren't supported.");
         int bp = Math.max(1, ba / 8);
         long frameBytes = (long) n * spp * bp;
         long start = pe.offset + frame * frameBytes;
@@ -204,8 +239,8 @@ public final class PixelDecoder {
             } else if (bp == 2) {
                 for (int i = 0; i < n && s + 2 * i + 1 < lim; i++) v[i] = ds.u16(s + 2 * i);
                 if (bs < 16 && bs > 0) {
-                    int mask = (1 << bs) - 1, sign = 1 << (bs - 1);
-                    for (int i = 0; i < n; i++) { int x = v[i] & mask; if (pr == 1 && (x & sign) != 0) x -= (1 << bs); v[i] = x; }
+                    int mask = (1 << bs) - 1, sign = 1 << (bs - 1), hb = ds.getInt(0x00280102, bs - 1), sh = hb >= bs && hb < 16 ? hb - bs + 1 : 0;
+                    for (int i = 0; i < n; i++) { int x = (v[i] >>> sh) & mask; if (pr == 1 && (x & sign) != 0) x -= (1 << bs); v[i] = x; }
                 } else if (pr == 1) {
                     for (int i = 0; i < n; i++) v[i] = (short) v[i];
                 }
@@ -234,10 +269,12 @@ public final class PixelDecoder {
     static int[] paletteLut(Dicom.DataSet ds, int descTag, int dataTag) {
         int[] d = ds.getIntArray(descTag);
         Dicom.Element e = ds.get(dataTag);
+        if (e == null) e = ds.get(dataTag + 0x20);   // Segmented Palette Color LUT Data (0028,122x)
         if (d == null || d.length < 3 || e == null) return null;
         int entries = d[0] == 0 ? 65536 : d[0];
         int bits = d[2];
         int[] lut = new int[entries];
+        if (e == ds.get(dataTag + 0x20)) return segmented(ds, e, lut, bits);
         boolean packed8 = e.length == entries;
         for (int i = 0; i < entries; i++) {
             int v;
@@ -245,6 +282,38 @@ public final class PixelDecoder {
             else { int o = e.offset + 2 * i; if (o + 1 >= e.offset + e.length) break; v = ds.u16(o); if (bits > 8) v >>= 8; else v &= 255; }
             lut[i] = v;
         }
+        return lut;
+    }
+
+    /** A palette stored as segments (PS3.3 C.7.9.2): runs of single values, straight lines, and repeats of earlier segments. */
+    static int[] segmented(Dicom.DataSet ds, Dicom.Element e, int[] lut, int bits) {
+        int words = e.length / 2, at = 0, last = 0;
+        int[] w = new int[words];
+        for (int i = 0; i < words; i++) w[i] = ds.u16(e.offset + 2 * i);
+        int p = 0;
+        int end = words, back = -1, left = 0;
+        while (at < lut.length) {
+            if (back >= 0 && left == 0) { p = back; back = -1; }
+            if (p + 1 >= end) break;
+            int op = w[p], len = w[p + 1];
+            if (op == 0) {
+                for (int i = 0; i < len && p + 2 + i < words && at < lut.length; i++) lut[at++] = last = w[p + 2 + i];
+                p += 2 + len;
+            } else if (op == 1) {
+                if (p + 2 >= words) break;
+                int to = w[p + 2], from = last;
+                for (int i = 1; i <= len && at < lut.length; i++) lut[at++] = (int) Math.round(from + (to - from) * (double) i / len);
+                last = to;
+                p += 3;
+            } else if (op == 2 && back < 0) {
+                if (p + 3 >= words) break;
+                int off = (w[p + 2] | (w[p + 3] << 16)) / 2;
+                back = p + 4; left = len + 1; p = off;
+                if (off < 0 || off >= words) break;
+            } else break;
+            if (left > 0) left--;
+        }
+        for (int i = 0; i < lut.length; i++) lut[i] = bits > 8 ? lut[i] >> 8 : lut[i] & 255;
         return lut;
     }
 
@@ -280,6 +349,11 @@ public final class PixelDecoder {
         List<int[]> data = fr.subList(1, fr.size());
         if (nFrames <= 1) return concat(b, data);
         if (data.size() == nFrames) return copy(b, data.get(frame));
+        Dicom.Element ext = ds.get(0x7FE00001);
+        if (ext != null && ext.length >= 8 * nFrames) {   // Extended Offset Table: 64-bit offsets, one per frame, each frame in one fragment
+            long want = (ds.s32(ext.offset + 8 * frame) & 0xFFFFFFFFL) | ((long) ds.s32(ext.offset + 8 * frame + 4) << 32);
+            for (int[] f : data) if (f[0] - data.get(0)[0] == want) return copy(b, f);
+        }
         int[] bot = fr.get(0);
         if (bot[1] >= 4 * nFrames) {
             int base = data.get(0)[0] - 8;
@@ -289,10 +363,11 @@ public final class PixelDecoder {
             for (int[] f : data) { long rel = f[0] - 8 - base; if (rel >= startOff && rel < endOff) sel.add(f); }
             if (!sel.isEmpty()) return concat(b, sel);
         }
-        // Fall back: split on JPEG start-of-image markers.
+        // Fall back: split where a JPEG image, a JPEG 2000 codestream or a JP2 file starts.
         List<List<int[]>> frames = new ArrayList<>();
         for (int[] f : data) {
-            boolean soi = f[1] >= 2 && (b[f[0]] & 255) == 0xFF && (b[f[0] + 1] & 255) == 0xD8;
+            boolean soi = f[1] >= 2 && (b[f[0]] & 255) == 0xFF && ((b[f[0] + 1] & 255) == 0xD8 || (b[f[0] + 1] & 255) == 0x4F);
+            if (!soi && f[1] >= 12) soi = b[f[0]] == 0 && b[f[0] + 3] == 12 && b[f[0] + 4] == 'j' && b[f[0] + 5] == 'P';
             if (soi || frames.isEmpty()) frames.add(new ArrayList<int[]>());
             frames.get(frames.size() - 1).add(f);
         }

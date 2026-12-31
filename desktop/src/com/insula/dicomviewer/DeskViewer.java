@@ -227,7 +227,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         updateTitle();
         setPanel(panelShown);
         Library.ImageInfo fi = first != null ? first.first() : null;
-        if (fi != null && fi.frameTime > 0) setFps((int) Math.max(1, Math.min(60, Math.round(1000 / fi.frameTime))));
+        if (fi != null && fi.frameTime > 0) showFps((int) Math.round(1000 / fi.frameTime));   // the run's own speed, without changing your default
         detectStudyType(first);
         List<Library.Series> docs = DocSummary.nonImage(study);
         if (!docs.isEmpty()) SwingUtilities.invokeLater(() -> {
@@ -1714,8 +1714,12 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     }
 
     void setFps(int f) {
-        fps = Math.max(1, Math.min(60, f));
+        showFps(f);
         DeskActions.prefs().edit().putInt("fps", fps).apply();
+    }
+
+    void showFps(int f) {
+        fps = Math.max(1, Math.min(60, f));
         updateSpeedLabel();
     }
 
@@ -1953,7 +1957,9 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     List<Windows.Preset> presetsHere() {
         List<Windows.Preset> l = new ArrayList<>();
         Library.Series se = activeSeries();
-        if (se != null && "CT".equals(se.modality)) for (String n : Windows.forType(studyType)) { Windows.Preset p = Windows.get(n); if (p != null) l.add(p); }
+        RawImage im = av().img;
+        // HU windows only for images in HU: not for dose pages or dual-energy maps filed under CT
+        if (se != null && "CT".equals(se.modality) && (im == null || (!im.rgb && "HU".equals(im.units)))) for (String n : Windows.forType(studyType)) { Windows.Preset p = Windows.get(n); if (p != null) l.add(p); }
         if (se != null) l.addAll(Windows.custom(DeskActions.prefs(), se.modality));
         return l;
     }
@@ -2047,7 +2053,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
         if (t == null) return;
         double mm;
         try { mm = Double.parseDouble(t.trim().replace(',', '.')); } catch (Exception e) { DeskUi.toast(this, "Enter a number of millimetres."); return; }
-        double c = Measure.calibrationFor(a, mm);
+        double c = Measure.calibrationFor(a, mm, v.img);
         if (c <= 0) { DeskUi.toast(this, "The line is too short to calibrate with."); return; }
         Library.setManualCalibration(se.uid, c);
         reloadAll();
@@ -2214,7 +2220,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     void syncFrom(DeskView src) {
         if (src.prov == null) return;
         int si = viewIndex(src);
-        double[] sp = src.prov.position(src.target), so = src.prov.orientation(src.target);
+        double[] sp = Compare.middle(src.prov, src.target), so = src.prov.orientation(src.target);
         syncing = true;
         for (int k = 0; k < visibleCount(); k++) {
             DeskView o = views[k];
@@ -2252,7 +2258,7 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
     void alignHere() {
         DeskView src = av();
         if (src.prov == null || visibleCount() < 2) { DeskUi.toast(this, "Show two or more series side by side first, for example with Compare."); return; }
-        double[] sp = src.prov.position(src.index);
+        double[] sp = Compare.middle(src.prov, src.index);
         int changed = 0;
         for (int k = 0; k < visibleCount(); k++) {
             DeskView o = views[k];
@@ -2504,7 +2510,8 @@ final class DeskViewer extends JFrame implements DeskView.Listener {
             if (!crossRefs || n < 2 || k >= n || t.prov == null || t.img == null) { t.repaint(); continue; }
             double[] tp = t.prov.position(t.index), to = t.prov.orientation(t.index);
             String fr = t.prov.frameOfRef();
-            double cs = t.img.colSp, rs = t.img.rowSp;
+            double[] tsp = Triangulate.spacing(t.prov, t.index, t.img.colSp, t.img.rowSp);   // the file's own, where there is one: a calibration doesn't move the image
+            double cs = tsp == null ? 0 : tsp[0], rs = tsp == null ? 0 : tsp[1];
             if (tp == null || to == null || fr == null || cs <= 0 || rs <= 0) { t.repaint(); continue; }
             for (int j = 0; j < n; j++) {
                 DeskView o = views[j];

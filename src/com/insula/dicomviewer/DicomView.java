@@ -279,6 +279,8 @@ public class DicomView extends View {
     // ---------- data ----------
     public void setProvider(SliceProvider p, int start) {
         prov = p;
+        // a fused series is drawn in patient coordinates: over another scan it would show uptake that isn't there
+        if (fusion != null && !fusion.fits(p)) fusion = null;
         anns.clear();
         pending = null;
         wlSet = false;
@@ -410,7 +412,7 @@ public class DicomView extends View {
     }
 
     public void setWindow(double c, double w) {
-        wc = c; ww = Math.max(1, w); voiLut = -1; wlSet = true;
+        wc = c; ww = Math.max(img != null ? img.minWindow() : 1, w); voiLut = -1; wlSet = true;
         dirty = true;
         postInvalidateOnAnimation();
     }
@@ -481,7 +483,9 @@ public class DicomView extends View {
 
     void fuse(int[] px, int step) {
         if (fusion == null || prov == null || img == null || img.rgb) return;
-        try { fusion.blend(px, img.w, img.h, step, prov.position(index), prov.orientation(index), img.rowSp, img.colSp); } catch (Exception ignored) { }
+        double[] sp = Triangulate.spacing(prov, index, img.colSp, img.rowSp);
+        if (sp == null) return;
+        try { fusion.blend(px, img.w, img.h, step, prov.position(index), prov.orientation(index), sp[1], sp[0]); } catch (Exception ignored) { }
     }
 
     /** Display filter (Filters.SMOOTH, SHARPEN, EDGE); measurements always use the original pixels. */
@@ -656,7 +660,7 @@ public class DicomView extends View {
     }
 
     // ---------- geometry ----------
-    float aspect() { return img != null && img.rowSp > 0 && img.colSp > 0 ? (float) (img.rowSp / img.colSp) : 1f; }
+    float aspect() { return img != null ? (float) img.aspect() : 1f; }
 
     void computeMatrix() {
         m.reset();
@@ -834,7 +838,7 @@ public class DicomView extends View {
         switch (tool) {
             case T_WL:
                 if (img.rgb && !wlOnRgb) return;
-                double range = Math.max(1, img.modMax() - img.modMin());
+                double range = Math.max(img.minWindow(), img.modMax() - img.modMin());
                 double s = range / Math.max(1, getWidth()) * 1.2;
                 interacting = true;
                 setWindow(wc - dy * s, ww + dx * s);
@@ -993,7 +997,9 @@ public class DicomView extends View {
         if (fusion == null || prov == null) return "";
         double[] p = prov.position(index), o = prov.orientation(index);
         if (p == null || o == null) return "";
-        double rx = x * img.colSp, ry = y * img.rowSp;
+        double[] sp = Triangulate.spacing(prov, index, img.colSp, img.rowSp);
+        if (sp == null) return "";
+        double rx = (x - 0.5) * sp[0], ry = (y - 0.5) * sp[1];   // a pixel's centre is half a pixel in
         try { String v = fusion.valueAt(p[0] + o[0] * rx + o[3] * ry, p[1] + o[1] * rx + o[4] * ry, p[2] + o[2] * rx + o[5] * ry); return v == null ? "" : "  ·  " + v; }
         catch (Exception e) { return ""; }
     }
@@ -1053,7 +1059,7 @@ public class DicomView extends View {
             }
         }
         if (img != null) for (Ann a : annotations()) {
-            if (a.type == T_ARROW ? !showAnnotations : !showMeasures) continue;
+            if (!visible(a)) continue;
             drawAnn(c, a);
         }
         if (img != null && spine != null && overlay) drawSpine(c);
@@ -1070,8 +1076,8 @@ public class DicomView extends View {
             float by = H - pad;
             if (img != null && !img.rgb && activeVoiLut(img) != null) segs(c, pad, by, false, "VOI LUT: ", img.voiLutName(voiLut));
             else if (img != null && !img.rgb) {
-                segs(c, pad, by, false, "WW: ", fmtVal(Math.round(ww)));
-                segs(c, pad, by - lh, false, "WL: ", fmtVal(Math.round(wc)));
+                segs(c, pad, by, false, "WW: ", img.windowText(ww));
+                segs(c, pad, by - lh, false, "WL: ", img.windowText(wc));
             }
             segs(c, W - pad, by, true, "IM: ", String.valueOf(index + 1), "/" + prov.count());
             segs(c, W - pad, by - lh, true, "SE: ", String.valueOf(prov.seriesNumber()));
@@ -1453,12 +1459,13 @@ public class DicomView extends View {
 
     void drawOrientation(Canvas c) {
         double[] o = prov.orientation(index);
-        if (o == null) return;
+        String[] po = o == null ? img.patientOrient : null;
+        if (o == null && po == null) return;
         float[] v = {1, 0, 0, 1};
         inv.mapVectors(v);
         double kx = sx() > 0 ? sx() : 1, ky = sy() > 0 ? sy() : 1;
-        String right = letters(v[0] * kx, v[1] * ky, o), bottom = letters(v[2] * kx, v[3] * ky, o);
-        String left = letters(-v[0] * kx, -v[1] * ky, o), top = letters(-v[2] * kx, -v[3] * ky, o);
+        String right = letters(v[0] * kx, v[1] * ky, o, po), bottom = letters(v[2] * kx, v[3] * ky, o, po);
+        String left = letters(-v[0] * kx, -v[1] * ky, o, po), top = letters(-v[2] * kx, -v[3] * ky, o, po);
         int W = getWidth(), H = getHeight();
         float th = orientP.getTextSize();
         orientP.setTextAlign(Paint.Align.CENTER);
@@ -1471,7 +1478,7 @@ public class DicomView extends View {
         orientP.setTextAlign(Paint.Align.LEFT);
     }
 
-    static String letters(double ix, double iy, double[] o) { return Measure.letters(ix, iy, o); }
+    static String letters(double ix, double iy, double[] o, String[] po) { return o != null ? Measure.letters(ix, iy, o) : Measure.letters(ix, iy, po); }
 
     /** Renders what the user sees (optionally without patient identifiers) at export resolution. */
     public Bitmap snapshot(boolean noPhi) {

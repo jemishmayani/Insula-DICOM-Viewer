@@ -22,6 +22,9 @@ final class Compare {
     /** Same patient: matching Patient ID when both have one, otherwise matching name and birth date. */
     static boolean samePatient(Library.Study a, Library.Study b) {
         String ia = norm(a.patientId), ib = norm(b.patientId);
+        // two hospitals can give the same number to different people: a different birth date settles it
+        String da = norm(a.birthDate), db = norm(b.birthDate);
+        if (!da.isEmpty() && !db.isEmpty() && !da.equals(db)) return false;
         if (!ia.isEmpty() && !ib.isEmpty()) return ia.equals(ib);
         String na = norm(a.patientName), nb = norm(b.patientName);
         return !na.isEmpty() && na.equals(nb) && norm(a.birthDate).equals(norm(b.birthDate));
@@ -84,6 +87,27 @@ final class Compare {
         return best;
     }
 
+    /**
+     * The patient point at the middle of slice i, or null without position data. Levels are compared at the middle of
+     * the image, not at its corner: between stacks tilted differently (angled lumbar MR, a tilted gantry) the corner is
+     * 10 cm or more to the side, where the same plane is at quite another level.
+     */
+    static double[] middle(SliceProvider p, int i) {
+        double[] pos = p.position(i), o = p.orientation(i);
+        if (pos == null || o == null) return pos;
+        double w = 0, h = 0;
+        Library.SliceRef r = p.ref(i);
+        if (r != null) { Library.Geo g = r.geo(); w = (r.info.cols - 1) * g.colSp / 2; h = (r.info.rows - 1) * g.rowSp / 2; }
+        else if (p instanceof PlaneProvider) { Volume.Plane pl = ((PlaneProvider) p).planeAt(i); w = (pl.w - 1) * pl.s / 2; h = (pl.h - 1) * pl.s / 2; }
+        return new double[]{pos[0] + w * o[0] + h * o[3], pos[1] + w * o[1] + h * o[4], pos[2] + w * o[2] + h * o[5]};
+    }
+
+    /** Position of slice i's middle along a unit normal, or NaN if unknown. */
+    static double alongMiddle(SliceProvider p, int i, double[] n) {
+        double[] m = middle(p, i);
+        return m == null ? Double.NaN : Library.dot(m, n);
+    }
+
     /** Position of slice i along a unit normal, or NaN if unknown. */
     static double along(SliceProvider p, int i, double[] n) {
         double[] pos = p.position(i);
@@ -92,7 +116,7 @@ final class Compare {
 
     /** Stack centre along a normal, used to line up two studies whose coordinates differ. */
     static double centre(SliceProvider p, double[] n) {
-        double a = along(p, 0, n), b = along(p, p.count() - 1, n);
+        double a = alongMiddle(p, 0, n), b = alongMiddle(p, p.count() - 1, n);
         return Double.isNaN(a) || Double.isNaN(b) ? Double.NaN : (a + b) / 2;
     }
 

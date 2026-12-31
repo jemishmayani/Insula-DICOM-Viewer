@@ -241,7 +241,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         setActive(0);
         updateTitle();
         Library.ImageInfo fi = first != null ? first.first() : null;
-        if (fi != null && fi.frameTime > 0) setFps((int) Math.max(1, Math.min(60, Math.round(1000 / fi.frameTime))));
+        if (fi != null && fi.frameTime > 0) showFps((int) Math.round(1000 / fi.frameTime));   // the run's own speed, without changing your default
         rootView = root;
         if (!Ui.prefs(this).getBoolean("viewer_tips_v2", false)) showTips(root);
         detectStudyType(first);
@@ -656,8 +656,12 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     }
 
     void setFps(int f) {
-        fps = Math.max(1, Math.min(60, f));
+        showFps(f);
         Ui.prefs(this).edit().putInt("fps", fps).apply();
+    }
+
+    void showFps(int f) {
+        fps = Math.max(1, Math.min(60, f));
         if (fpsBar != null && fpsBar.getProgress() != fps - 1) fpsBar.setProgress(fps - 1);
         updateSpeedLabel();
     }
@@ -937,7 +941,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
         presetRow.removeAllViews();
         DicomView v = views[active];
         Library.Series se = seriesOf(v);
-        boolean ct = se != null && "CT".equals(se.modality);
+        // HU windows only for images in HU: not for dose pages or dual-energy maps filed under CT
+        boolean ct = se != null && "CT".equals(se.modality) && (v.img == null || (!v.img.rgb && "HU".equals(v.img.units)));
         if (ct) for (String n : Windows.forType(studyType)) {
             final Windows.Preset p = Windows.get(n);
             if (p == null) continue;
@@ -1125,7 +1130,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     void syncFrom(DicomView src) {
         if (src.prov == null) return;
         int si = viewIndex(src);
-        double[] sp = src.prov.position(src.target), so = src.prov.orientation(src.target);
+        double[] sp = Compare.middle(src.prov, src.target), so = src.prov.orientation(src.target);
         syncing = true;
         for (int k = 0; k < visibleCount(); k++) {
             DicomView o = views[k];
@@ -1168,7 +1173,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     void alignHere() {
         DicomView src = views[active];
         if (src.prov == null || visibleCount() < 2) { Ui.toast(this, "Show two or more series side by side first, for example with Compare."); return; }
-        double[] sp = src.prov.position(src.index);
+        double[] sp = Compare.middle(src.prov, src.index);
         int changed = 0;
         for (int k = 0; k < visibleCount(); k++) {
             DicomView o = views[k];
@@ -1779,7 +1784,8 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
             if (!crossRefs || n < 2 || k >= n || t.prov == null || t.img == null) { t.invalidate(); continue; }
             double[] tp = t.prov.position(t.index), to = t.prov.orientation(t.index);
             String fr = t.prov.frameOfRef();
-            double cs = t.img.colSp, rs = t.img.rowSp;
+            double[] tsp = Triangulate.spacing(t.prov, t.index, t.img.colSp, t.img.rowSp);   // the file's own, where there is one: a calibration doesn't move the image
+            double cs = tsp == null ? 0 : tsp[0], rs = tsp == null ? 0 : tsp[1];
             if (tp == null || to == null || fr == null || cs <= 0 || rs <= 0) { t.invalidate(); continue; }
             for (int j = 0; j < n; j++) {
                 DicomView o = views[j];
@@ -1932,7 +1938,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                     public void onClick(DialogInterface d, int w) {
                         double mm;
                         try { mm = Double.parseDouble(f.getText().toString().trim().replace(',', '.')); } catch (Exception e) { Ui.toast(ViewerActivity.this, "Enter a number of millimetres."); return; }
-                        double c = Measure.calibrationFor(a, mm);
+                        double c = Measure.calibrationFor(a, mm, v.img);
                         if (c <= 0) { Ui.toast(ViewerActivity.this, "The line is too short to calibrate with."); return; }
                         Library.setManualCalibration(se.uid, c);
                         reloadAll();
@@ -1942,7 +1948,16 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
     }
 
     void reloadAll() {
-        for (int k = 0; k < views.length; k++) { DicomView d = views[k]; if (d == null || d.prov == null) continue; Library.Series se = seriesOf(d); if (se != null) { int idx = d.index; load(k, se); d.setIndex(idx); } }
+        for (int k = 0; k < views.length; k++) {
+            DicomView d = views[k];
+            if (d == null || d.prov == null) continue;
+            Library.Series se = seriesOf(d);
+            if (se == null) continue;
+            int idx = d.index;
+            // a reformatted plane stays the plane it was; its size comes from the scan's positions, not the calibration
+            if (d.prov instanceof PlaneProvider) d.refresh();
+            else { load(k, se); d.setIndex(idx); }
+        }
     }
 
     /** How many choices the image's file offers beyond its default window: further windows and VOI LUTs (curves). */

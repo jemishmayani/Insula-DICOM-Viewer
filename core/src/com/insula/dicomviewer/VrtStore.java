@@ -54,7 +54,6 @@ final class VrtStore {
     static DicomWriter base(Library.Series src, String cls, String sop, String seriesUid, String desc, String modality, int seriesNo, int instance) throws Exception {
         Dicom.DataSet s = Dicom.parse(Library.readFile(src.images.get(0).file));
         DicomWriter w = new DicomWriter();
-        w.str(0x00080005, "CS", s.str(0x00080005));
         w.str(0x00080016, "UI", cls);
         w.str(0x00080018, "UI", sop);
         for (int tag : new int[]{0x00080020, 0x00080030, 0x00080050, 0x00080080, 0x00080090, 0x00081030, 0x00100010, 0x00100020, 0x00100030, 0x00100040, 0x00101010, 0x00200010})

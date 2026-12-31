@@ -943,6 +943,7 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
                     int count = (int) Math.floor((r[1] - r[0]) / spacing) + 1;
                     if (count > 1500) throw new Exception("That would create " + count + " images. Choose a larger spacing.");
                     String seriesUid = DicomWriter.newUid();
+                    String frame = src.str(0x00200052).isEmpty() ? DicomWriter.newUid() : src.str(0x00200052);   // one for the whole stack
                     int seriesNo = 900;
                     for (Library.Series s : series.study.series) seriesNo = Math.max(seriesNo, s.number + 1);
                     String cls = vol.ct ? "1.2.840.10008.5.1.4.1.1.2" : "MR".equals(series.modality) ? "1.2.840.10008.5.1.4.1.1.4" : "1.2.840.10008.5.1.4.1.1.7";
@@ -954,7 +955,6 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
                         RawImage im = vol.reslice(pl, thickness, mode);
                         DicomWriter w = new DicomWriter();
                         String sop = DicomWriter.newUid();
-                        w.str(0x00080005, "CS", src.str(0x00080005));
                         w.str(0x00080008, "CS", "DERIVED\\SECONDARY\\MPR");
                         w.str(0x00080016, "UI", cls);
                         w.str(0x00080018, "UI", sop);
@@ -972,23 +972,10 @@ public class MprActivity extends BaseActivity implements DicomView.Listener, Dic
                         w.str(0x00200013, "IS", String.valueOf(i + 1));
                         w.ds(0x00200032, pl.origin);
                         w.ds(0x00200037, u[0], u[1], u[2], v[0], v[1], v[2]);
-                        String fr = src.getString(0x00200052);
-                        w.str(0x00200052, "UI", fr == null ? DicomWriter.newUid() : fr);
+                        w.str(0x00200052, "UI", frame);
                         w.ds(0x00201041, t);
-                        w.us(0x00280002, 1);
-                        w.str(0x00280004, "CS", "MONOCHROME2");
-                        w.us(0x00280010, im.h);
-                        w.us(0x00280011, im.w);
                         w.ds(0x00280030, pl.s, pl.s);
-                        w.us(0x00280100, 16); w.us(0x00280101, 16); w.us(0x00280102, 15); w.us(0x00280103, 1);
-                        w.ds(0x00281050, views[k].wc);
-                        w.ds(0x00281051, views[k].ww);
-                        w.ds(0x00281052, 0);
-                        w.ds(0x00281053, 1);
-                        if (vol.ct) w.str(0x00281054, "LO", "HU");
-                        short[] px = new short[im.pix.length];
-                        for (int q = 0; q < px.length; q++) px[q] = (short) Math.max(-32768, Math.min(32767, im.pix[q]));
-                        w.pixels16(px);
+                        w.values(im, vol, views[k].wc, views[k].ww);
                         Library.importBytes(w.toBytes(cls, sop), stats);
                         saved = stats[0];
                         final int done = i + 1, tot = count;

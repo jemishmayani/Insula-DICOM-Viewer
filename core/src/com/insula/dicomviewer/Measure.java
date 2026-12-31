@@ -39,6 +39,55 @@ public final class Measure {
         return "Annotation";
     }
 
+    /**
+     * The size of a pixel (mm, {across, down}) for a measurement through these points (x, y pairs), or null when a
+     * length there has no millimetres: an image without a pixel size, or on ultrasound a measurement that isn't inside
+     * one part of the screen drawn in centimetres (a Doppler or M-mode trace has seconds and cm/s along its sides).
+     */
+    static double[] scale(RawImage img, float... p) {
+        if (img == null) return null;
+        double[] whole = calibrated(img) ? new double[]{img.colSp, img.rowSp} : null;
+        if (img.regions == null) return whole;
+        double[] r = regionAt(img, p);
+        if (r != null) return r[4] == 3 && r[5] == 3 && r[6] > 0 && r[7] > 0 ? new double[]{r[6] * 10, r[7] * 10} : null;
+        // Outside or across the regions the file gives no scale, unless you calibrated the image yourself or it has Pixel Spacing.
+        if (whole == null || "ultrasound region".equals(img.calib)) return null;
+        for (double[] q : img.regions) if (q[4] != 3 || q[5] != 3) for (int i = 0; i + 1 < p.length; i += 2) if (inRegion(q, p[i], p[i + 1], 0)) return null;
+        return whole;
+    }
+
+    static boolean inRegion(double[] r, float x, float y, double tol) { return x >= r[0] - tol && y >= r[1] - tol && x <= r[2] + 1 + tol && y <= r[3] + 1 + tol; }
+
+    /** The ultrasound region holding every point, or null. */
+    static double[] regionAt(RawImage img, float... p) {
+        double[] best = null;
+        for (double[] r : img.regions) {
+            boolean all = true;
+            for (int i = 0; i + 1 < p.length && all; i += 2) all = Float.isNaN(p[i]) || inRegion(r, p[i], p[i + 1], 2);
+            // a colour box or an inset lies on top of the picture around it: the smaller region is the one meant
+            if (all && (best == null || area(r) < area(best))) best = r;
+        }
+        return best;
+    }
+
+    private static double area(double[] r) { return Math.abs((r[2] - r[0]) * (r[3] - r[1])); }
+
+    /** A line on a Doppler or M-mode trace: time across, and velocity or depth down; null when it isn't on one. */
+    static String traceText(RawImage img, float x1, float y1, float x2, float y2) {
+        if (img == null || img.regions == null) return null;
+        double[] r = regionAt(img, x1, y1, x2, y2);
+        if (r == null || r[4] != 4 || !(r[6] > 0) || !(r[7] > 0)) return null;
+        String t = String.format("%.2f s", Math.abs(x2 - x1) * r[6]);
+        double dy = Math.abs(y2 - y1) * r[7];
+        return r[5] == 7 ? t + "  \u0394v " + String.format("%.1f cm/s", dy) : r[5] == 3 ? t + "  \u2195 " + String.format("%.1f mm", dy * 10) : t;
+    }
+
+    /** How much taller than wide a pixel counts for angles and round shapes at these points: {across, down}. */
+    static double[] shape(RawImage img, float... p) {
+        double[] k = scale(img, p);
+        return k != null ? k : new double[]{1, img == null ? 1 : img.aspect()};
+    }
+
     static double sx(RawImage img) { return img != null && img.colSp > 0 ? img.colSp : 0; }
     static double sy(RawImage img) { return img != null && img.rowSp > 0 ? img.rowSp : 0; }
 
@@ -77,13 +126,18 @@ public final class Measure {
 
     /** Perpendicular distance from point p[4..5] to the line p[0..3], in the image's units. */
     static String ptLineText(RawImage img, float[] p) {
-        float[] f = foot(p[0], p[1], p[2], p[3], p[4], p[5]);
-        return fmtLen(img, p[4], p[5], f[0], f[1]);
+        // square to the line on the patient, which isn't square in pixels when they're taller than wide
+        float[] k = new float[2];
+        double[] sh = shape(img, p[0], p[1], p[2], p[3], p[4], p[5]);
+        k[0] = (float) sh[0]; k[1] = (float) sh[1];
+        float[] f = foot(p[0] * k[0], p[1] * k[1], p[2] * k[0], p[3] * k[1], p[4] * k[0], p[5] * k[1]);
+        return fmtLen(img, p[4], p[5], f[0] / k[0], f[1] / k[1]);
     }
 
     /** Length in millimetres, or NaN if the image has no pixel spacing. */
     static double lenMm(RawImage img, float x1, float y1, float x2, float y2) {
-        return calibrated(img) ? Math.hypot((x2 - x1) * sx(img), (y2 - y1) * sy(img)) : Double.NaN;
+        double[] k = scale(img, x1, y1, x2, y2);
+        return k != null ? Math.hypot((x2 - x1) * k[0], (y2 - y1) * k[1]) : Double.NaN;
     }
 
     /** "ABC/2 = 24.1 mL" once the number of slices (C) has been entered; stored in the annotation text as "C=<cm>". */
@@ -98,32 +152,40 @@ public final class Measure {
     }
 
     /** mm per pixel so that this line measures mm (square pixels), or 0 if the line is too short. */
-    static double calibrationFor(Ann a, double mm) {
+    static double calibrationFor(Ann a, double mm) { return calibrationFor(a, mm, null); }
+
+    /** As above for an image whose pixels may not be square: the width of a pixel in mm. */
+    static double calibrationFor(Ann a, double mm, RawImage img) {
         if (a == null || a.p.length < 4 || !(mm > 0)) return 0;
-        double px = Math.hypot(a.p[2] - a.p[0], a.p[3] - a.p[1]);
+        double px = Math.hypot(a.p[2] - a.p[0], (a.p[3] - a.p[1]) * (img == null ? 1 : img.aspect()));
         return px < 3 ? 0 : mm / px;
     }
 
     static String fmtLen(RawImage img, float x1, float y1, float x2, float y2) {
-        if (calibrated(img)) {
-            double d = Math.hypot((x2 - x1) * sx(img), (y2 - y1) * sy(img));
-            return (d >= 100 ? String.format("%.1f cm", d / 10) : String.format("%.1f mm", d)) + atDetector(img);
-        }
-        return String.format("%.1f px", Math.hypot(x2 - x1, y2 - y1));
+        double[] k = scale(img, x1, y1, x2, y2);
+        if (k != null) return mmText(Math.hypot((x2 - x1) * k[0], (y2 - y1) * k[1])) + atDetector(img);
+        String t = traceText(img, x1, y1, x2, y2);
+        return t != null ? t : String.format("%.1f px", Math.hypot(x2 - x1, y2 - y1));
     }
+
+    static String mmText(double d) { return d >= 100 ? String.format("%.1f cm", d / 10) : String.format("%.1f mm", d); }
 
     /** Lengths from Imager Pixel Spacing with no magnification factor are at the detector, larger than at the patient. */
     static String atDetector(RawImage img) { return img != null && img.calib != null && img.calib.startsWith("detector") ? " (at detector)" : ""; }
 
     static double angleAt(RawImage img, float ax, float ay, float vx, float vy, float bx, float by) {
-        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
+        double[] sh = shape(img, ax, ay, vx, vy, bx, by);
+        double kx = sh[0], ky = sh[1];
         double ux = (ax - vx) * kx, uy = (ay - vy) * ky, wx = (bx - vx) * kx, wy = (by - vy) * ky;
-        double c = (ux * wx + uy * wy) / (Math.hypot(ux, uy) * Math.hypot(wx, wy));
+        double l = Math.hypot(ux, uy) * Math.hypot(wx, wy);
+        if (!(l > 0)) return 0;   // an arm of no length has no direction
+        double c = (ux * wx + uy * wy) / l;
         return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, c))));
     }
 
     static double cobb(RawImage img, float[] p) {
-        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
+        double[] sh = shape(img, p);
+        double kx = sh[0], ky = sh[1];
         double a1 = Math.atan2((p[3] - p[1]) * ky, (p[2] - p[0]) * kx), a2 = Math.atan2((p[7] - p[5]) * ky, (p[6] - p[4]) * kx);
         double d = Math.abs(Math.toDegrees(a1 - a2)) % 180;
         return d > 90 ? 180 - d : d;
@@ -134,15 +196,27 @@ public final class Measure {
         if (img == null || x < 0 || y < 0 || x >= img.w || y >= img.h) return "outside image";
         if (img.rgb) { int p = img.pix[y * img.w + x]; return "RGB " + ((p >> 16) & 255) + "," + ((p >> 8) & 255) + "," + (p & 255); }
         double v = img.value(x, y);
-        if (img.suv > 0) return String.format("SUV %.2f  (%s Bq/ml)", v * img.suv, fmtVal(v));
-        return fmtVal(v) + (img.units.isEmpty() ? "" : " " + img.units);
+        if (img.suv > 0) return String.format("SUV %.2f", v * img.suv) + (img.units.isEmpty() ? "" : "  (" + fmtVal(v) + " " + img.units + ")");
+        return (img.fineValues() ? fineText(v) : fmtVal(v)) + (img.units.isEmpty() ? "" : " " + img.units);
     }
+
+    /** A small fractional value with four significant digits (0.0008123 rather than 0.00). */
+    static String fineText(double v) {
+        if (v == 0) return "0";
+        int d = 3 - (int) Math.floor(Math.log10(Math.abs(v)));
+        return String.format("%." + Math.max(0, Math.min(10, d)) + "f", v);
+    }
+
+    /** Text for an average or spread, with decimals to suit the image's values. */
+    private static String avg(RawImage img, double v) { return img.fineValues() ? fineText(v) : String.format("%.1f", v); }
+    private static String one(RawImage img, double v) { return img.fineValues() ? fineText(v) : fmtVal(v); }
 
     static String fmtVal(double v) { return Math.abs(v - Math.rint(v)) < 1e-6 ? String.valueOf((long) Math.rint(v)) : String.format("%.2f", v); }
 
     /** The bounding box of a circle ROI (centre p0, edge p1), as an ellipse in image pixels with the true aspect. */
     public static float[] circleBox(RawImage img, float[] p) {
-        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
+        double[] sh = shape(img, p[0], p[1], p[2], p[3]);
+        double kx = sh[0], ky = sh[1];
         double r = Math.hypot((p[2] - p[0]) * kx, (p[3] - p[1]) * ky);
         float rx = (float) (r / kx), ry = (float) (r / ky);
         return new float[]{p[0] - rx, p[1] - ry, p[0] + rx, p[1] + ry};
@@ -155,8 +229,7 @@ public final class Measure {
         double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
         double area;
         if (a.type == Ann.T_ELLIPSE) area = Math.PI * rx * ry; else area = (x1 - x0) * (y1 - y0);
-        if (calibrated(img)) { double mm2 = area * sx(img) * sy(img); out.add((mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2)) + atDetector(img)); }
-        else out.add(String.format("Area %.0f px²", area));
+        out.add(fmtArea(img, area, x0, y0, x1, y1));
         if (img == null || img.rgb) return out;
         int ix0 = Math.max(0, (int) Math.floor(x0)), ix1 = Math.min(img.w - 1, (int) Math.ceil(x1)),
                 iy0 = Math.max(0, (int) Math.floor(y0)), iy1 = Math.min(img.h - 1, (int) Math.ceil(y1));
@@ -174,14 +247,16 @@ public final class Measure {
             double mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
             String u = img.units.isEmpty() ? "" : " " + img.units;
             if (img.suv > 0) out.add(String.format("SUVmax %.2f  SUVmean %.2f", mx * img.suv, mean * img.suv));
-            out.add(String.format("Mean %.1f%s  SD %.1f", mean, u, sd));
-            out.add("Min " + fmtVal(mn) + "  Max " + fmtVal(mx) + "  n=" + n);
+            out.add("Mean " + avg(img, mean) + u + "  SD " + avg(img, sd));
+            out.add("Min " + one(img, mn) + "  Max " + one(img, mx) + "  n=" + n);
         }
         return out;
     }
 
-    static String fmtArea(RawImage img, double px2) {
-        if (calibrated(img)) { double mm2 = px2 * sx(img) * sy(img); return (mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2)) + atDetector(img); }
+    /** An area of px2 square pixels inside the box x0, y0 to x1, y1. */
+    static String fmtArea(RawImage img, double px2, float x0, float y0, float x1, float y1) {
+        double[] k = scale(img, x0, y0, x1, y1);
+        if (k != null) { double mm2 = px2 * k[0] * k[1]; return (mm2 >= 100 ? String.format("Area %.2f cm²", mm2 / 100) : String.format("Area %.1f mm²", mm2)) + atDetector(img); }
         return String.format("Area %.0f px²", px2);
     }
 
@@ -196,7 +271,7 @@ public final class Measure {
             area += p[2 * i] * p[2 * j + 1] - p[2 * j] * p[2 * i + 1];
             x0 = Math.min(x0, p[2 * i]); x1 = Math.max(x1, p[2 * i]); y0 = Math.min(y0, p[2 * i + 1]); y1 = Math.max(y1, p[2 * i + 1]);
         }
-        out.add(fmtArea(img, Math.abs(area) / 2));
+        out.add(fmtArea(img, Math.abs(area) / 2, x0, y0, x1, y1));
         if (img == null || img.rgb || n < 3) return out;
         int ix0 = Math.max(0, (int) Math.floor(x0)), ix1 = Math.min(img.w - 1, (int) Math.ceil(x1)),
                 iy0 = Math.max(0, (int) Math.floor(y0)), iy1 = Math.min(img.h - 1, (int) Math.ceil(y1));
@@ -212,8 +287,8 @@ public final class Measure {
             double mean = sum / c, sd = Math.sqrt(Math.max(0, sum2 / c - mean * mean));
             String u = img.units.isEmpty() ? "" : " " + img.units;
             if (img.suv > 0) out.add(String.format("SUVmax %.2f  SUVmean %.2f", mx * img.suv, mean * img.suv));
-            out.add(String.format("Mean %.1f%s  SD %.1f", mean, u, sd));
-            out.add("Min " + fmtVal(mn) + "  Max " + fmtVal(mx) + "  n=" + c);
+            out.add("Mean " + avg(img, mean) + u + "  SD " + avg(img, sd));
+            out.add("Min " + one(img, mn) + "  Max " + one(img, mx) + "  n=" + c);
         }
         return out;
     }
@@ -231,18 +306,34 @@ public final class Measure {
 
     /** Length along an open path (x, y pairs). */
     public static String pathLength(RawImage img, float[] p) {
-        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1, d = 0;
+        double[] k = scale(img, p);
+        double kx = k == null ? 1 : k[0], ky = k == null ? 1 : k[1], d = 0;
         for (int i = 0; i + 3 < p.length; i += 2) d += Math.hypot((p[i + 2] - p[i]) * kx, (p[i + 3] - p[i + 1]) * ky);
-        if (!calibrated(img)) return String.format("%.1f px", d);
-        return d >= 100 ? String.format("%.1f cm", d / 10) : String.format("%.1f mm", d);
+        return k == null ? String.format("%.1f px", d) : mmText(d) + atDetector(img);
     }
 
     /** Two lengths and their ratio, for example a cardiothoracic ratio (first line ÷ second line). */
     public static String ratioText(RawImage img, float[] p) {
-        double kx = calibrated(img) ? sx(img) : 1, ky = calibrated(img) ? sy(img) : 1;
-        double a = Math.hypot((p[2] - p[0]) * kx, (p[3] - p[1]) * ky), b = Math.hypot((p[6] - p[4]) * kx, (p[7] - p[5]) * ky);
+        double[] k1 = shape(img, p[0], p[1], p[2], p[3]), k2 = shape(img, p[4], p[5], p[6], p[7]);
+        boolean mm1 = scale(img, p[0], p[1], p[2], p[3]) != null, mm2 = scale(img, p[4], p[5], p[6], p[7]) != null;
+        if (mm1 != mm2) return "\u2013 (" + fmtLen(img, p[0], p[1], p[2], p[3]) + " \u00f7 " + fmtLen(img, p[4], p[5], p[6], p[7]) + ")";   // different units: no ratio
+        double a = Math.hypot((p[2] - p[0]) * k1[0], (p[3] - p[1]) * k1[1]), b = Math.hypot((p[6] - p[4]) * k2[0], (p[7] - p[5]) * k2[1]);
         if (b < 1e-9) return "";
         return String.format("%.2f", a / b) + " (" + fmtLen(img, p[0], p[1], p[2], p[3]) + " ÷ " + fmtLen(img, p[4], p[5], p[6], p[7]) + ")";
+    }
+
+    /**
+     * The letters for a direction on an image that only has Patient Orientation (an X-ray): po says which way the rows
+     * and columns run, and the opposite way gets the opposite letter.
+     */
+    public static String letters(double ix, double iy, String[] po) {
+        if (po == null || po.length < 2) return "";
+        boolean row = Math.abs(ix) >= Math.abs(iy);
+        String s = row ? po[0] : po[1];
+        if ((row ? ix : iy) >= 0) return s;
+        StringBuilder b = new StringBuilder();
+        for (char c : s.toCharArray()) { int k = "LRAPHF".indexOf(c); b.append(k < 0 ? c : "RLPAFH".charAt(k)); }
+        return b.toString();
     }
 
     /** Patient direction letters (for example "LP") for an image-plane direction, given the image orientation. */

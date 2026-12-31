@@ -124,7 +124,7 @@ final class StudyQuality {
     static double noiseHU(Library.SliceRef s) {
         try {
             RawImage im = Library.load(s);
-            if (im.rgb) return Double.NaN;
+            if (im.rgb || !"HU".equals(im.units)) return Double.NaN;   // an iodine map or a capture has no noise in HU
             int n = 0;
             float[] d = new float[Math.min(200000, im.w * im.h)];
             for (int y = 0; y < im.h && n < d.length; y += 2)

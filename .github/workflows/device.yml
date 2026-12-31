@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 24, image: "system-images;android-24;default;x86_64" }
+          - { api: 26, image: "system-images;android-26;google_apis;x86_64" }
           - { api: 30, image: "system-images;android-30;default;x86_64" }
           - { api: 35, image: "system-images;android-35;google_apis;x86_64" }
     env:
@@ -42,7 +42,7 @@ jobs:
           # licences already accepted on GitHub's image are used as they are; nothing is accepted here
           "$T/sdkmanager" "emulator" "platform-tools" "${{ matrix.image }}" < /dev/null > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$T/avdmanager" create avd -n phone -k "${{ matrix.image }}" -d pixel_6 --force
+          echo no | "$T/avdmanager" create avd -n phone -k "${{ matrix.image }}" -d pixel --force
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emu.log 2>&1 &
           export PATH="$PATH:$ANDROID_HOME/platform-tools"

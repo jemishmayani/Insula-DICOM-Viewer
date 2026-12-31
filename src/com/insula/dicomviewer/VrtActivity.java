@@ -88,7 +88,7 @@ public class VrtActivity extends BaseActivity implements GlVrt.Host {
         super.onCreate(b);
         if (needsLibrary()) return;
         String uid = getIntent().getStringExtra(EXTRA_SERIES);
-        synchronized (Library.class) { series = uid == null ? null : Library.seriesMap.get(uid); }
+        series = uid == null ? null : Library.series(uid);   // also finds one stack of a mixed series after the app was closed
         if (series == null) { Ui.toast(this, "Series not found."); finish(); return; }
         detectDevice();
 

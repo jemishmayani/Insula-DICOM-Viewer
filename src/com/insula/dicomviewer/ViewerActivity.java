@@ -2514,6 +2514,7 @@ public class ViewerActivity extends BaseActivity implements DicomView.Listener {
                                     public void run() {
                                         if (pd != null) pd.dismiss();
                                         if (fn == 0) { Ui.toast(ViewerActivity.this, "Export failed."); return; }
+                                        if (fn < imgs.size()) Ui.toast(ViewerActivity.this, (imgs.size() - fn) + " of " + imgs.size() + " files couldn't be read, so they are not in the ZIP.");
                                         if (warn[0]) Ui.notice(ViewerActivity.this, Notices.BURNED_IN, null, null);
                                         saveOrShare(out.getName(), "application/zip", out);
                                     }

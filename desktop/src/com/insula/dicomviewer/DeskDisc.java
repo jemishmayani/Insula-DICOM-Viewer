@@ -376,7 +376,7 @@ final class DeskDisc {
                 pd.close();
                 if (fe != null) { DeskUi.info(parent, "Couldn't write the disc folder", fe); return; }
                 Store.log(null, "share", "Disc folder", fn + " images" + (anonymize ? ", anonymized" : "") + (withViewer ? ", with viewer" : "") + ", " + out.getAbsolutePath(), true);
-                DeskUi.info(parent, "Disc folder ready", fn + " images with a DICOMDIR in " + out.getAbsolutePath() + "."
+                DeskUi.info(parent, "Disc folder ready", (fn < imgs.size() ? (imgs.size() - fn) + " of " + imgs.size() + " files could not be copied (damaged, or missing their identifiers). " : "") + fn + " images with a DICOMDIR in " + out.getAbsolutePath() + "."
                         + (withViewer ? " A copy of Insula is in VIEWER (Windows), with START.BAT." : " Other computers can open it with any DICOM viewer.")
                         + " To make a CD or DVD, burn the folder's contents to the top level of the disc."
                         + (anonymize ? " Patient names and IDs were removed." : " Images are not anonymized."));

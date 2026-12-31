@@ -265,12 +265,7 @@ final class DeskActions {
             int[] st = new int[3];
             String err = null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setConnectTimeout(20000);
-                c.setReadTimeout(120000);
-                c.setInstanceFollowRedirects(true);
-                int code = c.getResponseCode();
-                if (code >= 400) throw new IOException("The server answered HTTP " + code + ".");
+                HttpURLConnection c = Links.open(url);
                 long len = c.getContentLengthLong();
                 InputStream in = new FilterInputStream(c.getInputStream()) {
                     long n, last;
@@ -280,9 +275,11 @@ final class DeskActions {
                         return r;
                     }
                 };
-                Library.importStream(in, st, null);
+                List<byte[]> manifests = new ArrayList<>();
+                Library.importStream(in, st, null, manifests);
                 in.close();
                 c.disconnect();
+                for (byte[] m : manifests) Backup.applyManifest(null, m);   // a shared study set brings its measurements
             } catch (Exception e) { err = DeskUi.friendly(e); }
             String fe = err, host = url;
             try { host = new URL(url).getHost(); } catch (Exception ignored) { }
@@ -414,6 +411,7 @@ final class DeskActions {
             ui(() -> {
                 pd.close();
                 if (fe != null || fn == 0) { DeskUi.info(parent, "Export failed", fe != null ? fe : "No images could be exported."); return; }
+                if (fn < files.size()) DeskUi.info(parent, "Some files were left out", (files.size() - fn) + " of " + files.size() + " files couldn't be read, so they are not in the ZIP.");
                 if (warn[0]) DeskUi.notice(parent, Notices.BURNED_IN, null);
                 saveExport(parent, out, out.getName());
             });

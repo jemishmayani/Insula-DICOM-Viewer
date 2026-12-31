@@ -127,7 +127,7 @@ public class MeaningTest {
         Library.init(new File(work, "files"), new File(work, "cache"));
         Runner[] all = {new Runner("lengths", MeaningTest::lengths), new Runner("ultrasound", MeaningTest::ultrasound), new Runner("units", MeaningTest::units),
                 new Runner("volumes", MeaningTest::volumes), new Runner("levels", MeaningTest::levels), new Runner("fusion", MeaningTest::fusion),
-                new Runner("suv", MeaningTest::suv), new Runner("pixels", MeaningTest::pixels), new Runner("names", MeaningTest::names)};
+                new Runner("suv", MeaningTest::suv), new Runner("pixels", MeaningTest::pixels), new Runner("names", MeaningTest::names), new Runner("sharing", MeaningTest::sharing)};
         for (Runner r : all) {
             System.out.println("-- " + r.name);
             try { r.t.run(); } catch (Throwable t) { check(r.name + ": ran to the end", false, t.toString() + " at " + (t.getStackTrace().length > 0 ? t.getStackTrace()[0] : "")); }
@@ -439,6 +439,49 @@ public class MeaningTest {
         byte[] ramp = new byte[256]; for (int i = 0; i < 256; i++) ramp[i] = (byte) i;
         r = PixelDecoder.decode(Dicom.parse(pal.put(0x7FE00010, "OB", ramp).file(EXPL)), 0);
         check("a colour palette stored in segments", r.rgb && near(r.pix[128] & 255, 128, 1) && (r.pix[255] & 255) == 255, r.rgb ? String.valueOf(r.pix[128] & 255) : "shown as grey");
+    }
+
+    // ---------------- links and discs ----------------
+    static void sharing() throws Exception {
+        // a deflated file on a disc
+        D d = image("CT", CT, 90, 1, 8, 8).words(flat(64, 9));
+        byte[] whole = d.file("1.2.840.10008.1.2.1.99"), body = d.body();
+        java.util.zip.Deflater z = new java.util.zip.Deflater(9, true);
+        z.setInput(body); z.finish();
+        byte[] zb = new byte[body.length + 100]; int zn = z.deflate(zb);
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        o.write(whole, 0, whole.length - body.length); o.write(zb, 0, zn);
+        Library.Series s = add(90, Collections.singletonList(o.toByteArray()));
+        File disc = new File(Library.dir.getParentFile(), "disc");
+        int n = DicomDir.write(java.util.Arrays.asList(s.first().file), disc, "TEST", null);
+        File im = new File(disc, "DICOM/P0000001/S0000001/R0000001/I0000001");
+        String ts = im.exists() ? Dicom.parse(Library.readFile(im)).transferSyntax : "(not written)";
+        int v = im.exists() ? PixelDecoder.decode(Dicom.parse(Library.readFile(im)), 0).pix[5] : -1;
+        check("a deflated image is put on the disc as a plain file, not left out", n == 1 && v == 9 && ts.equals(EXPL), n + " written, " + ts);
+
+        // a link that redirects, first to another address and then to the file
+        final byte[] file = d.file(EXPL);
+        com.sun.net.httpserver.HttpServer hs = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        hs.createContext("/", x -> {
+            String p = x.getRequestURI().getPath();
+            if (p.equals("/file")) { x.sendResponseHeaders(200, file.length); x.getResponseBody().write(file); }
+            else { x.getResponseHeaders().add("Location", p.equals("/a") ? "/b" : p.equals("/b") ? "/file" : p); x.sendResponseHeaders(302, -1); }
+            x.close();
+        });
+        hs.start();
+        String base = "http://127.0.0.1:" + hs.getAddress().getPort(), err = "";
+        int got = 0;
+        try { got = Library.readAll(open(base + "/a").getInputStream()).length; } catch (Exception e) { err = e.toString(); }
+        check("a link that redirects is followed to the file", got == file.length, got + " bytes " + err);
+        err = "";
+        try { open(base + "/loop"); } catch (Exception e) { err = String.valueOf(e.getMessage()); }
+        check("a link that redirects for ever stops with a reason", err.contains("keeps redirecting"), err);
+        hs.stop(0);
+    }
+    static java.net.HttpURLConnection open(String u) throws Exception {
+        try { return (java.net.HttpURLConnection) Class.forName("com.insula.dicomviewer.Links").getDeclaredMethod("open", String.class).invoke(null, u); }
+        catch (ClassNotFoundException e) { return (java.net.HttpURLConnection) new java.net.URL(u).openConnection(); }
+        catch (java.lang.reflect.InvocationTargetException e) { throw (Exception) e.getCause(); }
     }
 
     // ---------------- names and notes ----------------

@@ -667,12 +667,7 @@ public class MainActivity extends BaseActivity {
                 final int[] st = new int[3];
                 String err = null;
                 try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(20000);
-                    c.setReadTimeout(120000);
-                    c.setInstanceFollowRedirects(true);
-                    int code = c.getResponseCode();
-                    if (code >= 400) throw new IOException("the server answered HTTP " + code);
+                    HttpURLConnection c = Links.open(url);
                     long len = -1;
                     try { len = Long.parseLong(c.getHeaderField("Content-Length")); } catch (Exception ignored) { }
                     final long total = len;
@@ -685,9 +680,11 @@ public class MainActivity extends BaseActivity {
                         }
                         @Override public int read() throws IOException { int r = super.read(); if (r >= 0) n++; return r; }
                     };
-                    Library.importStream(in, st, null);
+                    List<byte[]> manifests = new ArrayList<>();
+                    Library.importStream(in, st, null, manifests);
                     in.close();
                     c.disconnect();
+                    for (byte[] m : manifests) Backup.applyManifest(MainActivity.this, m);   // a shared study set brings its measurements
                 } catch (Exception e) { err = Ui.friendly(e); }
                 final String fe = err;
                 String host = url;
@@ -736,12 +733,13 @@ public class MainActivity extends BaseActivity {
         new Thread() {
             public void run() {
                 String err = null;
+                final int[] left = {0};
                 File zip = null;
                 try {
                     List<File> files = new ArrayList<>();
                     for (Library.Series se : s.series) for (Library.ImageInfo i : se.images) files.add(i.file);
                     File dir = new File(Library.exportDir, "disc-" + System.currentTimeMillis());
-                    DicomDir.write(files, dir, "INSULA", new DicomDir.Progress() {
+                    left[0] = files.size() - DicomDir.write(files, dir, "INSULA", new DicomDir.Progress() {
                         public void update(final int d, final int t) { if (d % 10 == 0) h.post(new Runnable() { public void run() { if (pd != null) pd.setMessage("Copying image " + d + " of " + t + " " + (d * 90 / Math.max(1, t)) + "%"); } }); }
                     });
                     zip = new File(Library.exportDir, "Disc " + (s.date.isEmpty() ? "study" : s.date) + ".zip");
@@ -757,6 +755,7 @@ public class MainActivity extends BaseActivity {
                     public void run() {
                         Ui.close(pd); if (isDestroyed()) return;   // closed while the job ran
                         if (fe != null) { Ui.toast(MainActivity.this, fe); return; }
+                        if (left[0] > 0) Ui.toast(MainActivity.this, left[0] + " of the study's files couldn't be put on the disc (damaged, or missing their identifiers).");
                         share(fz, "application/zip");
                     }
                 });
@@ -1041,6 +1040,7 @@ public class MainActivity extends BaseActivity {
                     public void run() {
                         Ui.close(pd); if (isDestroyed()) return;   // closed while the job ran
                         if (fe != null || fn == 0) { Ui.toast(MainActivity.this, "Export failed" + (fe != null ? ": " + fe : ".")); return; }
+                        if (fn < files.size()) Ui.toast(MainActivity.this, (files.size() - fn) + " of " + files.size() + " files couldn't be read, so they are not in the ZIP.");
                         if (warn[0]) Ui.notice(MainActivity.this, Notices.BURNED_IN, null, null);
                         saveOrShare(out.getName(), "application/zip", out);
                     }

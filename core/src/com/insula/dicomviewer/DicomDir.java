@@ -57,7 +57,7 @@ public final class DicomDir {
                 if (anon != null) data = anon.apply(data);
                 ds = Dicom.parse(data);
             } catch (Exception | StackOverflowError | OutOfMemoryError e) { continue; }
-            if (ds.deflated) continue;
+            if (ds.deflated) data = inflated(ds);   // discs hold plain files: other viewers can't be relied on to inflate
             String pid = ds.str(0x00100020), pname = ds.str(0x00100010), stu = ds.str(0x0020000D), ser = ds.str(0x0020000E);
             String sop = ds.str(0x00080018), cls = ds.str(0x00080016);
             if (stu.isEmpty() || ser.isEmpty() || sop.isEmpty()) continue;
@@ -99,7 +99,7 @@ public final class DicomDir {
             Rec im = new Rec(isImage(cls) ? "IMAGE" : recordFor(cls));
             im.keys.put(0x00041500, new Object[]{"CS", pad(parts[0] + "\\" + parts[1] + "\\" + parts[2] + "\\" + parts[3] + "\\" + parts[4], "CS")});
             im.put(0x00041510, "UI", cls); im.put(0x00041511, "UI", sop);
-            im.put(0x00041512, "UI", ds.transferSyntax);
+            im.put(0x00041512, "UI", ds.deflated ? Dicom.TS_EXPLICIT_LE : ds.transferSyntax);
             String inum = ds.str(0x00200013);
             im.put(0x00200013, "IS", inum.isEmpty() ? String.valueOf(k) : inum);
             se.kids.add(im);
@@ -108,6 +108,15 @@ public final class DicomDir {
         }
         writeDicomdir(new File(dir, "DICOMDIR"), new ArrayList<>(patients.values()), fileSetId);
         return n;
+    }
+
+    /** A deflated file written out plain: its inflated bytes, with the transfer syntax in the header changed to match. */
+    static byte[] inflated(Dicom.DataSet ds) {
+        byte[] b = ds.buf.clone();
+        Dicom.Element e = ds.get(0x00020010);
+        byte[] ts = Dicom.TS_EXPLICIT_LE.getBytes(StandardCharsets.US_ASCII);
+        for (int i = 0; i < e.length; i++) b[e.offset + i] = i < ts.length ? ts[i] : 0;
+        return b;
     }
 
     static boolean isImage(String cls) { return recordFor(cls).equals("IMAGE"); }

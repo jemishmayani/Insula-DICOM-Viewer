@@ -1,6 +1,6 @@
 # Verification and validation report
 
-*Insula DICOM Viewer 1.24.0. Last updated 25 December 2026.*
+*Insula DICOM Viewer 1.25.0. Last updated 31 December 2026.*
 
 This report summarizes automated **software verification**: whether the software does what it was designed to do. It is **not clinical validation**, and it does not establish fitness for diagnostic use (see [INTENDED_USE.md](INTENDED_USE.md)).
 
@@ -418,7 +418,7 @@ tests/run_tests.sh
 
 Reference-software versions are pinned in `tests/requirements.txt`.
 
-## 16. Meaning of numbers, units, and sides (unreleased)
+## 16. Meaning of numbers, units, and sides (1.25.0)
 
 **Method** (`MeaningTest`). Made-up files with known contents are opened, measured, and reformatted by the app's own classes, and the result is compared with the known answer. The same test ran on 1.24.0 and on the changed code. No patient images are used.
 

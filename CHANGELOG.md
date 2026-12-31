@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.25.0
 
 Fixes from a check of every feature against made-up scans with known answers.
 

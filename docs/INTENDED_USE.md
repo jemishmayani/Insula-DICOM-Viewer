@@ -1,6 +1,6 @@
 # Intended use and limitations
 
-*Applies to Insula DICOM Viewer 1.24.0. Last updated 25 December 2026.*
+*Applies to Insula DICOM Viewer 1.25.0. Last updated 31 December 2026.*
 
 ## Product description
 
